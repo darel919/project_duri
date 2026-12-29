@@ -18,7 +18,13 @@ type Rig = {
 type MonkeyRig = {
   root: any
   rig: Rig
-  blob: any
+}
+
+type TreeShadowGroup = {
+  mesh: any
+  sourceIndices: Uint32Array
+  centersXZ: Float32Array
+  indexArray: Uint32Array
 }
 
 type ProjectileSlot = {
@@ -36,6 +42,7 @@ const KIND_G: number[] = [0.78, 0.8, 0.75, 0.6]
 const KIND_B: number[] = [0.62, 1.0, 0.3, 0.35]
 const KIND_GRAVITY: number[] = [1.5, 7, 2, 0.9]
 const SHADOW_TEXEL_SIZE = SHADOW_FRUSTUM_WIDTH / SHADOW_MAP_SIZE
+const TREE_SHADOW_RADIUS = SHADOW_FRUSTUM_WIDTH * 1.25
 
 function snapShadowTarget(x: number, z: number, out: Float32Array): void {
   const sunLength = Math.hypot(30, 45, 20)
@@ -371,8 +378,11 @@ export class WorldSync {
   private laneMesh: any
   private laneMaterial: any
   private projectileSlots: ProjectileSlot[] = []
-  private playerBlob: any
-  private bossBlob: any
+  private blobInstances: any
+  private blobTransform: any = new THREE.Object3D()
+  private treeShadowGroups: TreeShadowGroup[] = []
+  private lastTreeShadowX = Number.NaN
+  private lastTreeShadowZ = Number.NaN
   private particlePoolA: ParticlePool | null = null
   private particlePoolB: ParticlePool | null = null
   private softParticleTex: any = null
@@ -421,9 +431,16 @@ export class WorldSync {
       world = null
     }
     if (world) {
-      setCastReceive(world, true, true)
+      setCastReceive(world, assets.world ? false : true, true)
       scene.add(world)
       this.roots.push(world)
+      if (assets.world) {
+        const shadowCasters = this.makeWorldShadowCasters(world)
+        if (shadowCasters) {
+          scene.add(shadowCasters)
+          this.roots.push(shadowCasters)
+        }
+      }
     }
 
     const playerRoot: any = cloneTemplate(assets.player)
@@ -455,10 +472,7 @@ export class WorldSync {
       const rig: Rig = createRig(root, monkeyAnimations)
       scene.add(root)
       this.roots.push(root)
-      const blob: any = this.makeBlob(0.8)
-      scene.add(blob)
-      this.roots.push(blob)
-      this.monkeyRigs.push({ root, rig, blob })
+      this.monkeyRigs.push({ root, rig })
     }
 
     for (let i = 0; i < 32; i += 1) {
@@ -592,13 +606,9 @@ export class WorldSync {
       this.projectileSlots.push({ group, children })
     }
 
-    this.playerBlob = this.makeBlob(0.9)
-    scene.add(this.playerBlob)
-    this.roots.push(this.playerBlob)
-
-    this.bossBlob = this.makeBlob(3)
-    scene.add(this.bossBlob)
-    this.roots.push(this.bossBlob)
+    this.blobInstances = this.makeBlobInstances()
+    scene.add(this.blobInstances)
+    this.roots.push(this.blobInstances)
 
     try {
       this.softParticleTex = this.handle.renderer?.isWebGPURenderer === true ? null : makeSoftCircleTexture()
@@ -631,7 +641,154 @@ export class WorldSync {
     return node
   }
 
-  private makeBlob(scaleValue: number): any {
+  private makeWorldShadowCasters(world: any): any {
+    if (!world || typeof world.traverse !== 'function') return null
+    try {
+      world.updateMatrixWorld(true)
+    } catch {
+      void 0
+    }
+    const trees: any = typeof world.getObjectByName === 'function' ? world.getObjectByName('trees') : null
+    const positionsBySide = new Map<number, number[]>()
+    const indexPosition = new THREE.Vector3()
+    world.traverse((node: any) => {
+      if (!node?.isMesh || node === trees) return
+      const geometry = node.geometry
+      const position = geometry?.attributes?.position
+      if (!position) return
+      const sourceIndex = typeof geometry.getIndex === 'function' ? geometry.getIndex() : geometry.index
+      const indexCount = sourceIndex ? sourceIndex.count : position.count
+      const groups = geometry.groups?.length
+        ? geometry.groups
+        : [{ start: 0, count: indexCount, materialIndex: 0 }]
+      const materials = Array.isArray(node.material) ? node.material : [node.material]
+      for (const group of groups) {
+        const material = materials[group.materialIndex] ?? materials[0]
+        const side = material?.shadowSide ?? material?.side ?? THREE.FrontSide
+        let positions = positionsBySide.get(side)
+        if (!positions) {
+          positions = []
+          positionsBySide.set(side, positions)
+        }
+        const start = Math.max(0, group.start ?? 0)
+        const end = Math.min(indexCount, start + Math.max(0, group.count ?? indexCount))
+        for (let offset = start; offset + 2 < end; offset += 3) {
+          for (let vertex = 0; vertex < 3; vertex += 1) {
+            const sourceVertex = sourceIndex ? sourceIndex.getX(offset + vertex) : offset + vertex
+            indexPosition.fromBufferAttribute(position, sourceVertex).applyMatrix4(node.matrixWorld)
+            positions.push(indexPosition.x, indexPosition.y, indexPosition.z)
+          }
+        }
+      }
+    })
+    if (trees?.isMesh) this.addTreeShadowCasters(trees)
+    if (positionsBySide.size === 0) return null
+    const root: any = new THREE.Group()
+    root.name = 'block1-shadow-casters'
+    for (const [side, positions] of positionsBySide) {
+      if (positions.length === 0) continue
+      const geometry: any = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+      const material: any = new THREE.MeshBasicMaterial({ side })
+      const mesh: any = new THREE.Mesh(geometry, material)
+      mesh.castShadow = true
+      mesh.receiveShadow = false
+      mesh.frustumCulled = false
+      mesh.layers.set(1)
+      root.add(mesh)
+      this.proceduralGeometries.push(geometry)
+      this.proceduralMaterials.push(material)
+    }
+    return root.children.length > 0 ? root : null
+  }
+
+  private addTreeShadowCasters(trees: any): void {
+    const sourceGeometry = trees?.geometry
+    const position = sourceGeometry?.attributes?.position
+    if (!sourceGeometry || !position || !trees.parent) return
+    const sourceIndex = typeof sourceGeometry.getIndex === 'function' ? sourceGeometry.getIndex() : sourceGeometry.index
+    const indexCount = sourceIndex ? sourceIndex.count : position.count
+    const groups = sourceGeometry.groups?.length
+      ? sourceGeometry.groups
+      : [{ start: 0, count: indexCount, materialIndex: 0 }]
+    const materials = Array.isArray(trees.material) ? trees.material : [trees.material]
+    const a = new THREE.Vector3()
+    const b = new THREE.Vector3()
+    const c = new THREE.Vector3()
+    for (const group of groups) {
+      const start = Math.max(0, group.start ?? 0)
+      const end = Math.min(indexCount, start + Math.max(0, group.count ?? indexCount))
+      const triangleCount = Math.floor((end - start) / 3)
+      if (triangleCount === 0) continue
+      const sourceIndices = new Uint32Array(triangleCount * 3)
+      const centersXZ = new Float32Array(triangleCount * 2)
+      for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+        const offset = start + triangle * 3
+        const first = sourceIndex ? sourceIndex.getX(offset) : offset
+        const second = sourceIndex ? sourceIndex.getX(offset + 1) : offset + 1
+        const third = sourceIndex ? sourceIndex.getX(offset + 2) : offset + 2
+        const vertexOffset = triangle * 3
+        sourceIndices[vertexOffset] = first
+        sourceIndices[vertexOffset + 1] = second
+        sourceIndices[vertexOffset + 2] = third
+        a.fromBufferAttribute(position, first).applyMatrix4(trees.matrixWorld)
+        b.fromBufferAttribute(position, second).applyMatrix4(trees.matrixWorld)
+        c.fromBufferAttribute(position, third).applyMatrix4(trees.matrixWorld)
+        centersXZ[triangle * 2] = (a.x + b.x + c.x) / 3
+        centersXZ[triangle * 2 + 1] = (a.z + b.z + c.z) / 3
+      }
+      const proxyGeometry: any = new THREE.BufferGeometry()
+      proxyGeometry.setAttribute('position', position)
+      const indexArray = new Uint32Array(sourceIndices.length)
+      proxyGeometry.setIndex(new THREE.BufferAttribute(indexArray, 1))
+      proxyGeometry.setDrawRange(0, 0)
+      const material = materials[group.materialIndex] ?? materials[0]
+      if (!material) continue
+      const proxy: any = new THREE.Mesh(proxyGeometry, material)
+      proxy.name = `block1-tree-shadow-${group.materialIndex}`
+      proxy.position.copy(trees.position)
+      proxy.quaternion.copy(trees.quaternion)
+      proxy.scale.copy(trees.scale)
+      proxy.castShadow = true
+      proxy.receiveShadow = false
+      proxy.frustumCulled = false
+      proxy.layers.set(1)
+      trees.parent.add(proxy)
+      this.proceduralGeometries.push(proxyGeometry)
+      this.treeShadowGroups.push({ mesh: proxy, sourceIndices, centersXZ, indexArray })
+    }
+    this.updateTreeShadowCasters(0, 0)
+  }
+
+  private updateTreeShadowCasters(x: number, z: number): void {
+    if (this.treeShadowGroups.length === 0) return
+    const movedX = x - this.lastTreeShadowX
+    const movedZ = z - this.lastTreeShadowZ
+    if (movedX * movedX + movedZ * movedZ < 36) return
+    this.lastTreeShadowX = x
+    this.lastTreeShadowZ = z
+    const radiusSquared = TREE_SHADOW_RADIUS * TREE_SHADOW_RADIUS
+    for (const group of this.treeShadowGroups) {
+      let count = 0
+      for (let triangle = 0; triangle < group.centersXZ.length / 2; triangle += 1) {
+        const centerX = group.centersXZ[triangle * 2] as number
+        const centerZ = group.centersXZ[triangle * 2 + 1] as number
+        const dx = centerX - x
+        const dz = centerZ - z
+        if (dx * dx + dz * dz > radiusSquared) continue
+        const sourceOffset = triangle * 3
+        group.indexArray[count] = group.sourceIndices[sourceOffset] as number
+        group.indexArray[count + 1] = group.sourceIndices[sourceOffset + 1] as number
+        group.indexArray[count + 2] = group.sourceIndices[sourceOffset + 2] as number
+        count += 3
+      }
+      group.mesh.geometry.setDrawRange(0, count)
+      group.mesh.geometry.index.needsUpdate = true
+      group.mesh.visible = count > 0
+    }
+  }
+
+  private makeBlobInstances(): any {
     const geo: any = new THREE.CircleGeometry(0.5, 24)
     try {
       geo.rotateX(-Math.PI / 2)
@@ -649,11 +806,19 @@ export class WorldSync {
     })
     mat.name = 'blob_shadow'
     this.proceduralMaterials.push(mat)
-    const mesh: any = new THREE.Mesh(geo, mat)
-    mesh.scale.set(scaleValue, 1, scaleValue)
-    mesh.position.y = 0.02
+    const mesh: any = new THREE.InstancedMesh(geo, mat, 14)
+    mesh.count = 0
+    mesh.frustumCulled = false
     mesh.renderOrder = 1
     return mesh
+  }
+
+  private setBlobInstance(index: number, x: number, z: number, scale: number): void {
+    const transform = this.blobTransform
+    transform.position.set(x, 0.02, z)
+    transform.scale.set(scale, 1, scale)
+    transform.updateMatrix()
+    this.blobInstances.setMatrixAt(index, transform.matrix)
   }
 
   private rand(): number {
@@ -839,6 +1004,7 @@ export class WorldSync {
       position: object.position.clone(),
       scale: object.scale.clone(),
       rotation: object.rotation.clone(),
+      warmupVfx: object.userData?.pdWarmupVfx,
     }))
     if (ring) {
       ring.visible = true
@@ -863,6 +1029,10 @@ export class WorldSync {
       const angle = (index / 18) * Math.PI * 2
       this.particlePoolB?.spawn(Math.cos(angle) * 0.5, 0.5, -2.5 + Math.sin(angle) * 0.5, Math.cos(angle) * 1.3, 1.4, Math.sin(angle) * 1.3, 0.8, 2)
     }
+    for (const object of objects) {
+      object.userData = object.userData || {}
+      object.userData.pdWarmupVfx = true
+    }
     this.particlePoolA?.update(0)
     this.particlePoolB?.update(0)
     return (): void => {
@@ -871,6 +1041,8 @@ export class WorldSync {
         snapshot.object.position.copy(snapshot.position)
         snapshot.object.scale.copy(snapshot.scale)
         snapshot.object.rotation.copy(snapshot.rotation)
+        if (snapshot.warmupVfx === undefined) delete snapshot.object.userData.pdWarmupVfx
+        else snapshot.object.userData.pdWarmupVfx = snapshot.warmupVfx
       }
       this.particlePoolA?.clear()
       this.particlePoolB?.clear()
@@ -907,6 +1079,8 @@ export class WorldSync {
     const playerYaw = transforms[pBase + 3] as number
     const playerAnim = Math.round(transforms[pBase + 5] as number)
     const skating = (transforms[pBase + 7] as number) > 0.5
+    this.updateTreeShadowCasters(px, pz)
+    let blobCount = 0
     const playerRoot: any = this.playerRig.root
     if (playerRoot) {
       playerRoot.position.set(px, py, pz)
@@ -916,10 +1090,7 @@ export class WorldSync {
     if (this.skateboard) this.skateboard.visible = skating
     const playerClip = skating ? 'skate' : (PLAYER_CLIPS[playerAnim] || 'idle')
     playClip(this.playerRig, playerClip)
-    if (this.playerBlob) {
-      this.playerBlob.position.set(px, 0.02, pz)
-      this.playerBlob.visible = true
-    }
+    this.setBlobInstance(blobCount++, px, pz, 0.9)
 
     let toolId = 0
     let toolCdRatio = 0
@@ -946,10 +1117,7 @@ export class WorldSync {
       bossRoot.rotation.set(0, transforms[bBase + 3] as number, 0)
       bossRoot.visible = bossVisible
     }
-    if (this.bossBlob) {
-      this.bossBlob.position.set(transforms[bBase] as number, 0.02, transforms[bBase + 2] as number)
-      this.bossBlob.visible = bossVisible
-    }
+    if (bossVisible) this.setBlobInstance(blobCount++, transforms[bBase] as number, transforms[bBase + 2] as number, 3)
     const bossPhase = Math.round(transforms[bBase + 5] as number)
     let bossClip = 'idle'
     if (bossPhase === 99) bossClip = 'defeat'
@@ -971,10 +1139,7 @@ export class WorldSync {
         entry.root.rotation.set(0, transforms[base + 3] as number, 0)
         entry.root.visible = visible
       }
-      if (entry.blob) {
-        entry.blob.position.set(mx, 0.02, mz)
-        entry.blob.visible = visible
-      }
+      if (visible) this.setBlobInstance(blobCount++, mx, mz, 0.8)
       const stateId = Math.round(transforms[base + 5] as number)
       const prevMonkeyState = this.prevMonkeyState[i] as number
       if (visible && stateId === 4 && prevMonkeyState !== 4 && this.meleePuffCd <= 0) {
@@ -985,6 +1150,8 @@ export class WorldSync {
       const clip = MONKEY_CLIPS[stateId] || 'idle'
       playClip(entry.rig, clip)
     }
+    this.blobInstances.count = blobCount
+    this.blobInstances.instanceMatrix.needsUpdate = true
 
     for (let i = 0; i < 32; i += 1) {
       const node = this.pickupGroups[i]

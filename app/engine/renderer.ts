@@ -177,6 +177,7 @@ export async function createRenderer(
     shadowCamera.bottom = -SHADOW_FRUSTUM_WIDTH / 2
     shadowCamera.near = 1
     shadowCamera.far = 140
+    shadowCamera.layers.enable(1)
     shadowCamera.updateProjectionMatrix()
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.03
@@ -294,6 +295,7 @@ export async function createRenderer(
       let restoreFixture: (() => void) | null = null
       let target: any = null
       let previousTarget: any = null
+      const hiddenDuringWarmup: Array<{ object: any; visible: boolean }> = []
       try {
         const nodeMaterialsReady: any = scene.userData?.pdNodeMaterialsReady
         if (nodeMaterialsReady && typeof nodeMaterialsReady.then === 'function') await nodeMaterialsReady
@@ -316,6 +318,12 @@ export async function createRenderer(
         } else if (typeof renderer.compile === 'function') {
           renderer.compile(scene, camera)
         }
+        for (const object of scene.children || []) {
+          if (object?.isLight || object?.userData?.pdWarmupVfx === true) continue
+          hiddenDuringWarmup.push({ object, visible: object.visible })
+          object.visible = false
+        }
+        scene.updateMatrixWorld(true)
         if (typeof renderer.setRenderTarget === 'function') {
           const TargetCtor: any = backend === 'webgl2'
             ? (THREE as any).WebGLRenderTarget
@@ -328,6 +336,13 @@ export async function createRenderer(
         if (result && typeof result.then === 'function') await result
         await finishKtx2Uploads(renderer, scene)
       } finally {
+        for (const snapshot of hiddenDuringWarmup) {
+          try {
+            snapshot.object.visible = snapshot.visible
+          } catch {
+            void 0
+          }
+        }
         try {
           if (typeof renderer.setRenderTarget === 'function') renderer.setRenderTarget(previousTarget)
         } catch {
