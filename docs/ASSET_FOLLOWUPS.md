@@ -16,12 +16,16 @@ Tracks deferred or quota-blocked asset items from the Block 1 asset pass. The pr
   2. Update the `upgrade_skateboard.png` provenance line in `ASSET_LICENSES.md`.
   3. Re-run `python tools/assets/validate_assets.py` to refresh `public/assets/block1/manifest.json`.
 
-## 2. World / Map Assets (Procedural Pass Complete; Art Upgrade Pending)
+## 2. World / Map Assets
 
-- `public/assets/block1/block1.glb` (procedural static Block 1 world, currently uncompressed)
-- Split UV2 lightmaps: Cafe Hero (`1024x1024`) and Court (`512x512`)
-- Higher-detail site-accurate materials and foliage textures
+The procedural world pass includes a static GLB, embedded PBR materials, split UV2 maps, and a procedural afternoon HDRI. The world generator remains aligned to the locked PRD/simulation constants.
+
+- `public/assets/block1/block1.glb` (procedural static Block 1 world with `TEXCOORD_1` on `cafe_shell` and `basketball_court`)
+- `public/assets/block1/cafe_lightmap.png` (`1024x1024`, procedural diffuse/AO approximation)
+- `public/assets/block1/court_lightmap.png` (`512x512`, procedural diffuse/AO approximation)
 - `public/assets/block1/env_afternoon.hdr` (procedural `512x256` Radiance sky; not a captured Riau HDRI)
+- **Engine handoff:** Apply the cafe and court PNGs as Three.js `lightMap` textures to their same-named GLB nodes. glTF `TEXCOORD_1` is the UV1 attribute used by the light-map shader.
+- **Site verification remains open:** The procedural geometry does not consume OSM or aerial traces. OSM way [887556859](https://www.openstreetmap.org/way/887556859) maps a basketball pitch whose polygon center is about 10 m from the PRD `COURT_CENTER`; do not move the locked geometry without a site check. Verify the court anchor, cafe footprint, street route, and elevation before claiming site accuracy.
 
 ## 3. Optional Future Asset Upgrades
 

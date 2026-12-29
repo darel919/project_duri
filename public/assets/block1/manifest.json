@@ -25,6 +25,7 @@
         0.0,
         1.75
       ],
+      "uv1_nodes": {},
       "budget_max_tris": 4500,
       "target_height_m": 1.75,
       "role": "TransformSlots[0] player rig (idle/run/jump/skate)"
@@ -55,6 +56,7 @@
         0.002,
         1.15
       ],
+      "uv1_nodes": {},
       "budget_max_tris": 1800,
       "target_height_m": 1.15,
       "role": "TransformSlots[3..14] pooled macaque rig (cloned 12x)"
@@ -84,6 +86,7 @@
         0.0,
         3.6
       ],
+      "uv1_nodes": {},
       "budget_max_tris": 6000,
       "target_height_m": 3.6,
       "role": "TransformSlots[2] Giant Evil Monkey boss rig"
@@ -107,6 +110,7 @@
         0.212,
         0.708
       ],
+      "uv1_nodes": {},
       "role": "PickupSlots kind 1 (Common, 10 coins, 18 nodes, 60 s respawn)"
     },
     {
@@ -126,6 +130,7 @@
         -0.002,
         0.512
       ],
+      "uv1_nodes": {},
       "role": "PickupSlots kind 2 (Rare, 25 coins, 6 nodes, 60 s respawn)"
     },
     {
@@ -145,6 +150,7 @@
         0.055,
         0.489
       ],
+      "uv1_nodes": {},
       "role": "PickupSlots kind 3 (Boss Phase 2 drop, +40 stamina, +15 HP)"
     },
     {
@@ -164,6 +170,7 @@
         -0.012,
         0.362
       ],
+      "uv1_nodes": {},
       "role": "PickupSlots kind 4 & Shot kind 4/6 (Boss arena coconut pickup/volley)"
     },
     {
@@ -183,6 +190,7 @@
         -0.007,
         0.48
       ],
+      "uv1_nodes": {},
       "role": "TransformSlots[15] dropped unbanked coin pouch (45 s expiry)"
     },
     {
@@ -202,6 +210,7 @@
         0.0,
         0.154
       ],
+      "uv1_nodes": {},
       "role": "upgradesMask bit 0 (120 coins, mount toggle, 10.2 m/s)"
     },
     {
@@ -221,6 +230,7 @@
         0.032,
         0.391
       ],
+      "uv1_nodes": {},
       "role": "upgradesMask bit 1 & Shot kind 1 (60 coins, 11 m lure radius)"
     },
     {
@@ -240,6 +250,7 @@
         -0.037,
         0.45
       ],
+      "uv1_nodes": {},
       "role": "upgradesMask bit 2 (180 coins, 8 m cone stream)"
     },
     {
@@ -259,6 +270,7 @@
         -0.038,
         0.475
       ],
+      "uv1_nodes": {},
       "role": "upgradesMask bit 3 (250 coins, 7.5 m radial stun)"
     },
     {
@@ -278,6 +290,7 @@
         0.0,
         0.271
       ],
+      "uv1_nodes": {},
       "role": "upgradesMask bit 4 (100 coins, Stamina T1 prop/display)"
     },
     {
@@ -297,6 +310,7 @@
         0.004,
         0.33
       ],
+      "uv1_nodes": {},
       "role": "upgradesMask bit 5 (200 coins, secondary compass ping)"
     },
     {
@@ -316,6 +330,7 @@
         -0.0,
         0.3
       ],
+      "uv1_nodes": {},
       "role": "Shot kind 5 (Monkey AntiCheeseLob projectile, 10 dmg)"
     },
     {
@@ -335,6 +350,7 @@
         0.0,
         0.966
       ],
+      "uv1_nodes": {},
       "role": "Shot kind 7 & BOUNTY_BINS / trash_bins_cafe (0.95 m Indonesian bin)"
     },
     {
@@ -354,6 +370,7 @@
         0.0,
         2.069
       ],
+      "uv1_nodes": {},
       "role": "BOSS_BELL interactable prop (context_id=4, arms at 300 banked / 3 bounties)"
     },
     {
@@ -373,6 +390,7 @@
         -0.238,
         0.036
       ],
+      "uv1_nodes": {},
       "role": "Attachable crimson/gold batik collar for 3 Bounty Monkeys (flags=1.0)"
     }
   ],
@@ -612,10 +630,10 @@
   "world": [
     {
       "file": "public/assets/block1/block1.glb",
-      "bytes": 1115164,
-      "tris": 27980,
-      "materials": 37,
-      "textures": 0,
+      "bytes": 5251220,
+      "tris": 60320,
+      "materials": 36,
+      "textures": 27,
       "bbox_min": [
         -30.057,
         -0.06,
@@ -632,7 +650,17 @@
         120.109
       ],
       "role": "Static Block 1 world (single scene root block1; gate excluded, synced from TransformSlots[16])",
-      "route": "public/assets/block1/block1.glb"
+      "route": "public/assets/block1/block1.glb",
+      "uv1_nodes": {
+        "cafe_shell": {
+          "primitives": 21,
+          "valid": true
+        },
+        "basketball_court": {
+          "primitives": 1,
+          "valid": true
+        }
+      }
     },
     {
       "file": "public/assets/block1/env_afternoon.hdr",
@@ -643,6 +671,30 @@
       ],
       "format": "Radiance HDR 32-bit_rle_rgbe equirect",
       "role": "Afternoon sky IBL and environment light for Block 1"
+    },
+    {
+      "file": "public/assets/block1/cafe_lightmap.png",
+      "bytes": 88207,
+      "size_px": [
+        1024,
+        1024
+      ],
+      "format": "PNG RGB sRGB lightmap",
+      "role": "Cafe shell UV2 procedural diffuse and ambient occlusion approximation",
+      "node": "cafe_shell",
+      "mapping": "Local cafe XZ projection"
+    },
+    {
+      "file": "public/assets/block1/court_lightmap.png",
+      "bytes": 25363,
+      "size_px": [
+        512,
+        512
+      ],
+      "format": "PNG RGB sRGB lightmap",
+      "role": "Basketball court UV2 procedural diffuse and ambient occlusion approximation",
+      "node": "basketball_court",
+      "mapping": "Court plane projection"
     }
   ],
   "wasm": [
@@ -659,10 +711,10 @@
     "total_textures": 9,
     "total_shop_icons": 6,
     "total_pwa_icons": 4,
-    "total_world_assets": 2,
+    "total_world_assets": 4,
     "total_wasm_modules": 1,
-    "total_bytes": 8318586,
-    "total_mb": 7.93,
+    "total_bytes": 12568212,
+    "total_mb": 11.99,
     "mobile_15mb_budget_ok": true,
     "errors": []
   },

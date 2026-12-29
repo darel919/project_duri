@@ -4,13 +4,11 @@ Outputs:
 - public/assets/block1/block1.glb : static world, glTF Y-up, 1 unit = 1 m.
   Plain uncompressed GLB (Meshopt and KTX2 tooling is not available here;
   the M4 compression pass in docs/ASSET_FOLLOWUPS.md section 3 covers it).
-  Embedded procedural PNG PBR textures (albedo + ORM + normal) plus baked
-  per-vertex lighting in COLOR_0 (sun visibility + hemisphere ambient,
-  zero runtime cost; three GLTFLoader enables vertexColors automatically
-  when a primitive carries COLOR_0). No split UV2 lightmaps (M4 follow-up,
-  docs/ASSET_FOLLOWUPS.md section 2).
+  Embedded procedural PNG PBR textures (albedo + ORM + normal), with split
+  cafe and court lightmaps using TEXCOORD_1.
 - public/assets/block1/env_afternoon.hdr : 512x256 Radiance HDR equirect.
-- tools/assets/world_bake_preview.png : top-down ground bake debug image.
+- public/assets/block1/cafe_lightmap.png : 1024x1024 cafe lightmap.
+- public/assets/block1/court_lightmap.png : 512x512 court lightmap.
 
 Geometry mirrors crates/sim/src/world.rs collision (same centers, sizes,
 yaws). The court gate is deliberately NOT baked in: sync.ts builds the
@@ -39,6 +37,7 @@ from gltf_builder import (
     GlbBuilder,
     MeshData,
     PbrMaterial,
+    directional_fur_noise,
     fbm_noise,
     height_to_normal_png,
     make_box,
@@ -56,8 +55,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BLOCK1_DIR = REPO_ROOT / "public" / "assets" / "block1"
 OUT_GLB = BLOCK1_DIR / "block1.glb"
 OUT_HDR = BLOCK1_DIR / "env_afternoon.hdr"
-OUT_PREVIEW = Path(__file__).parent / "world_preview.png"
-OUT_BAKE_PREVIEW = Path(__file__).parent / "world_bake_preview.png"
+OUT_PREVIEW = Path(__file__).parent / "world_hdr_preview.png"
+CAFE_LIGHTMAP = BLOCK1_DIR / "cafe_lightmap.png"
+COURT_LIGHTMAP = BLOCK1_DIR / "court_lightmap.png"
 MANIFEST_PATH = BLOCK1_DIR / "manifest.json"
 
 # World constants mirrored from crates/sim/src/world.rs (1 unit = 1 m).
@@ -203,6 +203,16 @@ def xform(mesh: MeshData, cx: float, cz: float, yaw: float) -> MeshData:
 def rot_y(mesh: MeshData, yaw: float) -> MeshData:
     mesh.rotate_euler(ry=yaw)
     return mesh
+
+
+def assign_cafe_lightmap_uvs(parts: list[MeshData]) -> list[MeshData]:
+    for part in parts:
+        dx = part.positions[:, 0].astype(np.float64) - CAFE_CX
+        dz = part.positions[:, 2].astype(np.float64) - CAFE_CZ
+        local_x = CAFE_COS * dx - CAFE_SIN * dz
+        local_z = CAFE_SIN * dx + CAFE_COS * dz
+        part.uvs2 = np.stack([(local_x + 9.0) / 18.0, (local_z + 7.0) / 14.0], axis=-1).astype(np.float32)
+    return parts
 
 
 def vert_cyl(x, z, y0, y1, r, mat, sectors=8, r_top=None):
@@ -449,6 +459,61 @@ def veranda_textures(size: int = 512):
     return rgb_to_png(quantize(np.clip(alb_arr, 0.0, 1.0), 72)), make_orm_png(ao, quantize(rough, 72), 0.0, (size, size)), height_to_normal_png(height, 2.0)
 
 
+def foliage_textures(seed: int, lo, hi, size: int = 512):
+    n = fbm_noise(size, size, seed=seed, octaves=[(24.0, 0.48), (8.0, 0.32), (2.5, 0.2)])
+    fleck = speckle_field(np.random.default_rng(seed + 1), size, size, sigma=1.5)
+    vein = np.clip(0.5 + 0.5 * np.sin(np.arange(size, dtype=np.float32)[None, :] * (math.tau / 29.0) + n * 2.0), 0.0, 1.0)
+    leaf = np.asarray(lo, dtype=np.float32) + (np.asarray(hi, dtype=np.float32) - np.asarray(lo, dtype=np.float32)) * n[..., None]
+    leaf *= (0.86 + 0.14 * fleck)[..., None]
+    leaf *= (0.94 + 0.06 * vein)[..., None]
+    height = np.clip(0.65 * n + 0.35 * vein, 0.0, 1.0)
+    ao = 0.82 + 0.18 * n
+    rough = 0.86 + 0.1 * fleck
+    return rgb_to_png(quantize(np.clip(leaf, 0.0, 1.0), 96)), make_orm_png(ao, rough, 0.0, (size, size)), height_to_normal_png(height, 1.35)
+
+
+def bark_textures(size: int = 512):
+    grain = directional_fur_noise(size, size, seed=810, streak_y=6.0, streak_x=1.3)
+    broad = fbm_noise(size, size, seed=811, octaves=[(38.0, 0.65), (12.0, 0.35)])
+    ridge = 0.5 + 0.5 * np.sin(np.arange(size, dtype=np.float32)[None, :] * (math.tau / 21.0) + broad * 3.0)
+    wood = np.asarray((0.20, 0.12, 0.065), dtype=np.float32) + np.asarray((0.22, 0.16, 0.095), dtype=np.float32) * grain[..., None]
+    wood *= (0.72 + 0.28 * ridge)[..., None]
+    height = np.clip(0.55 * grain + 0.45 * ridge, 0.0, 1.0)
+    ao = 0.78 + 0.22 * ridge
+    rough = 0.78 + 0.18 * broad
+    return rgb_to_png(quantize(np.clip(wood, 0.0, 1.0), 96)), make_orm_png(ao, rough, 0.0, (size, size)), height_to_normal_png(height, 1.8)
+
+
+def lightmap_png(width: int, height: int, area: str) -> bytes:
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    u = xx / max(width - 1, 1)
+    v = yy / max(height - 1, 1)
+    noise = fbm_noise(height, width, seed=920 if area == "cafe" else 940, octaves=[(48.0, 0.55), (16.0, 0.3), (4.0, 0.15)])
+    distance = np.minimum.reduce([u, 1.0 - u, v, 1.0 - v])
+    edge_ao = 0.84 + 0.16 * smoothstep(0.0, 0.12, distance)
+    warm = 0.96 + 0.06 * (0.62 * (1.0 - u) + 0.38 * v)
+    cloud = 0.97 + (noise - 0.5) * 0.055
+    if area == "cafe":
+        local_x = (u - 0.5) * 18.0
+        local_z = (v - 0.5) * 14.0
+        eave = np.exp(-((np.maximum(np.abs(local_x) - 6.1, 0.0) / 1.3) ** 2 + (np.maximum(np.abs(local_z) - 4.1, 0.0) / 1.0) ** 2))
+        shade = 1.0 - 0.13 * eave
+        linear = np.stack([warm * cloud * edge_ao * shade, warm * 0.985 * cloud * edge_ao * shade, warm * 0.94 * cloud * edge_ao * shade], axis=-1)
+    elif area == "court":
+        local_x = (u - 0.5) * 34.0
+        local_z = (v - 0.5) * 22.0
+        hoop_shadow = np.zeros((height, width), dtype=np.float32)
+        for x_at in (-13.0, 13.0):
+            hoop_shadow += np.exp(-(((local_x - x_at - 1.8) / 0.85) ** 2 + ((local_z + 1.2) / 3.2) ** 2))
+        shade = 1.0 - np.minimum(0.12 * hoop_shadow, 0.18)
+        linear = np.stack([cloud * edge_ao * shade, cloud * 0.985 * edge_ao * shade, cloud * 0.95 * edge_ao * shade], axis=-1)
+    else:
+        raise ValueError(f"unsupported lightmap area: {area}")
+    linear = np.clip(linear, 0.0, 1.0)
+    srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * np.power(linear, 1.0 / 2.4) - 0.055)
+    return rgb_to_png(srgb, mode="RGB")
+
+
 def make_all_textures():
     road = asphalt_textures(110, (0.23, 0.21, 0.18), (0.38, 0.35, 0.30))
     court = court_textures()
@@ -456,6 +521,9 @@ def make_all_textures():
     roof = roof_textures()
     grass_alb, grass_orm, grass_nrm, grass_arr = grass_textures()
     veranda = veranda_textures()
+    canopy_a = foliage_textures(760, (0.055, 0.20, 0.075), (0.18, 0.40, 0.13))
+    canopy_b = foliage_textures(780, (0.12, 0.26, 0.075), (0.30, 0.47, 0.15))
+    bark = bark_textures()
     stats = []
     groups = [
         ("asphalt_road", road, 512, 512),
@@ -464,6 +532,9 @@ def make_all_textures():
         ("roof_tile", roof, 512, 512),
         ("grass_ground", (grass_alb, grass_orm, grass_nrm), 512, 512),
         ("veranda_tile", veranda, 512, 512),
+        ("foliage_a", canopy_a, 512, 512),
+        ("foliage_b", canopy_b, 512, 512),
+        ("bark", bark, 512, 512),
     ]
     for label, triple, w, h in groups:
         for kind, png in zip(("albedo", "orm", "normal"), triple):
@@ -476,6 +547,9 @@ def make_all_textures():
         "grass": (grass_alb, grass_orm, grass_nrm),
         "grass_arr": grass_arr,
         "veranda": veranda,
+        "canopy_a": canopy_a,
+        "canopy_b": canopy_b,
+        "bark": bark,
     }
     return tex, stats
 
@@ -500,7 +574,7 @@ def build_cafe() -> list[MeshData]:
     awning.translate(6.85, 3.18, 0.0)
     parts.append(awning)
     apply_planar_parts(parts)
-    return [xform(p, CAFE_CX, CAFE_CZ, CAFE_YAW) for p in parts]
+    return assign_cafe_lightmap_uvs([xform(p, CAFE_CX, CAFE_CZ, CAFE_YAW) for p in parts])
 
 
 def build_veranda() -> list[MeshData]:
@@ -543,6 +617,7 @@ def build_court() -> list[MeshData]:
         ],
         axis=-1,
     ).astype(np.float32)
+    apron.uvs2 = np.clip(apron.uvs, 0.0, 1.0).astype(np.float32)
     return [apron]
 
 
@@ -723,7 +798,7 @@ def build_trees():
     canopy_b: list[MeshData] = []
     spheres: list[tuple[float, float, float, float]] = []
     attempts = 0
-    while len(accepted) < 70 and attempts < 30000:
+    while len(accepted) < 180 and attempts < 30000:
         attempts += 1
         x = float(rng.uniform(-27.0, 157.0))
         z = float(rng.uniform(-87.0, 27.0))
@@ -925,7 +1000,7 @@ def write_hdr(path: Path) -> tuple[int, dict]:
     return len(data), stats
 
 
-def update_manifest(glb_stats: dict, hdr_bytes: int) -> dict:
+def update_manifest(glb_stats: dict, hdr_bytes: int, cafe_lightmap_bytes: int, court_lightmap_bytes: int) -> dict:
     data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     previous_world = sum(int(e.get("bytes", 0)) for e in data.get("world", []) if isinstance(e, dict))
     glb_entry = {
@@ -933,7 +1008,7 @@ def update_manifest(glb_stats: dict, hdr_bytes: int) -> dict:
         "bytes": int(glb_stats["bytes"]),
         "tris": int(glb_stats["tris"]),
         "materials": int(glb_stats["materials"]),
-        "textures": 0,
+        "textures": int(glb_stats["textures"]),
         "bbox_min": glb_stats["bbox_min"],
         "bbox_max": glb_stats["bbox_max"],
         "size_m": glb_stats["size_m"],
@@ -947,9 +1022,30 @@ def update_manifest(glb_stats: dict, hdr_bytes: int) -> dict:
         "format": "Radiance HDR 32-bit_rle_rgbe equirect",
         "role": "Afternoon sky IBL and environment light for Block 1",
     }
-    data["world"] = [glb_entry, hdr_entry]
+    lightmap_entries = [
+        {
+            "file": "public/assets/block1/cafe_lightmap.png",
+            "bytes": int(cafe_lightmap_bytes),
+            "size_px": [1024, 1024],
+            "format": "PNG RGB sRGB lightmap",
+            "role": "Cafe shell UV2 procedural diffuse and ambient occlusion approximation",
+            "node": "cafe_shell",
+            "mapping": "Local cafe XZ projection",
+        },
+        {
+            "file": "public/assets/block1/court_lightmap.png",
+            "bytes": int(court_lightmap_bytes),
+            "size_px": [512, 512],
+            "format": "PNG RGB sRGB lightmap",
+            "role": "Basketball court UV2 procedural diffuse and ambient occlusion approximation",
+            "node": "basketball_court",
+            "mapping": "Court plane projection",
+        },
+    ]
+    data["world"] = [glb_entry, hdr_entry, *lightmap_entries]
     summary = data.get("summary", {})
-    total = int(summary.get("total_bytes", 0)) - previous_world + int(glb_stats["bytes"]) + int(hdr_bytes)
+    world_bytes = int(glb_stats["bytes"]) + int(hdr_bytes) + int(cafe_lightmap_bytes) + int(court_lightmap_bytes)
+    total = int(summary.get("total_bytes", 0)) - previous_world + world_bytes
     summary["total_bytes"] = total
     summary["total_mb"] = round(total / (1024 * 1024), 2)
     summary["mobile_15mb_budget_ok"] = bool(total < 15 * 1024 * 1024)
@@ -958,19 +1054,24 @@ def update_manifest(glb_stats: dict, hdr_bytes: int) -> dict:
     return summary
 
 
-def register_materials(builder: GlbBuilder) -> None:
+def register_materials(builder: GlbBuilder, textures: dict) -> None:
+    builder.add_material(tex_mat("ground_grass", (0.34, 0.44, 0.24), *textures["grass"], roughness=0.95))
+    builder.add_material(tex_mat("road_asphalt", (0.33, 0.30, 0.26), *textures["road"], roughness=0.92))
+    builder.add_material(tex_mat("asphalt_court", (0.30, 0.37, 0.43), *textures["court"], roughness=0.6))
+    builder.add_material(tex_mat("stucco_cafe", (0.93, 0.89, 0.81), *textures["stucco"], roughness=0.85))
+    builder.add_material(tex_mat("roof_tile", (0.58, 0.27, 0.19), *textures["roof"], roughness=0.8))
+    builder.add_material(tex_mat("roof_tile_dark", (0.32, 0.30, 0.32), *textures["roof"], roughness=0.82))
+    builder.add_material(tex_mat("veranda_tile", (0.16, 0.42, 0.29), *textures["veranda"], roughness=0.55))
+    builder.add_material(tex_mat("trunk", (0.33, 0.23, 0.15), *textures["bark"], roughness=0.9))
+    builder.add_material(tex_mat("canopy_a", (0.17, 0.38, 0.18), *textures["canopy_a"], roughness=0.95))
+    builder.add_material(tex_mat("canopy_b", (0.26, 0.49, 0.22), *textures["canopy_b"], roughness=0.95))
+    for i, (_bx, _bz, rgb) in enumerate(BUNGALOWS):
+        builder.add_material(tex_mat(f"stucco_bung{i}", rgb, *textures["stucco"], roughness=0.88))
     specs = [
-        ("ground_grass", (0.34, 0.44, 0.24), {"roughness": 0.95}),
-        ("road_asphalt", (0.33, 0.3, 0.26), {"roughness": 0.92}),
-        ("court_asphalt", (0.3, 0.37, 0.43), {"roughness": 0.6}),
-        ("court_line", (0.93, 0.93, 0.89), {"roughness": 0.7}),
-        ("cafe_wall", (0.93, 0.89, 0.81), {"roughness": 0.85}),
-        ("cafe_roof", (0.58, 0.27, 0.19), {"roughness": 0.8}),
         ("cafe_gable", (0.16, 0.36, 0.58), {"roughness": 0.8}),
         ("cafe_gable_dark", (0.1, 0.24, 0.42), {"roughness": 0.8}),
+        ("glass_dark", (0.06, 0.11, 0.14), {"roughness": 0.18, "metallic": 0.2}),
         ("pillar_white", (0.95, 0.95, 0.93), {"roughness": 0.6}),
-        ("cafe_glass", (0.06, 0.11, 0.14), {"roughness": 0.18, "metallic": 0.2}),
-        ("veranda_green", (0.16, 0.42, 0.29), {"roughness": 0.55}),
         ("concrete", (0.64, 0.62, 0.57), {"roughness": 0.9}),
         ("wood_dark", (0.32, 0.22, 0.14), {"roughness": 0.85}),
         ("steel_dark", (0.15, 0.17, 0.19), {"roughness": 0.45, "metallic": 0.65}),
@@ -978,9 +1079,6 @@ def register_materials(builder: GlbBuilder) -> None:
         ("lamp_globe", (0.98, 0.88, 0.68), {"roughness": 0.4, "emissive": (1.0, 0.78, 0.45)}),
         ("fence_chain", (0.62, 0.66, 0.68), {"roughness": 0.5, "metallic": 0.3, "alpha": 0.35, "double": True}),
         ("hedge", (0.15, 0.31, 0.15), {"roughness": 0.95}),
-        ("trunk", (0.33, 0.23, 0.15), {"roughness": 0.95}),
-        ("canopy_a", (0.17, 0.38, 0.18), {"roughness": 0.95}),
-        ("canopy_b", (0.26, 0.49, 0.22), {"roughness": 0.95}),
         ("bin_green", (0.13, 0.47, 0.23), {"roughness": 0.5}),
         ("bin_yellow", (0.9, 0.7, 0.1), {"roughness": 0.45}),
         ("bell_gold", (0.85, 0.62, 0.18), {"roughness": 0.3, "metallic": 0.9}),
@@ -990,27 +1088,26 @@ def register_materials(builder: GlbBuilder) -> None:
         ("door_dark", (0.26, 0.17, 0.1), {"roughness": 0.8}),
         ("window_glass", (0.52, 0.68, 0.76), {"roughness": 0.25, "metallic": 0.1}),
         ("vault_wood", (0.48, 0.35, 0.2), {"roughness": 0.85}),
-        ("bung_roof_b", (0.32, 0.3, 0.32), {"roughness": 0.85}),
     ]
     for name, rgb, kwargs in specs:
         builder.add_material(flat_mat(name, rgb, **kwargs))
-    for i, (_bx, _bz, rgb) in enumerate(BUNGALOWS):
-        builder.add_material(flat_mat(f"bung{i}_wall", rgb, roughness=0.88))
 
 
 def main() -> None:
     BLOCK1_DIR.mkdir(parents=True, exist_ok=True)
+    textures, texture_stats = make_all_textures()
     builder = GlbBuilder("block1")
-    register_materials(builder)
+    register_materials(builder, textures)
     node_ids: list[int] = []
 
     def add_group(name: str, parts: list[MeshData]) -> None:
         node_ids.append(builder.add_static_mesh(name, parts))
 
-    ground = make_box(190.0, 0.04, 120.0, center=(65.0, -0.04, -30.0), material="ground_grass")
+    ground = planar_uv(make_box(190.0, 0.04, 120.0, center=(65.0, -0.04, -30.0), material="ground_grass"), 8.0)
     road = make_box(ROAD_LEN, 0.04, 7.0, center=(0.0, -0.02, 0.0), material="road_asphalt")
     road.rotate_euler(ry=ROAD_YAW)
     road.translate(ROAD_DX * 0.5, 0.0, ROAD_DZ * 0.5)
+    planar_uv(road, 8.0)
     add_group("ground_and_road", [ground, road])
     add_group("cafe_shell", build_cafe())
     add_group("cafe_veranda", build_veranda())
@@ -1027,11 +1124,21 @@ def main() -> None:
     builder._scene_nodes = [root_idx]
     glb_stats = builder.write(OUT_GLB)
     hdr_bytes, hdr_stats = write_hdr(OUT_HDR)
-    summary = update_manifest(glb_stats, hdr_bytes)
+    cafe_lightmap_bytes = lightmap_png(1024, 1024, "cafe")
+    court_lightmap_bytes = lightmap_png(512, 512, "court")
+    CAFE_LIGHTMAP.write_bytes(cafe_lightmap_bytes)
+    COURT_LIGHTMAP.write_bytes(court_lightmap_bytes)
+    summary = update_manifest(glb_stats, hdr_bytes, len(cafe_lightmap_bytes), len(court_lightmap_bytes))
+    assert summary["mobile_15mb_budget_ok"], f"world assets exceed 15 MB: {summary['total_bytes']} bytes"
     report = {
         "glb": glb_stats,
         "hdr_bytes": hdr_bytes,
         "hdr_decode": hdr_stats,
+        "pbr_textures": texture_stats,
+        "lightmaps": {
+            "cafe": {"file": str(CAFE_LIGHTMAP), "bytes": len(cafe_lightmap_bytes), "size_px": [1024, 1024]},
+            "court": {"file": str(COURT_LIGHTMAP), "bytes": len(court_lightmap_bytes), "size_px": [512, 512]},
+        },
         "trees": tree_count,
         "tree_attempts": tree_attempts,
         "manifest_total_bytes": summary["total_bytes"],

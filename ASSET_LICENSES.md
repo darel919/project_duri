@@ -32,6 +32,6 @@ All Block 1 **small game assets** currently checked into this repository were cr
 
 ## 5. Procedural Block 1 World
 - **Source / Generator:** `tools/assets/build_world.py` and `tools/assets/gltf_builder.py`.
-- **Files:** `public/assets/block1/block1.glb` and `public/assets/block1/env_afternoon.hdr`.
-- **Provenance:** Geometry, PBR textures, vertex lighting, and the 512x256 Radiance sky are generated procedurally from the locked local-coordinate layout. No OSM, aerial imagery, third-party HDRI, or external world textures are included.
-- **Limit:** This is a procedural graybox-style world pass with stylized materials and baked vertex lighting; it is not a photogrammetric or photorealistic capture of the real site. Split UV2 lightmaps and Meshopt/KTX2 compression remain follow-ups.
+- **Files:** `public/assets/block1/block1.glb`, `public/assets/block1/cafe_lightmap.png`, `public/assets/block1/court_lightmap.png`, and `public/assets/block1/env_afternoon.hdr`.
+- **Provenance:** Geometry, PBR maps, split lightmaps, and the 512x256 Radiance sky are generated procedurally from the locked local-coordinate layout. The GLB keeps its PBR maps embedded. The separate lightmaps are original PNG images referenced by the cafe and court UV2 coordinates. No OSM, aerial imagery, third-party HDRI, or external world textures are included.
+- **Limit:** The scene remains a procedural approximation. Its geometry has not been traced against verified site measurements or aerial imagery, and the afternoon sky is not a captured Riau HDRI. Meshopt/KTX2 compression remains a follow-up while its toolchain is unavailable.

@@ -27,6 +27,10 @@ TEX_DIR = BLOCK1_DIR / "tex"
 UI_DIR = BLOCK1_DIR / "ui"
 ICONS_DIR = REPO_ROOT / "public" / "icons"
 HUD_SPRITE = REPO_ROOT / "app" / "assets" / "icons" / "hud-sprite.svg"
+WORLD_LIGHTMAPS = {
+    "cafe_lightmap.png": {"size_px": [1024, 1024], "node": "cafe_shell"},
+    "court_lightmap.png": {"size_px": [512, 512], "node": "basketball_court"},
+}
 
 CHAR_BUDGETS = {
     "player.glb": {"max_tris": 4500, "height_m": 1.75, "role": "TransformSlots[0] player rig (idle/run/jump/skate)"},
@@ -131,6 +135,43 @@ def inspect_glb(path: Path) -> dict:
             assert 0 <= ch["target"]["node"] < len(nodes)
             assert 0 <= ch["sampler"] < len(anim["samplers"])
 
+    uv1_nodes = {}
+    target_nodes = {spec["node"] for spec in WORLD_LIGHTMAPS.values()}
+    for node in nodes:
+        name = node.get("name")
+        mesh_index = node.get("mesh")
+        if name not in target_nodes or mesh_index is None:
+            continue
+        primitives = gltf["meshes"][mesh_index]["primitives"]
+        all_primitives_uv1 = bool(primitives)
+        valid_uv1 = bool(primitives)
+        uv_bounds = []
+        for prim in primitives:
+            uv_index = prim["attributes"].get("TEXCOORD_1")
+            if uv_index is None:
+                all_primitives_uv1 = False
+                valid_uv1 = False
+                continue
+            uv_acc = accs[uv_index]
+            pos_acc = accs[prim["attributes"]["POSITION"]]
+            if uv_acc["type"] != "VEC2" or uv_acc["componentType"] != 5126 or uv_acc["count"] != pos_acc["count"]:
+                valid_uv1 = False
+                continue
+            uv_bv = bvs[uv_acc["bufferView"]]
+            uv_offset = uv_bv.get("byteOffset", 0) + uv_acc.get("byteOffset", 0)
+            uv = np.frombuffer(blob, dtype=np.float32, count=uv_acc["count"] * 2, offset=uv_offset).reshape(-1, 2)
+            uv_min = uv.min(axis=0)
+            uv_max = uv.max(axis=0)
+            uv_bounds.append([float(uv_min[0]), float(uv_min[1]), float(uv_max[0]), float(uv_max[1])])
+            if not np.all(np.isfinite(uv)) or np.any(uv_min < -1e-5) or np.any(uv_max > 1.00001):
+                valid_uv1 = False
+        uv1_nodes[name] = {
+            "primitive_count": len(primitives),
+            "all_primitives_uv1": all_primitives_uv1,
+            "valid_uv1": valid_uv1,
+            "bounds": uv_bounds,
+        }
+
     return {
         "file": str(path.relative_to(REPO_ROOT)).replace("\\", "/"),
         "bytes": len(raw),
@@ -141,6 +182,7 @@ def inspect_glb(path: Path) -> dict:
         "animations": [a["name"] for a in gltf.get("animations", [])],
         "size_m": [round(float(bmax[i] - bmin[i]), 3) for i in range(3)],
         "y_range_m": [round(float(bmin[1]), 3), round(float(bmax[1]), 3)],
+        "uv1_nodes": uv1_nodes,
     }
 
 
@@ -278,10 +320,41 @@ def main() -> None:
             world_entry.update({key: info[key] for key in ("tris", "materials", "textures", "size_m")})
             if info["tris"] > 80000:
                 errors.append(f"OVER BUDGET {path.name}: {info['tris']} > 80000 tris")
+            world_entry["uv1_nodes"] = {
+                name: {
+                    "primitives": contract["primitive_count"],
+                    "valid": bool(contract["all_primitives_uv1"] and contract["valid_uv1"]),
+                }
+                for name, contract in info["uv1_nodes"].items()
+            }
+            for lightmap_spec in WORLD_LIGHTMAPS.values():
+                node_contract = info["uv1_nodes"].get(lightmap_spec["node"])
+                if node_contract is None:
+                    errors.append(f"MISSING UV2 node {lightmap_spec['node']} in {path.name}")
+                elif not node_contract["all_primitives_uv1"] or not node_contract["valid_uv1"]:
+                    errors.append(f"INVALID TEXCOORD_1 on {lightmap_spec['node']} in {path.name}")
         elif path.suffix == ".hdr" and not path.read_bytes().startswith(b"#?RADIANCE"):
             errors.append(f"INVALID Radiance HDR header: {path.name}")
+        elif path.suffix == ".png":
+            with Image.open(path) as im:
+                size_px = list(im.size)
+                mode = im.mode
+            world_entry["size_px"] = size_px
+            if path.name in WORLD_LIGHTMAPS:
+                spec = WORLD_LIGHTMAPS[path.name]
+                if world_entry.get("node") != spec["node"]:
+                    errors.append(f"INVALID LIGHTMAP NODE {path.name}: {world_entry.get('node')} != {spec['node']}")
+                if size_px != spec["size_px"]:
+                    errors.append(f"INVALID LIGHTMAP SIZE {path.name}: {size_px} != {spec['size_px']}")
+                if mode != "RGB":
+                    errors.append(f"INVALID LIGHTMAP MODE {path.name}: {mode} != RGB")
         total_bytes += world_entry["bytes"]
         manifest["world"].append(world_entry)
+
+    world_files = {Path(entry["file"]).name for entry in manifest["world"] if isinstance(entry, dict) and isinstance(entry.get("file"), str)}
+    for lightmap_name in WORLD_LIGHTMAPS:
+        if lightmap_name not in world_files:
+            errors.append(f"MISSING world lightmap manifest entry {lightmap_name}")
 
     wasm_path = REPO_ROOT / "public" / "wasm" / "project_duri_sim.wasm"
     if wasm_path.is_file():
@@ -310,6 +383,10 @@ def main() -> None:
         "mobile_15mb_budget_ok": total_bytes < 15 * 1024 * 1024,
         "errors": errors,
     }
+
+    if total_bytes >= 15 * 1024 * 1024:
+        errors.append(f"INITIAL DOWNLOAD OVER BUDGET: {total_bytes} >= 15728640 bytes")
+        manifest["summary"]["errors"] = errors
 
     (BLOCK1_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(json.dumps(manifest["summary"], indent=2))
