@@ -43,6 +43,7 @@ const KIND_B: number[] = [0.62, 1.0, 0.3, 0.35]
 const KIND_GRAVITY: number[] = [1.5, 7, 2, 0.9]
 const SHADOW_TEXEL_SIZE = SHADOW_FRUSTUM_WIDTH / SHADOW_MAP_SIZE
 const TREE_SHADOW_RADIUS = SHADOW_FRUSTUM_WIDTH * 1.25
+const TREE_SHADOW_MATERIAL_NAMES = new Set(['canopy_a', 'canopy_b', 'trunk', 'hedge'])
 
 function snapShadowTarget(x: number, z: number, out: Float32Array): void {
   const sunLength = Math.hypot(30, 45, 20)
@@ -649,10 +650,21 @@ export class WorldSync {
       void 0
     }
     const trees: any = typeof world.getObjectByName === 'function' ? world.getObjectByName('trees') : null
+    const treeMeshes = new Set<any>()
     const positionsBySide = new Map<number, number[]>()
     const indexPosition = new THREE.Vector3()
+    if (trees && typeof trees.traverse === 'function') {
+      trees.traverse((node: any) => {
+        if (node?.isMesh) treeMeshes.add(node)
+      })
+    }
     world.traverse((node: any) => {
-      if (!node?.isMesh || node === trees) return
+      if (!node?.isMesh) return
+      const sourceMaterials: any[] = Array.isArray(node.material) ? node.material : [node.material]
+      if (treeMeshes.has(node) || sourceMaterials.some((material: any) => TREE_SHADOW_MATERIAL_NAMES.has(String(material?.name || '').toLowerCase()))) {
+        treeMeshes.add(node)
+        return
+      }
       const geometry = node.geometry
       const position = geometry?.attributes?.position
       if (!position) return
@@ -681,7 +693,7 @@ export class WorldSync {
         }
       }
     })
-    if (trees?.isMesh) this.addTreeShadowCasters(trees)
+    for (const tree of treeMeshes) this.addTreeShadowCasters(tree)
     if (positionsBySide.size === 0) return null
     const root: any = new THREE.Group()
     root.name = 'block1-shadow-casters'
@@ -739,6 +751,8 @@ export class WorldSync {
       }
       const proxyGeometry: any = new THREE.BufferGeometry()
       proxyGeometry.setAttribute('position', position)
+      const normal = sourceGeometry.attributes.normal
+      if (normal) proxyGeometry.setAttribute('normal', normal)
       const indexArray = new Uint32Array(sourceIndices.length)
       proxyGeometry.setIndex(new THREE.BufferAttribute(indexArray, 1))
       proxyGeometry.setDrawRange(0, 0)
