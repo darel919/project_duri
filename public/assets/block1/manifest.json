@@ -927,7 +927,7 @@
   "wasm": [
     {
       "file": "public/wasm/project_duri_sim.wasm",
-      "bytes": 89464,
+      "bytes": 89989,
       "role": "Rust gameplay simulation"
     }
   ],
@@ -950,7 +950,7 @@
     "total_pwa_icons": 4,
     "total_world_assets": 4,
     "total_wasm_modules": 1,
-    "total_bytes": 8919077,
+    "total_bytes": 8919602,
     "total_mb": 8.51,
     "mobile_15mb_budget_ok": true,
     "errors": []
