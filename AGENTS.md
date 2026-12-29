@@ -41,6 +41,8 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 
 ## 4. Non-Negotiable Architecture & Performance Invariants
 
+Agents and subagents coordinate directly with peers and the parent through agent messaging when their work intersects. Share file ownership, interface changes, dependencies, blockers, and handoff timing with the affected agents. If you need a change in another agent's files, message the owner and agree who will make it before editing. The parent shares agent contacts and ownership at delegation, resolves conflicts, and relays messages when direct messaging is unavailable.
+
 Every delegated task requires two reviews before the parent accepts it:
 
 1. **Subagent self-review.** Before handing off, inspect the actual changes or deliverable against the task requirements, run relevant checks, and report the results and any gaps.
