@@ -24,6 +24,7 @@
           type="button"
           class="pd-btn-row pd-btn-row-danger"
           :class="{ 'pd-confirming': confirming }"
+          :aria-live="confirming ? 'polite' : 'off'"
           @click="onResetTap"
         >
           {{ confirming ? strings.tapAgainErase : strings.resetSave }}

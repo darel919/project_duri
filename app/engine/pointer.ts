@@ -39,7 +39,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
 
   let currentMode: 'touch' | 'kbm' = 'kbm'
   try {
-    if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches) {
       currentMode = 'touch'
     }
   } catch {
@@ -359,7 +359,11 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     if (lookPointers.has(event.pointerId)) lookPointers.delete(event.pointerId)
   }
 
-  const onPointerCancel = (event: PointerEvent): void => {
+  const onPointerCancel = (_event: PointerEvent): void => {
+    safetyClear()
+  }
+
+  const onLostPointerCapture = (event: PointerEvent): void => {
     onPointerUp(event)
   }
 
@@ -520,6 +524,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     window.addEventListener('pointermove', onPointerMove, { passive: false })
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('lostpointercapture', onLostPointerCapture)
     window.addEventListener('pointerdown', onPointerMode)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -557,6 +562,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
         window.removeEventListener('pointermove', onPointerMove)
         window.removeEventListener('pointerup', onPointerUp)
         window.removeEventListener('pointercancel', onPointerCancel)
+        window.removeEventListener('lostpointercapture', onLostPointerCapture)
         window.removeEventListener('pointerdown', onPointerMode)
         window.removeEventListener('keydown', onKeyDown)
         window.removeEventListener('keyup', onKeyUp)

@@ -23,6 +23,7 @@ export const STRINGS = {
   cafeUnlocked: 'Cafe Unlocked',
   ringBell: 'Ring Bell',
   grab: 'Grab',
+  grabOrTag: 'Grab / Tag',
   tag: 'Tag',
   vault: 'Vault',
   shop: 'Shop',

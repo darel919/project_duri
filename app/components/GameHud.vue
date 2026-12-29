@@ -6,7 +6,7 @@
 
   <div class="pd-top-strip">
     <div class="pd-top-left">
-      <span class="pd-pill" :aria-label="strings.bankedCoins + ': ' + hud.banked">
+      <span class="pd-pill" role="img" :aria-label="strings.bankedCoins + ': ' + hud.banked">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-coin" /></svg>
         <span class="pd-tabular">{{ hud.banked }}</span>
       </span>
@@ -14,6 +14,7 @@
         v-if="hud.carried > 0"
         class="pd-pill pd-pill-amber"
         :class="{ 'pd-carried-pulse': carriedPulse }"
+        role="img"
         :aria-label="strings.carriedCoins + ': ' + hud.carried"
       >
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-crate" /></svg>
@@ -114,11 +115,12 @@
   <button
     type="button"
     class="pd-btn pd-btn-primary pd-touch-only"
+    data-pd-touch-only
     :aria-label="skating ? strings.ollie : strings.jump"
     @pointerdown="jumpDown"
     @pointerup="jumpUp"
     @pointercancel="jumpUp"
-    @pointerleave="jumpUp"
+    @lostpointercapture="jumpUp"
   >
     <svg class="pd-icon pd-icon-lg" aria-hidden="true"><use :href="'#' + primaryIcon" /></svg>
   </button>
@@ -127,13 +129,14 @@
     v-if="hud.toolId > 0"
     type="button"
     class="pd-btn pd-btn-secondary pd-touch-only"
+    data-pd-touch-only
     :aria-label="toolLabel"
     :style="toolStyle"
     @pointerdown="toolDown"
     @pointermove="toolMove"
     @pointerup="toolUp"
     @pointercancel="toolUp"
-    @pointerleave="toolUp"
+    @lostpointercapture="toolUp"
   >
     <svg class="pd-icon pd-icon-lg" aria-hidden="true"><use :href="'#' + toolIcon" /></svg>
     <span class="pd-btn-label">{{ toolLabel }}</span>
@@ -143,12 +146,13 @@
     v-if="hud.contextId > 0"
     type="button"
     class="pd-btn pd-btn-context pd-touch-only"
+    data-pd-touch-only
     :class="{ 'pd-btn-gold': hud.contextId === 4, 'pd-pulse': hud.contextId === 4 }"
     :aria-label="contextLabel"
     @pointerdown="ctxDown"
     @pointerup="ctxUp"
     @pointercancel="ctxUp"
-    @pointerleave="ctxUp"
+    @lostpointercapture="ctxUp"
   >
     <svg class="pd-icon" aria-hidden="true"><use :href="'#' + contextIcon" /></svg>
     <span class="pd-btn-label">{{ contextLabel }}</span>
@@ -158,13 +162,17 @@
     v-if="(meta.upgradesMask & 1) !== 0"
     type="button"
     class="pd-btn pd-btn-skate pd-touch-only"
+    data-pd-touch-only
     :aria-label="strings.skate"
     @pointerdown="skateTap"
+    @pointerup="skatePointerUp"
+    @pointercancel="skatePointerCancel"
+    @lostpointercapture="skatePointerCancel"
   >
     <svg class="pd-icon" aria-hidden="true"><use href="#icon-skate" /></svg>
   </button>
 
-  <div v-if="(hud.stateFlags & 8) !== 0" class="pd-knockout">
+  <div v-if="(hud.stateFlags & 8) !== 0" class="pd-knockout" role="status" aria-live="assertive" aria-atomic="true">
     <div class="pd-knockout-title">{{ strings.knockedOut }}</div>
     <div>{{ strings.bankedKept }}</div>
   </div>
@@ -234,12 +242,16 @@ watch(
 
 onUnmounted(() => {
   if (carriedPulseTimer) clearTimeout(carriedPulseTimer)
+  if (toolCycleTimer) clearTimeout(toolCycleTimer)
+  if (skateTapTimer) clearTimeout(skateTapTimer)
 })
 
 const emit = defineEmits<{
   (e: 'button', bit: number, down: boolean): void
   (e: 'pause'): void
 }>()
+
+const actionPointerIds = new Map<number, number>()
 
 const skating = computed(() => (props.hud.stateFlags & 4) !== 0)
 const primaryIcon = computed(() => (skating.value ? 'icon-ollie' : 'icon-jump'))
@@ -276,7 +288,7 @@ const toolStyle = computed<Record<string, string>>(() => ({
 }))
 
 const toolLabel = computed(() => {
-  const found = props.strings.upgrades[props.hud.toolId - 1]
+  const found = props.strings.upgrades[props.hud.toolId]
   return found ? found.name : ''
 })
 
@@ -290,7 +302,7 @@ const contextIcon = computed(() => {
 const contextLabel = computed(() => {
   if (props.hud.contextId === 4) return props.strings.ringBell
   if (props.hud.contextId === 3) return props.strings.shop
-  if (props.hud.contextId === 2) return props.strings.grab
+  if (props.hud.contextId === 2) return props.strings.grabOrTag
   return props.strings.vault
 })
 
@@ -306,14 +318,30 @@ const secondaryClass = computed(() => {
   return 'pd-compass-drone'
 })
 
-function down(bit: number, event: PointerEvent): void {
+function down(bit: number, event: PointerEvent): boolean {
   event.preventDefault()
+  if (event.pointerType === 'mouse' || actionPointerIds.has(bit)) return false
+  capturePointer(event)
+  actionPointerIds.set(bit, event.pointerId)
   emit('button', bit, true)
+  return true
 }
 
 function up(bit: number, event: PointerEvent): void {
   event.preventDefault()
+  if (event.pointerType === 'mouse' || actionPointerIds.get(bit) !== event.pointerId) return
+  actionPointerIds.delete(bit)
   emit('button', bit, false)
+}
+
+function capturePointer(event: PointerEvent): void {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) return
+  try {
+    target.setPointerCapture(event.pointerId)
+  } catch {
+    return
+  }
 }
 
 function jumpDown(event: PointerEvent): void {
@@ -334,32 +362,59 @@ function ctxUp(event: PointerEvent): void {
 
 let toolStartY: number | null = null
 let toolSwiped = false
+let toolCycleTimer: ReturnType<typeof setTimeout> | null = null
+let skateTapTimer: ReturnType<typeof setTimeout> | null = null
+let skatePointerId: number | null = null
 
 function toolDown(event: PointerEvent): void {
-  event.preventDefault()
+  if (!down(2, event)) return
   toolStartY = event.clientY
   toolSwiped = false
-  emit('button', 2, true)
 }
 
 function toolMove(event: PointerEvent): void {
-  if (toolStartY === null || toolSwiped) return
+  if (actionPointerIds.get(2) !== event.pointerId || toolStartY === null || toolSwiped) return
   if (event.clientY - toolStartY < -32) {
     toolSwiped = true
     toolStartY = event.clientY
+    if (toolCycleTimer) clearTimeout(toolCycleTimer)
     emit('button', 4, true)
-    emit('button', 4, false)
+    toolCycleTimer = setTimeout(() => {
+      emit('button', 4, false)
+      toolCycleTimer = null
+    }, 90)
   }
 }
 
 function toolUp(event: PointerEvent): void {
+  if (actionPointerIds.get(2) !== event.pointerId) return
   toolStartY = null
+  toolSwiped = false
   up(2, event)
 }
 
 function skateTap(event: PointerEvent): void {
   event.preventDefault()
+  if (event.pointerType === 'mouse' || skatePointerId !== null || skateTapTimer !== null) return
+  capturePointer(event)
+  skatePointerId = event.pointerId
   emit('button', 1, true)
+  skateTapTimer = setTimeout(() => {
+    emit('button', 1, false)
+    skateTapTimer = null
+    skatePointerId = null
+  }, 90)
+}
+
+function skatePointerUp(event: PointerEvent): void {
+  if (skatePointerId === event.pointerId) skatePointerId = null
+}
+
+function skatePointerCancel(event: PointerEvent): void {
+  if (skatePointerId !== event.pointerId) return
+  skatePointerId = null
+  if (skateTapTimer) clearTimeout(skateTapTimer)
+  skateTapTimer = null
   emit('button', 1, false)
 }
 
