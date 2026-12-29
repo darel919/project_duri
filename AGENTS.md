@@ -1,0 +1,103 @@
+# AGENTS.md — Komplek D (`project_duri`)
+
+Concise onboarding & contract guide for future LLM/coding agents working in this repository.
+
+## 1. Project Identity & License
+
+- **Public Title:** `Komplek D`
+- **Internal Codename / Repo:** `project_duri`
+- **WASM Crate:** `project_duri_sim` (`crates/sim/`)
+- **Scope:** Block 1 vertical slice — a grounded 1:1 browser-based extraction & chase game set around Rock'an Cafe and the adjacent basketball court (`7623+PQC`) in Duri, Riau.
+- **Target Platforms:** Mobile & tablet landscape web (touch first-class), desktop browser (lazy KB/M takeover).
+- **Licensing:**
+  - Source code: **`AGPL-3.0-only`** (see [LICENSE](LICENSE) and `crates/sim/Cargo.toml`).
+  - 3D/audio/icon assets: tracked separately in [ASSET_LICENSES.md](ASSET_LICENSES.md).
+- **Save Key (`localStorage`):** `project_duri.save.v1` (guarded by `try/catch`, schema v1 in `app/engine/save.ts`).
+- **DOM / CSS Prefix:** `data-pd-*`.
+
+## 2. Current Repository Layout & Status
+
+| Path | Status | Contents |
+| :--- | :--- | :--- |
+| `crates/sim/` | Implemented | Pure-Rust zero-dependency fixed-timestep simulation (`lib.rs`, `types.rs`, `world.rs`, `collision.rs`, `player.rs`, `cafe.rs`, `monkey.rs`, `boss.rs`, `economy.rs`, `audio.rs`). |
+| `app/engine/bridge.ts` | Implemented | Zero-copy WASM bridge exposing `InputState`, `HudDelta`, `MetaDelta`, `TransformSlots`, `PickupSlots`, `SfxEventRing` with detached-buffer guards. |
+| `app/engine/save.ts` | Implemented | `localStorage` save schema v1 load/validate/write/reset helpers. |
+| `app/assets/icons/hud-sprite.svg` | Implemented | 21-symbol SVG HUD sprite matching PRD §15. |
+| `public/assets/block1/` | Small assets done (`6.72 MB`) | `player.glb`, `monkey.glb`, `boss_monkey.glb`, 15 props under `props/`, 8 mono AAC SFX under `sfx/`, 9 textures under `tex/`, 6 shop icons under `ui/`, and `manifest.json`. |
+| `public/icons/`, `public/favicon.svg`, `public/manifest.webmanifest` | Implemented | PWA icons (`192`, `512`, `maskable-512`, `apple-touch-icon`) and landscape fullscreen manifest. |
+| `tools/geo_to_local.py` | Implemented | `f64` WGS84/GeoJSON -> local `(x, z)` meter converter for `world.rs` / Blender. |
+| `tools/assets/` | Implemented | Reproducible pure-Python GLB builder, character/prop/VFX/UI generators, SFX synth + WinRT AAC encoder, software preview renderer, and asset validator. |
+| `docs/ASSET_FOLLOWUPS.md` | Active | Tracks pending `upgrade_skateboard.png` regeneration (quota-blocked), pending world/map assets (`block1.glb`, split UV2 lightmaps, world textures, `env_afternoon.hdr`), and optional M4 compression/upgrades. |
+
+**Not yet scaffolded:** Nuxt app config (`package.json`, `nuxt.config.ts`), `app/pages/index.vue`, HUD/modal Vue components (`GameHud.vue`, `ShopModal.vue`, `PauseModal.vue`), `app/assets/css/hud.css`, Three.js engine (`loop.ts`, `pointer.ts`, `renderer.ts`, `assets.ts`, `sync.ts`, `audio.ts`, `debug.ts`), and Block 1 world/map assets (`public/assets/block1/block1.glb`, lightmaps, `env_afternoon.hdr`).
+
+## 3. World Coordinate & Geo-Anchor Contract
+
+- **Units:** `1.0 unit = 1.0 m`, exact **1:1 real-world scale** (no map compression).
+- **Axes:** glTF 2.0 / Three.js right-handed **`+Y` Up**, **`+X` East**, **`-Z` North** (`+Z` South). Character/prop forward is **`-Z`**.
+- **Locked Origin `(0.0, 0.0, 0.0)`:** WGS84 `(1.251290, 101.203248)` — Rock'an Cafe IRL customer seating (`SPAWN_POS = RESPAWN_POS`, `safe_zone = true`).
+- **Boss Arena (`7623+PQC`):** `COURT_CENTER = (+127.2, 0.0, -57.8)` (`139.7 m` ENE straight-line from seating).
+- **Conversion:** Always compute WGS84 offsets in `f64` via `tools/geo_to_local.py` before emitting `f32` meters to `world.rs` or glTF.
+
+## 4. Non-Negotiable Architecture & Performance Invariants
+
+1. **Zero-Copy ABI Lock (`1,780 B` total):** Never change `#[repr(C)]` struct field offsets or sizes in `crates/sim/src/types.rs` without updating `app/engine/bridge.ts` in the same commit. Always check/rebuild views if WASM memory detaches.
+2. **No Per-Frame Vue Reactivity:** Never put per-frame transforms, timers, or touch deltas into Vue `ref` / `reactive` state. Poll `HudDelta`/`MetaDelta` at `5–10 Hz`; move stick DOM via `translate3d`.
+3. **Renderer Rules:** Use Three.js `WebGPURenderer` + **TSL** node materials (dual WGSL/GLSL) with automatic WebGL2 fallback (`?renderer=webgl`). **Never** use raw GLSL `ShaderMaterial`. Call `compileAsync` + 1 offscreen VFX warm-up frame before dismissing loading screen.
+4. **Banned Dependencies & CSS:**
+   - **No** `backdrop-filter: blur()`.
+   - **No** physics engines (Rapier/PhysX) — keep custom capsule vs AABB/`Obb2d` in `crates/sim/src/collision.rs`.
+   - **No** `SharedArrayBuffer` / COOP / COEP multithreading requirements (single-threaded WASM only).
+   - **No** global shop button outside Rock'an Cafe's veranda trigger (`context_id = 3`).
+5. **Budgets (Mobile Baseline):**
+   - Initial download `< 15 MB` (`< 25 MB` desktop); current small assets are `6.72 MB`.
+   - WASM binary `< 300 KB` gzip.
+   - VRAM `<= 150 MB`, draw calls `< 100`, visible tris `<= 150,000`, DPR capped at `1.5` (auto-steps down if `< 45 FPS`).
+   - Asset triangle caps: `player.glb <= 4,500`, `monkey.glb <= 1,800` (cloned 12x), `boss_monkey.glb <= 6,000`.
+6. **File Ownership Boundaries (if parallelizing):**
+   - Simulation: `crates/sim/**`
+   - Rendering: `app/engine/renderer.ts`, `assets.ts`, `sync.ts`
+   - HUD/Input: `app/components/**`, `app/assets/css/hud.css`, `app/engine/pointer.ts`
+   - Assets & tools: `tools/assets/**`, `public/assets/**`
+
+## 5. Key Simulation / Asset Mappings
+
+- **`TransformSlots` (33 × 8 `f32`):**
+  - `0`: Player (`anim_id`: `0` idle, `1` run, `2` jump; `flags=1.0` skate)
+  - `1`: Camera spring-arm
+  - `2`: Boss (`boss_phase`: `0` Idle, `1/2/3` Waves, `11/12` Retreats, `99` Defeated)
+  - `3..14`: 12 pooled monkeys (`3..5` reserve for Boss Phase 2 helpers; `flags`: `1.0` Bounty, `2.0` BossHelper)
+  - `15`: `CoinDropCluster`
+  - `16`: `court_gate`
+  - `17..20`: Boss telegraphs & shockwave rings
+  - `21..32`: Projectiles (`Shot.kind`: `1` banana, `4` player coconut, `5` monkey twig-coconut lob, `6` boss coconut volley, `7` boss trash bin toss)
+- **`PickupSlots` (32 × 4 `f32`):** kind `1` `snack_coin` (`18`), `2` `supply_crate` (`6`), `3` `stamina_mango` (`3`), `4` `court_coconut` (slot `27`).
+- **`upgradesMask` bits (`0..5`):** `0` Skateboard (`120`), `1` Banana Decoy (`60`), `2` Water Blaster (`180`), `3` Megaphone (`250`), `4` Stamina T1 (`100`), `5` Scout Drone (`200`).
+- **SFX Event IDs (`1..8`):** `1` `step_skate`, `2` `coin_bank`, `3` `monkey_chatter`, `4` `hit_screech`, `5` `tool_fire`, `6` `court_bell` (3D `maxDist 200 m`), `7` `boss_slam`, `8` `shop_chime`.
+
+## 6. Common Commands
+
+Rebuild and validate small assets (requires Python 3 with `numpy`, `scipy`, `pillow`; no Blender or `ffmpeg` required):
+
+```powershell
+python tools/assets/build_characters.py
+python tools/assets/build_props.py
+python tools/assets/generate_sfx.py
+powershell -ExecutionPolicy Bypass -File tools/assets/encode_sfx.ps1
+python tools/assets/build_vfx_and_ui.py
+python tools/assets/render_previews.py
+python tools/assets/validate_assets.py
+```
+
+Build Rust WASM simulation (when `cargo` + `wasm32-unknown-unknown` + `wasm-opt` are installed):
+
+```bash
+cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release
+wasm-opt -Oz --enable-bulk-memory crates/sim/target/wasm32-unknown-unknown/release/project_duri_sim.wasm -o public/wasm/project_duri_sim.wasm
+```
+
+## 7. Asset & Follow-Up Notes
+
+- `tools/assets/encode_sfx.ps1` uses built-in WinRT `MediaTranscoder` to produce mono 48 kHz / 48 kbps AAC `.m4a` files without `ffmpeg`.
+- When adding external assets, record provenance in [ASSET_LICENSES.md](ASSET_LICENSES.md) and scrub corporate trademarks/gate codes prior to public release.
+- See [docs/ASSET_FOLLOWUPS.md](docs/ASSET_FOLLOWUPS.md) before starting asset or map tasks.
