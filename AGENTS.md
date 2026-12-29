@@ -41,6 +41,8 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 
 ## 4. Non-Negotiable Architecture & Performance Invariants
 
+When a subagent finishes an implementation package, the coordinating agent reviews the diff, runs the relevant checks, and promptly commits and pushes that package to the active PR branch. Keep each commit scoped to the completed package and run an integration check after all packages land on the branch.
+
 1. **Zero-Copy ABI Lock (`1,780 B` total):** Never change `#[repr(C)]` struct field offsets or sizes in `crates/sim/src/types.rs` without updating `app/engine/bridge.ts` in the same commit. Always check/rebuild views if WASM memory detaches.
 2. **No Per-Frame Vue Reactivity:** Never put per-frame transforms, timers, or touch deltas into Vue `ref` / `reactive` state. Poll `HudDelta`/`MetaDelta` at `5–10 Hz`; move stick DOM via `translate3d`.
 3. **Renderer Rules:** Use Three.js `WebGPURenderer` + **TSL** node materials (dual WGSL/GLSL) with automatic WebGL2 fallback (`?renderer=webgl`). **Never** use raw GLSL `ShaderMaterial`. Call `compileAsync` + 1 offscreen VFX warm-up frame before dismissing loading screen.
