@@ -1,5 +1,6 @@
 /* @ts-ignore */
 import * as THREE from 'three'
+import { disposeKtx2Workers, finishKtx2Uploads } from './assets'
 
 export type GraphicsMode = 'auto' | 'low'
 
@@ -126,6 +127,12 @@ export async function createRenderer(
       powerPreference: 'high-performance',
     })
     backend = 'webgl2'
+  }
+
+  try {
+    renderer.info.autoReset = false
+  } catch {
+    void 0
   }
 
   try {
@@ -319,6 +326,7 @@ export async function createRenderer(
         }
         const result = renderer.render(scene, camera)
         if (result && typeof result.then === 'function') await result
+        await finishKtx2Uploads(renderer, scene)
       } finally {
         try {
           if (typeof renderer.setRenderTarget === 'function') renderer.setRenderTarget(previousTarget)
@@ -377,6 +385,7 @@ export async function createRenderer(
       environmentTarget = null
       disposeTarget(environmentSource)
       environmentSource = null
+      disposeKtx2Workers(renderer)
       scene.environment = null
       try {
         renderer.dispose?.()

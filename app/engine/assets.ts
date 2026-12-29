@@ -39,6 +39,90 @@ export interface Block1Assets {
 
 const BASE = '/assets/block1'
 
+type Ktx2WorkerState = 'pending' | 'disposed' | 'failed'
+
+type Ktx2WorkerLease = {
+  loader: any | null
+  state: Ktx2WorkerState
+}
+
+const ktx2WorkerLeases = new WeakMap<object, Ktx2WorkerLease>()
+
+function setKtx2WorkerState(renderer: any, state: Ktx2WorkerState): void {
+  try {
+    renderer?.domElement?.setAttribute?.('data-pd-ktx2-workers', state)
+  } catch {
+    void 0
+  }
+}
+
+function addTexture(value: any, textures: Set<any>): void {
+  if (value?.isTexture === true) {
+    textures.add(value)
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) addTexture(entry, textures)
+  }
+}
+
+function collectTextures(root: any): Set<any> {
+  const textures = new Set<any>()
+  if (!root || typeof root.traverse !== 'function') return textures
+  root.traverse((node: any) => {
+    const rawMaterial = node?.material
+    if (!rawMaterial) return
+    const materials: any[] = Array.isArray(rawMaterial) ? rawMaterial : [rawMaterial]
+    for (const material of materials) {
+      if (!material) continue
+      for (const value of Object.values(material)) addTexture(value, textures)
+      const uniforms = material.uniforms
+      if (uniforms && typeof uniforms === 'object') {
+        for (const uniform of Object.values(uniforms)) {
+          addTexture((uniform as any)?.value ?? uniform, textures)
+        }
+      }
+    }
+  })
+  return textures
+}
+
+export function disposeKtx2Workers(renderer: any): Ktx2WorkerState | 'unavailable' {
+  if (!renderer || (typeof renderer !== 'object' && typeof renderer !== 'function')) return 'unavailable'
+  const lease = ktx2WorkerLeases.get(renderer)
+  if (!lease) return 'unavailable'
+  if (lease.state !== 'pending') return lease.state
+  let failed = false
+  try {
+    lease.loader?.dispose?.()
+  } catch {
+    failed = true
+  } finally {
+    lease.loader = null
+    lease.state = failed ? 'failed' : 'disposed'
+    setKtx2WorkerState(renderer, lease.state)
+  }
+  return lease.state
+}
+
+export async function finishKtx2Uploads(renderer: any, root: any): Promise<void> {
+  if (!renderer || (typeof renderer !== 'object' && typeof renderer !== 'function')) return
+  const lease = ktx2WorkerLeases.get(renderer)
+  if (!lease || lease.state !== 'pending') return
+  try {
+    if (typeof renderer.initTexture !== 'function') throw new Error('Renderer cannot initialize loaded textures')
+    for (const texture of collectTextures(root)) {
+      await renderer.initTexture(texture)
+    }
+    const queue = renderer.backend?.device?.queue
+    if (queue && typeof queue.onSubmittedWorkDone === 'function') await queue.onSubmittedWorkDone()
+    if (disposeKtx2Workers(renderer) !== 'disposed') throw new Error('KTX2 workers did not dispose cleanly')
+  } catch (error) {
+    disposeKtx2Workers(renderer)
+    throw error
+  }
+}
+
 function setShadows(root: any, cast: boolean, receive: boolean): void {
   if (!root || typeof root.traverse !== 'function') return
   root.traverse((node: any) => {
@@ -312,18 +396,14 @@ export async function loadBlock1Assets(
   const hdrLoader: any = new HDRLoader()
   gltfLoader.setMeshoptDecoder(MeshoptDecoder)
   let ktx2Loader: any = null
-  let ktx2Used = false
   if (renderer) {
     try {
       ktx2Loader = new KTX2Loader()
       ktx2Loader.setWorkerLimit(2)
       ktx2Loader.detectSupport(renderer)
-      const loadKtx2 = ktx2Loader.load.bind(ktx2Loader)
-      ktx2Loader.load = (...args: any[]) => {
-        ktx2Used = true
-        return loadKtx2(...args)
-      }
       gltfLoader.setKTX2Loader(ktx2Loader)
+      ktx2WorkerLeases.set(renderer, { loader: ktx2Loader, state: 'pending' })
+      setKtx2WorkerState(renderer, 'pending')
     } catch {
       try {
         ktx2Loader?.dispose?.()
@@ -444,36 +524,27 @@ export async function loadBlock1Assets(
 
   let cafeLightmap: any = null
   try {
-    cafeLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/cafe_lightmap.png`)
+    cafeLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/cafe_lightmap.ktx2`)
   } catch {
     cafeLightmap = null
   }
-  tick('cafe_lightmap.png')
+  tick('cafe_lightmap.ktx2')
 
   let courtLightmap: any = null
   try {
-    courtLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/court_lightmap.png`)
+    courtLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/court_lightmap.ktx2`)
   } catch {
     courtLightmap = null
   }
-  tick('court_lightmap.png')
+  tick('court_lightmap.ktx2')
 
   let world: any = null
   try {
-    world = await loadGltfScene(gltfLoader, `${BASE}/block1.glb`, true, true)
+    world = await loadGltfScene(gltfLoader, `${BASE}/block1.glb`, false, true)
   } catch {
     world = null
   }
   tick('block1.glb')
-
-  if (ktx2Used) {
-    try {
-      ktx2Loader?.dispose?.()
-    } catch {
-      void 0
-    }
-  }
-  ktx2Loader = null
 
   if (world) {
     tuneWorldMaterials(world)
