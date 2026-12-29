@@ -41,6 +41,8 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 
 ## 4. Non-Negotiable Architecture & Performance Invariants
 
+The parent agent owns routine implementation and delegation decisions. Use the available evidence, make reasonable reversible assumptions, and keep taking the next authorized step until the task is complete or the owner redirects the work. Share material progress without asking for routine approval. Ask the owner only when a decision genuinely requires their input, authorization is missing, or a blocker prevents further meaningful progress.
+
 Agents and subagents coordinate directly with peers and the parent through agent messaging when their work intersects. Share file ownership, interface changes, dependencies, blockers, and handoff timing with the affected agents. If you need a change in another agent's files, message the owner and agree who will make it before editing. The parent shares agent contacts and ownership at delegation, resolves conflicts, and relays messages when direct messaging is unavailable.
 
 Every delegated task requires two reviews before the parent accepts it:
