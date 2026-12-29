@@ -17,7 +17,7 @@ Caddy negotiates `br` and `gzip` from those sidecars and sets `Content-Encoding`
 
 The Caddy config returns `Content-Type: application/wasm` for every `.wasm` URL. Responses default to `Cache-Control: no-cache`, which requires revalidation for mutable paths such as `/wasm/project_duri_sim.wasm`, `/assets/block1/*`, `/manifest.webmanifest`, and `/`.
 
-Only fingerprinted filenames receive a one year immutable cache policy. The matcher recognizes a token of at least eight URL safe characters after a dot or hyphen, plus Nuxt's hash-only filenames directly under `/_nuxt/`. Nuxt build metadata such as `/_nuxt/builds/latest.json` remains revalidatable.
+Only fingerprinted Nuxt assets under `/_nuxt/` receive a one year immutable cache policy. The matcher accepts Nuxt's hash-only filenames and filenames with an eight-or-more-character URL-safe hash after a dot or hyphen. Other paths, including the stable `/icons/*` files, remain `no-cache`. Nuxt build metadata such as `/_nuxt/builds/latest.json` also remains revalidatable.
 
 No COOP or COEP headers are configured because the simulation uses single-threaded WASM.
 
@@ -46,6 +46,16 @@ $hashedName = (Get-ChildItem -LiteralPath '.output/public/_nuxt' -File | Where-O
 $hashedUri = [Uri]::new($origin, "/_nuxt/$hashedName")
 curl.exe --head --silent --show-error $hashedUri.AbsoluteUri
 
+$hashOnlyName = (Get-ChildItem -LiteralPath '.output/public/_nuxt' -File | Where-Object Name -Match '^[A-Za-z0-9_-]{8,}\.(js|css)$' | Select-Object -First 1).Name
+$hashOnlyUri = [Uri]::new($origin, "/_nuxt/$hashOnlyName")
+curl.exe --head --silent --show-error $hashOnlyUri.AbsoluteUri
+
+$iconUris = @('/icons/apple-touch-icon.png', '/icons/icon-maskable-512.png') | ForEach-Object { [Uri]::new($origin, $_) }
+foreach ($iconUri in $iconUris) { curl.exe --head --silent --show-error $iconUri.AbsoluteUri }
+
+$nuxtMetadataUri = [Uri]::new($origin, '/_nuxt/builds/latest.json')
+curl.exe --head --silent --show-error $nuxtMetadataUri.AbsoluteUri
+
 $manifestUri = [Uri]::new($origin, '/manifest.webmanifest')
 curl.exe --head --silent --show-error $manifestUri.AbsoluteUri
 $mutableAssetUri = [Uri]::new($origin, '/assets/block1/monkey.glb')
@@ -55,4 +65,4 @@ $mutableHeaders = curl.exe --head --silent --show-error $wasmUri.AbsoluteUri
 $mutableHeaders | Select-String 'Content-Type|Cache-Control|Content-Encoding|Cross-Origin-Opener-Policy|Cross-Origin-Embedder-Policy'
 ```
 
-Expect the WASM response to have `Content-Type: application/wasm` and `Cache-Control: no-cache`; the fingerprinted Nuxt URL should have `public, max-age=31536000, immutable`. Brotli and gzip requests should return the matching `Content-Encoding`. Neither response should include COOP or COEP. Stop the local server with `Ctrl+C` when finished.
+Expect the WASM response to have `Content-Type: application/wasm` and `Cache-Control: no-cache`; both fingerprinted Nuxt URL forms should have `public, max-age=31536000, immutable`. The two icon URLs, Nuxt build metadata, manifest, and mutable asset should have `Cache-Control: no-cache`. Brotli and gzip requests should return the matching `Content-Encoding`. Neither response should include COOP or COEP. Stop the local server with `Ctrl+C` when finished.
