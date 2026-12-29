@@ -57,7 +57,7 @@
       :graphics-mode="saveState.graphicsMode"
       :audio-enabled="saveState.audioEnabled"
       :strings="STRINGS"
-      @resume="pauseOpen = false"
+      @resume="closePause"
       @toggle-graphics="toggleGraphics"
       @toggle-audio="toggleAudio"
       @reset="resetAll"
@@ -253,9 +253,10 @@ function pollHud(): void {
   }
 
   const transforms = bridge.transforms
-  if (transforms && transforms.length >= 11 && audioHandle) {
+  if (transforms && transforms.length >= 14 && audioHandle) {
     try {
-      audioHandle.setListener?.(transforms[8], transforms[9], transforms[10], transforms[3])
+      const cameraYaw = Math.atan2(transforms[8] - transforms[11], transforms[10] - transforms[13])
+      audioHandle.setListener?.(transforms[8], transforms[9], transforms[10], cameraYaw)
     } catch {
       /* audio listener unavailable */
     }
@@ -302,6 +303,7 @@ function handleFlags(flags: number): void {
     persistSave()
   }
   if ((flags & 4) !== 0 && !shopOpen.value) {
+    clearInput()
     shopOpen.value = true
     buzz(12)
   }
@@ -316,6 +318,11 @@ function onButton(bit: number, down: boolean): void {
   if (shopOpen.value || pauseOpen.value) return
   inputWriter?.setButton?.(bit, down)
   if (bit === 3 && down) buzz(12)
+}
+
+function clearInput(): void {
+  if (pointerHandle) pointerHandle.clear?.()
+  else inputWriter?.clearAll?.()
 }
 
 function ensurePointer(): void {
@@ -362,11 +369,19 @@ async function startGame(): Promise<void> {
 }
 
 function openPause(): void {
-  if (started.value && !shopOpen.value) pauseOpen.value = true
+  if (!started.value || shopOpen.value) return
+  pauseOpen.value = !pauseOpen.value
+  clearInput()
+}
+
+function closePause(): void {
+  pauseOpen.value = false
+  clearInput()
 }
 
 function closeShop(): void {
   shopOpen.value = false
+  clearInput()
 }
 
 function buyUpgrade(bit: number): void {
@@ -428,7 +443,7 @@ function resetAll(): void {
   pauseOpen.value = false
   victory.value = false
   victoryDismissed.value = false
-  inputWriter?.clearAll?.()
+  clearInput()
   pollHud()
 }
 
@@ -438,6 +453,7 @@ function reloadGame(): void {
 
 function applyRotate(): void {
   rotateGuard.value = rotateQuery ? rotateQuery.matches : false
+  if (rotateGuard.value) clearInput()
 }
 
 function onAnyPointerDown(): void {
@@ -449,11 +465,7 @@ function onAnyPointerDown(): void {
 }
 
 function onVisibilityChange(): void {
-  if (document.visibilityState === 'visible') {
-    onAnyPointerDown()
-  } else {
-    inputWriter?.clearAll?.()
-  }
+  if (document.visibilityState === 'hidden') clearInput()
 }
 
 function onResize(): void {
@@ -476,6 +488,7 @@ async function boot(): Promise<void> {
       graphicsMode: saveState.value.graphicsMode,
       onContextLost: () => {
         contextLost.value = true
+        clearInput()
       },
     })
     const assets: any = await loadBlock1Assets((label: string, pct: number) => {
@@ -600,7 +613,7 @@ async function boot(): Promise<void> {
   } catch (error) {
     console.error(error)
     loadFailed.value = true
-    loadLabel.value = 'Failed to load Block 1.'
+    loadLabel.value = STRINGS.loadFailed
   }
 }
 

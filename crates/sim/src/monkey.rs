@@ -50,12 +50,17 @@ pub struct SafeZone2d {
     pub hz: f32,
     pub cos_y: f32,
     pub sin_y: f32,
+    pub y_min: f32,
+    pub y_max: f32,
 }
 
 impl SafeZone2d {
     pub fn contains(self, position: [f32; 3]) -> bool {
         let local = self.local_position(position);
-        local[0].abs() <= self.hx && local[1].abs() <= self.hz
+        local[0].abs() <= self.hx
+            && local[1].abs() <= self.hz
+            && position[1] >= self.y_min
+            && position[1] <= self.y_max
     }
 
     fn local_position(self, position: [f32; 3]) -> [f32; 2] {
@@ -84,6 +89,8 @@ impl From<crate::world::Obb2d> for SafeZone2d {
             hz: zone.hz,
             cos_y: zone.cos_y,
             sin_y: zone.sin_y,
+            y_min: zone.y_min,
+            y_max: zone.y_max,
         }
     }
 }
@@ -747,6 +754,8 @@ mod tests {
             hz: 2.0,
             cos_y: 1.0,
             sin_y: 0.0,
+            y_min: -0.5,
+            y_max: 3.1,
         }
     }
 

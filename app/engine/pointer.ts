@@ -7,6 +7,7 @@ export interface InputWriter {
 
 export interface PointerController {
   destroy(): void
+  clear(): void
   mode(): 'touch' | 'kbm'
 }
 
@@ -71,6 +72,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   let stickOriginY = 0
   let nubAppliedX = 0
   let nubAppliedY = 0
+  let mouseToolId: number | null = null
 
   const lookPointers = new Map<number, { x: number; y: number }>()
   const keys = new Set<string>()
@@ -201,6 +203,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
 
   const safetyClear = (): void => {
     stickId = null
+    mouseToolId = null
     lookPointers.clear()
     keys.clear()
     clearTimers()
@@ -208,6 +211,13 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     dimRing(true)
     try {
       writer.clearAll()
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (typeof document !== 'undefined' && document.pointerLockElement && document.exitPointerLock) {
+        document.exitPointerLock()
+      }
     } catch {
       /* ignore */
     }
@@ -221,14 +231,44 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     }
   }
 
+  const startMouseTool = (event: PointerEvent): void => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    if (mouseToolId !== null) return
+    tryCapture(event.currentTarget, event.pointerId)
+    mouseToolId = event.pointerId
+    try {
+      writer.setButton(2, true)
+    } catch {
+      /* ignore */
+    }
+    try {
+      const target: any = canvas as any
+      if (target && typeof target.requestPointerLock === 'function') {
+        const result = target.requestPointerLock()
+        if (result && typeof result.catch === 'function') result.catch(() => undefined)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const onPointerMode = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch' || event.pointerType === 'pen') setMode('touch')
+    else if (event.pointerType === 'mouse') setMode('kbm')
+  }
+
   const onStickDown = (event: PointerEvent): void => {
     try {
       event.preventDefault()
     } catch {
       /* ignore */
     }
+    if (event.pointerType === 'mouse') {
+      setMode('kbm')
+      startMouseTool(event)
+      return
+    }
     if (event.pointerType === 'touch' || event.pointerType === 'pen') setMode('touch')
-    else if (event.pointerType === 'mouse') setMode('kbm')
     if (stickId !== null) return
     stickId = event.pointerId
     stickOriginX = event.clientX
@@ -245,8 +285,12 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     } catch {
       /* ignore */
     }
+    if (event.pointerType === 'mouse') {
+      setMode('kbm')
+      startMouseTool(event)
+      return
+    }
     if (event.pointerType === 'touch' || event.pointerType === 'pen') setMode('touch')
-    else if (event.pointerType === 'mouse') setMode('kbm')
     lookPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     tryCapture(lookZone, event.pointerId)
   }
@@ -292,6 +336,14 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   }
 
   const onPointerUp = (event: PointerEvent): void => {
+    if (mouseToolId === event.pointerId) {
+      mouseToolId = null
+      try {
+        writer.setButton(2, false)
+      } catch {
+        /* ignore */
+      }
+    }
     if (stickId !== null && event.pointerId === stickId) {
       stickId = null
       resetNub()
@@ -320,17 +372,9 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   }
 
   const onCanvasDown = (event: PointerEvent): void => {
-    if (currentMode !== 'kbm') return
-    if (event.pointerType && event.pointerType !== 'mouse') return
-    try {
-      const target: any = canvas as any
-      if (target && typeof target.requestPointerLock === 'function') {
-        const result = target.requestPointerLock()
-        if (result && typeof result.catch === 'function') result.catch(() => undefined)
-      }
-    } catch {
-      /* ignore */
-    }
+    if (event.pointerType === 'mouse') setMode('kbm')
+    else setMode('touch')
+    startMouseTool(event)
   }
 
   const onLockedMouseMove = (event: MouseEvent): void => {
@@ -345,6 +389,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return
     setMode('kbm')
     const code = event.code || ''
     const movementCodes = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
@@ -475,6 +520,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     window.addEventListener('pointermove', onPointerMove, { passive: false })
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('pointerdown', onPointerMode)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
@@ -511,6 +557,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
         window.removeEventListener('pointermove', onPointerMove)
         window.removeEventListener('pointerup', onPointerUp)
         window.removeEventListener('pointercancel', onPointerCancel)
+        window.removeEventListener('pointerdown', onPointerMode)
         window.removeEventListener('keydown', onKeyDown)
         window.removeEventListener('keyup', onKeyUp)
         window.removeEventListener('blur', onBlur)
@@ -520,6 +567,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
         /* ignore */
       }
       stickId = null
+      mouseToolId = null
       lookPointers.clear()
       keys.clear()
       resetNub()
@@ -529,6 +577,9 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
       } catch {
         /* ignore */
       }
+    },
+    clear(): void {
+      safetyClear()
     },
     mode(): 'touch' | 'kbm' {
       return currentMode

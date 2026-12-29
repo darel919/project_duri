@@ -65,15 +65,6 @@ function buildViews(exports: SimExports): Views {
   }
 }
 
-function viewsDetached(views: Views): boolean {
-  return views.input.buffer.byteLength === 0 ||
-    views.hud.buffer.byteLength === 0 ||
-    views.meta.buffer.byteLength === 0 ||
-    views.transforms.buffer.byteLength === 0 ||
-    views.pickups.buffer.byteLength === 0 ||
-    views.sfx.buffer.byteLength === 0
-}
-
 export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<SimBridge> {
   const response = await fetch(wasmUrl)
   if (!response.ok) throw new Error(`Simulation WASM request failed (${response.status})`)
@@ -86,15 +77,35 @@ export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<
   let views = buildViews(exports)
   let sfxReadCursor = exports.sim_sfx_write_idx() >>> 0
   const ensureViews = () => {
-    if (views.buffer !== exports.memory.buffer || viewsDetached(views)) views = buildViews(exports)
+    if (views.buffer !== exports.memory.buffer || views.buffer.byteLength === 0) {
+      views = buildViews(exports)
+    }
   }
   return {
-    get input() { return views.input },
-    get hud() { return views.hud },
-    get meta() { return views.meta },
-    get transforms() { return views.transforms },
-    get pickups() { return views.pickups },
-    get sfx() { return views.sfx },
+    get input() {
+      ensureViews()
+      return views.input
+    },
+    get hud() {
+      ensureViews()
+      return views.hud
+    },
+    get meta() {
+      ensureViews()
+      return views.meta
+    },
+    get transforms() {
+      ensureViews()
+      return views.transforms
+    },
+    get pickups() {
+      ensureViews()
+      return views.pickups
+    },
+    get sfx() {
+      ensureViews()
+      return views.sfx
+    },
     ensureViews,
     step(dt) {
       ensureViews()
