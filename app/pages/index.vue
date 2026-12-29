@@ -14,6 +14,7 @@
       :input-mode="inputMode"
       :show-hints="showHints"
       :stamina-max="staminaMax"
+      :input-locked="shopOpen || pauseOpen || rotateGuard || contextLost"
       @button="onButton"
       @pause="openPause"
     />
@@ -170,6 +171,8 @@ let lastFrameMs = 0
 let fpsEma = 60
 let rotateQuery: MediaQueryList | null = null
 let lastHpForHaptics: number | null = null
+let pendingSaveWrite: SaveState | null = null
+let saveWriteTimer: ReturnType<typeof setTimeout> | null = null
 
 function buzz(ms: number): void {
   try {
@@ -217,6 +220,31 @@ function makeWriter(activeBridge: SimBridge): any {
   }
 }
 
+function queueSaveWrite(snapshot: SaveState): void {
+  pendingSaveWrite = { ...snapshot }
+  if (saveWriteTimer !== null) return
+  saveWriteTimer = setTimeout(() => {
+    saveWriteTimer = null
+    const pending = pendingSaveWrite
+    pendingSaveWrite = null
+    if (pending) writeSave(pending)
+  }, 0)
+}
+
+function flushPendingSaveWrite(): void {
+  if (saveWriteTimer !== null) clearTimeout(saveWriteTimer)
+  saveWriteTimer = null
+  const pending = pendingSaveWrite
+  pendingSaveWrite = null
+  if (pending) writeSave(pending)
+}
+
+function cancelPendingSaveWrite(): void {
+  if (saveWriteTimer !== null) clearTimeout(saveWriteTimer)
+  saveWriteTimer = null
+  pendingSaveWrite = null
+}
+
 function persistSave(): void {
   if (!bridge) return
   saveState.value = {
@@ -227,7 +255,7 @@ function persistSave(): void {
     bountiesCleared: meta.bountiesCleared,
     bossDefeated: saveState.value.bossDefeated || hud.bossPhase === 99,
   }
-  writeSave(saveState.value)
+  queueSaveWrite(saveState.value)
 }
 
 function pollHud(): void {
@@ -410,7 +438,7 @@ function toggleAudio(): void {
   } catch {
     /* audio toggle unavailable */
   }
-  writeSave(saveState.value)
+  queueSaveWrite(saveState.value)
 }
 
 function toggleGraphics(): void {
@@ -426,11 +454,12 @@ function toggleGraphics(): void {
   } catch {
     /* resize unavailable */
   }
-  writeSave(saveState.value)
+  queueSaveWrite(saveState.value)
 }
 
 function resetAll(): void {
   if (!bridge) return
+  cancelPendingSaveWrite()
   bridge.resetSave()
   resetSaveStorage()
   saveState.value = loadSave()
@@ -473,7 +502,10 @@ function onAnyPointerDown(event: PointerEvent): void {
 }
 
 function onVisibilityChange(): void {
-  if (document.visibilityState === 'hidden') clearInput()
+  if (document.visibilityState === 'hidden') {
+    clearInput()
+    flushPendingSaveWrite()
+  }
 }
 
 function onResize(): void {
@@ -654,6 +686,7 @@ onMounted(() => {
   rotateQuery.addEventListener('change', applyRotate)
   window.addEventListener('resize', onResize)
   window.addEventListener('pointerdown', onAnyPointerDown)
+  window.addEventListener('pagehide', flushPendingSaveWrite)
   document.addEventListener('visibilitychange', onVisibilityChange)
   void boot()
 })
@@ -664,6 +697,7 @@ onUnmounted(() => {
   } catch {
     /* loop stop unavailable */
   }
+  flushPendingSaveWrite()
   try {
     pointerHandle?.destroy?.()
   } catch {
@@ -671,6 +705,7 @@ onUnmounted(() => {
   }
   window.removeEventListener('resize', onResize)
   window.removeEventListener('pointerdown', onAnyPointerDown)
+  window.removeEventListener('pagehide', flushPendingSaveWrite)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   if (rotateQuery) rotateQuery.removeEventListener('change', applyRotate)
   try {

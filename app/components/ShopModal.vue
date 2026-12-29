@@ -72,6 +72,7 @@
 
 <script setup lang="ts">
 import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { getUpgradeText } from '../utils/strings'
 import type { Strings } from '../utils/strings'
 
 const props = defineProps<{
@@ -82,7 +83,7 @@ const props = defineProps<{
 }>()
 
 function upgradeText(bit: number) {
-  return props.strings.upgrades[bit]!
+  return getUpgradeText(props.strings, bit)
 }
 
 const emit = defineEmits<{

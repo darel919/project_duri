@@ -147,8 +147,9 @@
     type="button"
     class="pd-btn pd-btn-context pd-touch-only"
     data-pd-touch-only
+    :disabled="contextDisabled"
     :class="{ 'pd-btn-gold': hud.contextId === 4, 'pd-pulse': hud.contextId === 4 }"
-    :aria-label="contextLabel"
+    :aria-label="contextDisabled ? strings.shopLocked : contextLabel"
     @pointerdown="ctxDown"
     @pointerup="ctxUp"
     @pointercancel="ctxUp"
@@ -177,14 +178,17 @@
     <div>{{ strings.bankedKept }}</div>
   </div>
 
-  <div v-if="showHintsNow" class="pd-hints">
-    <span class="pd-pill pd-hint">{{ strings.dragMove }}</span>
-    <span class="pd-pill pd-hint">{{ strings.dragLook }}</span>
-  </div>
+  <Transition name="pd-hint-fade">
+    <div v-if="showHintsNow" class="pd-hints">
+      <span class="pd-pill pd-hint">{{ strings.dragMove }}</span>
+      <span class="pd-pill pd-hint">{{ strings.dragLook }}</span>
+    </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { getUpgradeText } from '../utils/strings'
 import type { Strings } from '../utils/strings'
 
 export type HudView = {
@@ -222,6 +226,7 @@ const props = defineProps<{
   inputMode: 'touch' | 'kbm'
   showHints: boolean
   staminaMax: number
+  inputLocked: boolean
 }>()
 
 const carriedPulse = ref(false)
@@ -244,6 +249,10 @@ onUnmounted(() => {
   if (carriedPulseTimer) clearTimeout(carriedPulseTimer)
   if (toolCycleTimer) clearTimeout(toolCycleTimer)
   if (skateTapTimer) clearTimeout(skateTapTimer)
+  clearActionPointers(false)
+  window.removeEventListener('blur', onBlur)
+  window.removeEventListener('pointercancel', onPointerCancel)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
 const emit = defineEmits<{
@@ -260,6 +269,20 @@ const showProgress = computed(() => props.hud.bossPhase === 0 && (props.hud.stat
 const showPrimaryCompass = computed(() => props.hud.carried > 0 && (props.hud.stateFlags & 1) === 0)
 const showSecondary = computed(() => props.meta.secondaryId !== 0)
 const showHintsNow = computed(() => props.showHints && props.inputMode === 'touch')
+const contextDisabled = computed(() => props.hud.contextId === 3 && (props.hud.stateFlags & 2) !== 0)
+
+watch(
+  () => props.inputLocked,
+  (locked) => {
+    if (locked) clearActionPointers(false)
+  },
+)
+
+onMounted(() => {
+  window.addEventListener('blur', onBlur)
+  window.addEventListener('pointercancel', onPointerCancel)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
 
 const hpPct = computed(() => {
   const value = props.hud.hp <= 1 ? props.hud.hp * 100 : props.hud.hp
@@ -288,8 +311,7 @@ const toolStyle = computed<Record<string, string>>(() => ({
 }))
 
 const toolLabel = computed(() => {
-  const found = props.strings.upgrades[props.hud.toolId]
-  return found ? found.name : ''
+  return getUpgradeText(props.strings, props.hud.toolId).name
 })
 
 const contextIcon = computed(() => {
@@ -353,6 +375,7 @@ function jumpUp(event: PointerEvent): void {
 }
 
 function ctxDown(event: PointerEvent): void {
+  if (contextDisabled.value) return
   down(3, event)
 }
 
@@ -421,5 +444,37 @@ function skatePointerCancel(event: PointerEvent): void {
 function onPause(event: PointerEvent): void {
   event.preventDefault()
   emit('pause')
+}
+
+function clearActionPointers(releaseButtons: boolean): void {
+  if (releaseButtons) {
+    for (const bit of actionPointerIds.keys()) emit('button', bit, false)
+  }
+  actionPointerIds.clear()
+  toolStartY = null
+  toolSwiped = false
+  if (toolCycleTimer) {
+    clearTimeout(toolCycleTimer)
+    toolCycleTimer = null
+    if (releaseButtons) emit('button', 4, false)
+  }
+  if (skateTapTimer) {
+    clearTimeout(skateTapTimer)
+    skateTapTimer = null
+    if (releaseButtons) emit('button', 1, false)
+  }
+  skatePointerId = null
+}
+
+function onBlur(): void {
+  clearActionPointers(true)
+}
+
+function onPointerCancel(): void {
+  clearActionPointers(true)
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') clearActionPointers(true)
 }
 </script>

@@ -143,6 +143,7 @@ button {
   top: calc(var(--sa-top) + 8px);
   left: calc(var(--sa-left) + 12px);
   right: calc(var(--sa-right) + 12px);
+  height: 40px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -377,6 +378,10 @@ button {
   transform: scale(0.94);
 }
 
+.pd-btn:disabled {
+  background: rgba(16, 22, 20, 0.88);
+}
+
 .pd-btn:focus-visible {
   outline: 3px solid #facc15;
   outline-offset: 2px;
@@ -464,6 +469,14 @@ button {
   font-size: 12px;
   font-weight: 600;
   opacity: 0.9;
+}
+
+.pd-hint-fade-leave-active {
+  transition: opacity 350ms ease;
+}
+
+.pd-hint-fade-leave-to {
+  opacity: 0;
 }
 
 /* Knockout fade */

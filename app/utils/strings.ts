@@ -58,16 +58,35 @@ export const STRINGS = {
   jump: 'Jump',
   ollie: 'Ollie',
   skate: 'Skate',
+  upgradeSkateboard: 'Skateboard',
+  upgradeSkateboardDesc: '10.2 m/s ride',
+  upgradeBananaDecoy: 'Banana Decoy',
+  upgradeBananaDecoyDesc: 'Lure monkeys',
+  upgradeWaterBlaster: 'Water Blaster',
+  upgradeWaterBlasterDesc: 'Knockback stream',
+  upgradeMegaphone: 'Megaphone',
+  upgradeMegaphoneDesc: '3s stun blast',
+  upgradeStamina: 'Stamina T1',
+  upgradeStaminaDesc: '+50 stamina',
+  upgradeScoutDrone: 'Scout Drone',
+  upgradeScoutDroneDesc: 'Ping crates & bounties',
   meters: 'm',
   seconds: 's',
-  upgrades: [
-    { name: 'Skateboard', desc: '10.2 m/s ride' },
-    { name: 'Banana Decoy', desc: 'Lure monkeys' },
-    { name: 'Water Blaster', desc: 'Knockback stream' },
-    { name: 'Megaphone', desc: '3s stun blast' },
-    { name: 'Stamina T1', desc: '+50 stamina' },
-    { name: 'Scout Drone', desc: 'Ping crates & bounties' },
-  ],
 } as const
 
-export type Strings = typeof STRINGS
+export type Strings = { [Key in keyof typeof STRINGS]: string }
+
+const UPGRADE_TEXT_KEYS = [
+  ['upgradeSkateboard', 'upgradeSkateboardDesc'],
+  ['upgradeBananaDecoy', 'upgradeBananaDecoyDesc'],
+  ['upgradeWaterBlaster', 'upgradeWaterBlasterDesc'],
+  ['upgradeMegaphone', 'upgradeMegaphoneDesc'],
+  ['upgradeStamina', 'upgradeStaminaDesc'],
+  ['upgradeScoutDrone', 'upgradeScoutDroneDesc'],
+] as const satisfies ReadonlyArray<readonly [keyof Strings, keyof Strings]>
+
+export function getUpgradeText(strings: Strings, bit: number): { name: string; desc: string } {
+  const keys = UPGRADE_TEXT_KEYS[bit]
+  if (!keys) return { name: '', desc: '' }
+  return { name: strings[keys[0]], desc: strings[keys[1]] }
+}
