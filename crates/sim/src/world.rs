@@ -16,6 +16,25 @@ pub const COURT_GATE_CENTER: [f32; 3] = [110.2, 0.0, -50.075157];
 pub const COURT_ENTRY: [f32; 3] = [111.2925, 0.0, -50.57159];
 pub const BOSS_BELL: [f32; 3] = [108.83438, 0.0, -49.454613];
 pub const CAFE_SHELL_CENTER: [f32; 3] = [-8.5, 0.0, -27.4];
+const MODELED_HOOP_BACKBOARD_OFFSET_X: f32 = 13.0;
+const MODELED_HOOP_RIM_OFFSET_X: f32 = 0.38;
+const MODELED_HOOP_RIM_HEIGHT: f32 = 3.05;
+
+pub(crate) fn modeled_far_hoop_rim(court_center: [f32; 3]) -> [f32; 3] {
+    [
+        court_center[0] + MODELED_HOOP_BACKBOARD_OFFSET_X + MODELED_HOOP_RIM_OFFSET_X,
+        court_center[1] + MODELED_HOOP_RIM_HEIGHT,
+        court_center[2],
+    ]
+}
+
+pub(crate) fn modeled_far_hoop_away_yaw(court_center: [f32; 3]) -> f32 {
+    let gate: [f32; 3] = std::array::from_fn(|axis| {
+        court_center[axis] + COURT_GATE_CENTER[axis] - COURT_CENTER[axis]
+    });
+    let perch = modeled_far_hoop_rim(court_center);
+    (perch[0] - gate[0]).atan2(perch[2] - gate[2])
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aabb {
@@ -401,6 +420,25 @@ pub fn gate_transform(sealed: bool) -> [f32; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modeled_far_hoop_anchor_is_relative_to_shared_court_center() {
+        let center = [-10.0, 1.5, 23.0];
+        let perch = modeled_far_hoop_rim(center);
+
+        assert!((perch[0] - (center[0] + 13.0 + 0.38)).abs() < 0.0001);
+        assert_eq!(perch[1], center[1] + 3.05);
+        assert_eq!(perch[2], center[2]);
+        assert!(court_contains(perch, center, COURT_YAW));
+
+        let gate: [f32; 3] = std::array::from_fn(|axis| {
+            center[axis] + COURT_GATE_CENTER[axis] - COURT_CENTER[axis]
+        });
+        let yaw = modeled_far_hoop_away_yaw(center);
+        let away_dot =
+            (perch[0] - gate[0]) * yaw.sin() + (perch[2] - gate[2]) * yaw.cos();
+        assert!(away_dot > 0.0);
+    }
 
     #[test]
     fn court_bounds_follow_the_rotated_court_frame() {
