@@ -3,7 +3,7 @@ use crate::types::{distance, PickupSlots, STEP_DT};
 pub const PRICES: [u32; 6] = [120, 60, 180, 250, 100, 200];
 
 const COINS: [[f32; 2]; 18] = [
-    [14.0, -7.0],
+    [24.0, -10.0],
     [20.0, -6.0],
     [26.0, -12.0],
     [33.0, -14.0],

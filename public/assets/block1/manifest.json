@@ -850,12 +850,12 @@
       "role": "Static Block 1 world (single scene root block1; gate excluded, synced from TransformSlots[16])",
       "route": "public/assets/block1/block1.glb",
       "uv1_nodes": {
-        "basketball_court": {
-          "primitives": 1,
-          "valid": true
-        },
         "cafe_shell": {
           "primitives": 7,
+          "valid": true
+        },
+        "basketball_court": {
+          "primitives": 1,
           "valid": true
         }
       },

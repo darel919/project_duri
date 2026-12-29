@@ -421,6 +421,33 @@ mod tests {
     }
 
     #[test]
+    fn starter_pickup_is_reachable_and_banks_after_returning_to_cafe() {
+        let mut sim = Sim::new(1);
+        sim.input.move_y = 1.0;
+        let mut pickup_distance = None;
+        for _ in 0..600 {
+            sim.frame(STEP_DT);
+            if sim.economy.carried != 0 {
+                pickup_distance = Some(world::safe_distance(sim.player.pos));
+                break;
+            }
+        }
+        let pickup_distance = pickup_distance.expect("starter pickup should be collected");
+        assert!((15.0..=40.0).contains(&pickup_distance));
+        assert_eq!(sim.economy.carried, 10);
+
+        sim.input.look_dx = std::f32::consts::PI;
+        for _ in 0..600 {
+            sim.frame(STEP_DT);
+            if sim.economy.banked == 10 {
+                break;
+            }
+        }
+        assert_eq!((sim.economy.carried, sim.economy.banked), (0, 10));
+        assert!(world::is_safe(sim.player.pos));
+    }
+
+    #[test]
     fn banana_aim_assist_selects_a_nearby_active_roamer() {
         let mut sim = Sim::new(9);
         sim.player.camera_yaw = 0.0;
