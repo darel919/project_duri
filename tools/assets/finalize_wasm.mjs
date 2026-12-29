@@ -1,0 +1,27 @@
+import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { gzipSync } from 'node:zlib'
+
+const input = resolve('crates/sim/target/wasm32-unknown-unknown/release/project_duri_sim.wasm')
+const output = resolve('public/wasm/project_duri_sim.wasm')
+
+mkdirSync(dirname(output), { recursive: true })
+
+const optimized = spawnSync('wasm-opt', ['-Oz', '--enable-bulk-memory', input, '-o', output], { stdio: 'inherit' })
+if (optimized.error?.code === 'ENOENT') {
+  copyFileSync(input, output)
+  process.stdout.write('wasm-opt unavailable; using the optimized Rust release artifact.\n')
+} else if (optimized.error) {
+  throw optimized.error
+} else if (optimized.status !== 0) {
+  process.exit(optimized.status ?? 1)
+}
+
+const bytes = readFileSync(output)
+const compressedBytes = gzipSync(bytes, { level: 9 }).length
+if (compressedBytes >= 300 * 1024) {
+  throw new Error(`WASM gzip budget exceeded: ${compressedBytes} bytes`)
+}
+
+process.stdout.write(`WASM: ${statSync(output).size} bytes, ${compressedBytes} bytes gzip.\n`)

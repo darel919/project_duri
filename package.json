@@ -1,0 +1,21 @@
+{
+  "name": "project_duri",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "build:wasm": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release && node tools/assets/finalize_wasm.mjs",
+    "build:wasm:raw": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release",
+    "check": "nuxt prepare && vue-tsc --noEmit -p .nuxt/tsconfig.json"
+  },
+  "dependencies": {
+    "nuxt": "^4.0.0",
+    "vue": "^3.5.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "vue-tsc": "^2.2.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -387,7 +387,7 @@ impl crate::Sim {
     pub(super) fn select_and_fire(&mut self, buttons: u32, edges: u32) -> u8 {
         self.player.select(edges, self.economy.upgrades);
         let fire = self.player.fire(buttons & 4 != 0, edges & 4 != 0);
-        self.water_sound = (self.water_sound - STEP_DT).max(0.0);
+        self.water_sound = (self.water_sound - DT).max(0.0);
         if fire == 2 && self.water_sound == 0.0 {
             self.audio.emit(5, self.player.pos);
             self.water_sound = 0.15;

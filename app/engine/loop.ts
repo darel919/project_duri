@@ -1,0 +1,119 @@
+export interface LoopCallbacks {
+  step(dt: number): number
+  sync(nowMs: number): void
+  render(): void
+  onFlags(flags: number): void
+  applyDpr(dpr: number): void
+  graphicsMode(): 'auto' | 'low'
+  onFrame?: (dt: number) => void
+  onQualityTier?: (tier: number) => void
+}
+
+export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; running(): boolean } {
+  let rafId = 0
+  let isRunning = false
+  let lastTs = 0
+  const frameDts: number[] = []
+  let lowTime = 0
+  let currentDpr = 1.5
+  try {
+    if (typeof window !== 'undefined') currentDpr = Math.min(window.devicePixelRatio || 1, 1.5)
+  } catch {
+    currentDpr = 1.5
+  }
+  const ladder: number[] = [1.5, 1.25, 1.0]
+  let currentTier = 0
+
+  const tierForDpr = (dpr: number): number => {
+    const index = ladder.indexOf(dpr)
+    if (index >= 0) return index
+    return dpr <= 1.0 ? 2 : dpr <= 1.25 ? 1 : 0
+  }
+
+  const frame = (ts: number): void => {
+    if (!isRunning) return
+    rafId = requestAnimationFrame(frame)
+    const rawMs = lastTs > 0 ? ts - lastTs : 16.7
+    lastTs = ts
+    const rawSec = rawMs / 1000 > 0 ? rawMs / 1000 : 0.0001
+    let dt = rawSec
+    if (dt > 0.05) dt = 0.05
+    if (dt < 0) dt = 0
+
+    const flags = cb.step(dt)
+    cb.onFlags(flags)
+    if (typeof cb.onFrame === 'function') cb.onFrame(dt)
+    cb.sync(ts)
+    cb.render()
+
+    frameDts.push(rawSec)
+    if (frameDts.length > 60) frameDts.shift()
+
+    let mode: 'auto' | 'low' = 'auto'
+    try {
+      mode = cb.graphicsMode()
+    } catch {
+      mode = 'auto'
+    }
+    if (mode === 'auto' && frameDts.length >= 60) {
+      let sum = 0
+      for (const value of frameDts) sum += value
+      const avg = sum / frameDts.length
+      const fps = avg > 0 ? 1 / avg : 60
+      const accDt = Math.min(rawSec, 0.1)
+      if (fps < 45) lowTime += accDt
+      else lowTime = 0
+
+      if (lowTime >= 3) {
+        lowTime = 0
+        let nextDpr: number | null = null
+        for (const candidate of ladder) {
+          if (candidate < currentDpr - 0.001) {
+            nextDpr = candidate
+            break
+          }
+        }
+        if (nextDpr !== null) {
+          currentDpr = nextDpr
+          try {
+            cb.applyDpr(currentDpr)
+          } catch {
+            /* ignore */
+          }
+          const nextTier = tierForDpr(currentDpr)
+          if (nextTier !== currentTier) {
+            currentTier = nextTier
+            try {
+              cb.onQualityTier?.(currentTier)
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    start(): void {
+      if (isRunning) return
+      isRunning = true
+      lastTs = 0
+      lowTime = 0
+      rafId = requestAnimationFrame(frame)
+    },
+    stop(): void {
+      if (!isRunning) return
+      isRunning = false
+      try {
+        cancelAnimationFrame(rafId)
+      } catch {
+        /* ignore */
+      }
+      rafId = 0
+    },
+    running(): boolean {
+      return isRunning
+    },
+  }
+}

@@ -1,0 +1,1272 @@
+/* @ts-ignore */
+import * as THREE from 'three'
+/* @ts-ignore */
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js'
+import type { RendererHandle } from './renderer'
+import type { Block1Assets } from './assets'
+import type { SimBridge } from './bridge'
+
+type Rig = {
+  root: any
+  mixer: any | null
+  actions: Map<string, any>
+  current: string | null
+  currentAction: any | null
+}
+
+type MonkeyRig = {
+  root: any
+  rig: Rig
+  blob: any
+}
+
+type ProjectileSlot = {
+  group: any
+  children: Array<{ kind: number; node: any }>
+}
+
+const MONKEY_CLIPS: string[] = ['idle', 'idle', 'alert', 'chase', 'melee', 'halt', 'distracted', 'stunned', 'lob']
+const PLAYER_CLIPS: string[] = ['idle', 'run', 'jump']
+const LANE_COLORS: number[] = [0xe83a30, 0xe87a30, 0xd94fd9, 0xe83a30, 0x8a4fe8, 0xe8a62e]
+const PROJECTILE_KINDS: number[] = [1, 4, 5, 6, 7]
+const PARTICLE_CAPACITY = 1024
+const KIND_R: number[] = [0.85, 0.55, 1.0, 0.4]
+const KIND_G: number[] = [0.78, 0.8, 0.75, 0.6]
+const KIND_B: number[] = [0.62, 1.0, 0.3, 0.35]
+const KIND_GRAVITY: number[] = [1.5, 7, 2, 0.9]
+
+function makeSoftCircleTexture(): any {
+  try {
+    if (typeof document === 'undefined') return null
+    const canvas: any = document.createElement('canvas')
+    canvas.width = 64
+    canvas.height = 64
+    const ctx: any = canvas.getContext('2d')
+    if (!ctx) return null
+    const gradient: any = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+    gradient.addColorStop(0, 'rgba(255,255,255,1)')
+    gradient.addColorStop(0.45, 'rgba(255,255,255,0.85)')
+    gradient.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 64, 64)
+    const tex: any = new THREE.CanvasTexture(canvas)
+    tex.needsUpdate = true
+    return tex
+  } catch {
+    return null
+  }
+}
+
+class ParticlePool {
+  readonly points: any
+  private readonly capacity: number
+  private alive = 0
+  private overwrite = 0
+  private positions: Float32Array
+  private colors: Float32Array
+  private kinds: Float32Array
+  private vel: Float32Array
+  private baseColors: Float32Array
+  private life: Float32Array
+  private maxLife: Float32Array
+  private gravity: Float32Array
+  private posAttr: any
+  private colAttr: any
+  private kindAttr: any
+  private geometry: any
+  private material: any
+
+  constructor(capacity: number, size: number, additive: boolean, texture: any) {
+    this.capacity = capacity
+    this.positions = new Float32Array(capacity * 3)
+    this.colors = new Float32Array(capacity * 3)
+    this.kinds = new Float32Array(capacity)
+    this.vel = new Float32Array(capacity * 3)
+    this.baseColors = new Float32Array(capacity * 3)
+    this.life = new Float32Array(capacity)
+    this.maxLife = new Float32Array(capacity)
+    this.gravity = new Float32Array(capacity)
+    this.geometry = new THREE.BufferGeometry()
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3)
+    this.posAttr.setUsage(THREE.DynamicDrawUsage)
+    this.colAttr = new THREE.BufferAttribute(this.colors, 3)
+    this.colAttr.setUsage(THREE.DynamicDrawUsage)
+    this.kindAttr = new THREE.BufferAttribute(this.kinds, 1)
+    this.kindAttr.setUsage(THREE.DynamicDrawUsage)
+    this.geometry.setAttribute('position', this.posAttr)
+    this.geometry.setAttribute('color', this.colAttr)
+    this.geometry.setAttribute('aKind', this.kindAttr)
+    this.geometry.setDrawRange(0, 0)
+    try {
+      this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 100000)
+    } catch {
+      /* ignore */
+    }
+    const materialParams: any = {
+      size,
+      transparent: true,
+      depthWrite: false,
+      vertexColors: true,
+      sizeAttenuation: true,
+      opacity: additive ? 1 : 0.9,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    }
+    if (texture) materialParams.map = texture
+    this.material = new THREE.PointsMaterial(materialParams)
+    this.points = new THREE.Points(this.geometry, this.material)
+    this.points.frustumCulled = false
+    this.points.visible = false
+  }
+
+  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, lifeSec: number, kind: number): void {
+    const safeLife = Number.isFinite(lifeSec) && lifeSec > 0 ? lifeSec : 0.55
+    const safeKind = Math.max(0, Math.min(3, Math.round(kind)))
+    let index = 0
+    if (this.alive < this.capacity) {
+      index = this.alive
+      this.alive += 1
+    } else {
+      index = this.overwrite
+      this.overwrite = (this.overwrite + 1) % this.capacity
+    }
+    const i3 = index * 3
+    const r = KIND_R[safeKind] as number
+    const g = KIND_G[safeKind] as number
+    const b = KIND_B[safeKind] as number
+    this.positions[i3] = x
+    this.positions[i3 + 1] = y
+    this.positions[i3 + 2] = z
+    this.vel[i3] = vx
+    this.vel[i3 + 1] = vy
+    this.vel[i3 + 2] = vz
+    this.baseColors[i3] = r
+    this.baseColors[i3 + 1] = g
+    this.baseColors[i3 + 2] = b
+    this.colors[i3] = r
+    this.colors[i3 + 1] = g
+    this.colors[i3 + 2] = b
+    this.kinds[index] = safeKind
+    this.life[index] = safeLife
+    this.maxLife[index] = safeLife
+    this.gravity[index] = KIND_GRAVITY[safeKind] as number
+    this.points.visible = true
+  }
+
+  update(dt: number): void {
+    if (this.alive <= 0) {
+      this.points.visible = false
+      return
+    }
+    const step = Number.isFinite(dt) && dt > 0 ? dt : 0
+    let i = 0
+    while (i < this.alive) {
+      const remaining = (this.life[i] as number) - step
+      if (remaining <= 0) {
+        const last = this.alive - 1
+        if (i !== last) this.copySlot(i, last)
+        this.alive -= 1
+        continue
+      }
+      this.life[i] = remaining
+      const i3 = i * 3
+      const nextVy = (this.vel[i3 + 1] as number) - (this.gravity[i] as number) * step
+      this.vel[i3 + 1] = nextVy
+      this.positions[i3] = (this.positions[i3] as number) + (this.vel[i3] as number) * step
+      this.positions[i3 + 1] = (this.positions[i3 + 1] as number) + nextVy * step
+      this.positions[i3 + 2] = (this.positions[i3 + 2] as number) + (this.vel[i3 + 2] as number) * step
+      const maxLifeValue = this.maxLife[i] as number
+      let frac = maxLifeValue > 0 ? remaining / maxLifeValue : 0
+      if (frac < 0) frac = 0
+      else if (frac > 1) frac = 1
+      this.colors[i3] = (this.baseColors[i3] as number) * frac
+      this.colors[i3 + 1] = (this.baseColors[i3 + 1] as number) * frac
+      this.colors[i3 + 2] = (this.baseColors[i3 + 2] as number) * frac
+      i += 1
+    }
+    try {
+      this.geometry.setDrawRange(0, this.alive)
+    } catch {
+      /* ignore */
+    }
+    this.posAttr.needsUpdate = true
+    this.colAttr.needsUpdate = true
+    this.kindAttr.needsUpdate = true
+    this.points.visible = this.alive > 0
+  }
+
+  dispose(): void {
+    try {
+      if (this.points && this.points.parent && typeof this.points.parent.remove === 'function') this.points.parent.remove(this.points)
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.geometry?.dispose?.()
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.material?.dispose?.()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private copySlot(dst: number, src: number): void {
+    const d3 = dst * 3
+    const s3 = src * 3
+    for (let a = 0; a < 3; a += 1) {
+      this.positions[d3 + a] = this.positions[s3 + a] as number
+      this.vel[d3 + a] = this.vel[s3 + a] as number
+      this.baseColors[d3 + a] = this.baseColors[s3 + a] as number
+    }
+    this.kinds[dst] = this.kinds[src] as number
+    this.life[dst] = this.life[src] as number
+    this.maxLife[dst] = this.maxLife[src] as number
+    this.gravity[dst] = this.gravity[src] as number
+  }
+}
+
+function cloneTemplate(template: any): any {
+  if (!template) return new THREE.Group()
+  try {
+    return skeletonClone(template)
+  } catch {
+    try {
+      return typeof template.clone === 'function' ? template.clone(true) : new THREE.Group()
+    } catch {
+      return new THREE.Group()
+    }
+  }
+}
+
+function templateAnimations(template: any): any[] {
+  if (!template) return []
+  if (Array.isArray(template.animations) && template.animations.length > 0) return template.animations
+  if (Array.isArray(template.userData?.animations) && template.userData.animations.length > 0) return template.userData.animations
+  if (Array.isArray(template.animations)) return template.animations
+  if (Array.isArray(template.userData?.animations)) return template.userData.animations
+  return []
+}
+
+function createRig(root: any, animations: any[]): Rig {
+  const actions = new Map<string, any>()
+  let mixer: any = null
+  if (root && Array.isArray(animations) && animations.length > 0) {
+    try {
+      mixer = new THREE.AnimationMixer(root)
+      for (const clip of animations) {
+        if (!clip || !clip.name) continue
+        try {
+          const action = mixer.clipAction(clip)
+          if (action) actions.set(String(clip.name), action)
+        } catch {
+          /* ignore */
+        }
+      }
+      if (actions.size === 0) mixer = null
+    } catch {
+      mixer = null
+      actions.clear()
+    }
+  }
+  return { root, mixer, actions, current: null, currentAction: null }
+}
+
+function playClip(rig: Rig, name: string): void {
+  if (!rig.mixer || rig.actions.size === 0) return
+  let resolved = name
+  if (!rig.actions.has(resolved)) {
+    if (rig.actions.has('idle')) resolved = 'idle'
+    else {
+      const first = rig.actions.keys().next().value as string | undefined
+      if (!first) return
+      resolved = first
+    }
+  }
+  if (rig.current === resolved && rig.currentAction) return
+  const next = rig.actions.get(resolved)
+  if (!next) return
+  const prev = rig.currentAction
+  try {
+    if (prev && prev !== next && typeof prev.fadeOut === 'function') prev.fadeOut(0.15)
+  } catch {
+    /* ignore */
+  }
+  try {
+    next.reset()
+    if (typeof next.setEffectiveWeight === 'function') next.setEffectiveWeight(1)
+    next.enabled = true
+    if (typeof next.fadeIn === 'function') next.fadeIn(0.15)
+    next.play()
+  } catch {
+    /* ignore */
+  }
+  rig.current = resolved
+  rig.currentAction = next
+}
+
+function setCastReceive(root: any, cast: boolean, receive: boolean): void {
+  if (!root || typeof root.traverse !== 'function') return
+  root.traverse((node: any) => {
+    if (node && node.isMesh) {
+      node.castShadow = cast
+      node.receiveShadow = receive
+    }
+  })
+}
+
+function expectedPickupKind(index: number): number {
+  if (index <= 17) return 1
+  if (index <= 23) return 2
+  if (index <= 26) return 3
+  if (index === 27) return 4
+  return 0
+}
+
+export class WorldSync {
+  private handle: RendererHandle
+  private assets: Block1Assets
+  private roots: any[] = []
+  private proceduralGeometries: any[] = []
+  private proceduralMaterials: any[] = []
+  private playerRig: Rig
+  private bossRig: Rig
+  private skateboard: any
+  private toolBanana: any
+  private toolBlaster: any
+  private toolMegaphone: any
+  private monkeyRigs: MonkeyRig[] = []
+  private pickupGroups: any[] = []
+  private coinDropGroup: any
+  private gateMesh: any
+  private gateMaterial: any
+  private ringMeshes: any[] = []
+  private laneMesh: any
+  private laneMaterial: any
+  private projectileSlots: ProjectileSlot[] = []
+  private playerBlob: any
+  private bossBlob: any
+  private particlePoolA: ParticlePool | null = null
+  private particlePoolB: ParticlePool | null = null
+  private softParticleTex: any = null
+  private canopyMaterials: any[] = []
+  private prevPickupKind: Uint8Array = new Uint8Array(32)
+  private prevPickupX: Float32Array = new Float32Array(32)
+  private prevPickupY: Float32Array = new Float32Array(32)
+  private prevPickupZ: Float32Array = new Float32Array(32)
+  private prevProjActive: Uint8Array = new Uint8Array(12)
+  private prevProjKinds: Uint8Array = new Uint8Array(12)
+  private prevProjMoved: Uint8Array = new Uint8Array(12)
+  private prevProjX: Float32Array = new Float32Array(12)
+  private prevProjY: Float32Array = new Float32Array(12)
+  private prevProjZ: Float32Array = new Float32Array(12)
+  private prevRingProgress: Float32Array = new Float32Array(3)
+  private prevRingActive: Uint8Array = new Uint8Array(3)
+  private prevRingX: Float32Array = new Float32Array(3)
+  private prevRingY: Float32Array = new Float32Array(3)
+  private prevRingZ: Float32Array = new Float32Array(3)
+  private prevRingOuter: Float32Array = new Float32Array(3)
+  private prevMonkeyState: Uint8Array = new Uint8Array(12)
+  private footstepTimer = 0
+  private coinBeaconTimer = 0
+  private meleePuffCd = 0
+  private prevToolCdRatio = -1
+  private rngState = 22222
+  private lastMs: number | null = null
+  private disposed = false
+
+  constructor(handle: RendererHandle, assets: Block1Assets) {
+    this.handle = handle
+    this.assets = assets
+    const scene: any = handle.scene
+
+    try {
+      if (assets.envTex && !scene.environment && typeof handle.envSet === 'function') handle.envSet(assets.envTex)
+    } catch {
+      /* ignore */
+    }
+
+    let world: any = null
+    try {
+      world = assets.world ?? (typeof assets.makeFallbackWorld === 'function' ? assets.makeFallbackWorld() : null)
+    } catch {
+      world = null
+    }
+    if (world) {
+      setCastReceive(world, true, true)
+      scene.add(world)
+      this.roots.push(world)
+    }
+
+    const playerRoot: any = cloneTemplate(assets.player)
+    setCastReceive(playerRoot, true, false)
+    this.playerRig = createRig(playerRoot, templateAnimations(assets.player))
+    scene.add(playerRoot)
+    this.roots.push(playerRoot)
+
+    this.skateboard = cloneTemplate(assets.props?.skateboard)
+    setCastReceive(this.skateboard, true, false)
+    this.skateboard.position.set(0, 0.06, 0)
+    this.skateboard.visible = false
+    playerRoot.add(this.skateboard)
+
+    this.toolBanana = this.makeToolMesh(assets.props?.bananaDecoy, playerRoot)
+    this.toolBlaster = this.makeToolMesh(assets.props?.waterBlaster, playerRoot)
+    this.toolMegaphone = this.makeToolMesh(assets.props?.megaphone, playerRoot)
+
+    const bossRoot: any = cloneTemplate(assets.boss)
+    setCastReceive(bossRoot, true, false)
+    this.bossRig = createRig(bossRoot, templateAnimations(assets.boss))
+    scene.add(bossRoot)
+    this.roots.push(bossRoot)
+
+    const monkeyAnimations: any[] = templateAnimations(assets.monkey)
+    for (let i = 0; i < 12; i += 1) {
+      const root: any = cloneTemplate(assets.monkey)
+      setCastReceive(root, true, false)
+      const rig: Rig = createRig(root, monkeyAnimations)
+      scene.add(root)
+      this.roots.push(root)
+      const blob: any = this.makeBlob(0.8)
+      scene.add(blob)
+      this.roots.push(blob)
+      this.monkeyRigs.push({ root, rig, blob })
+    }
+
+    for (let i = 0; i < 32; i += 1) {
+      const kind = expectedPickupKind(i)
+      if (kind === 0) {
+        this.pickupGroups.push(null)
+        continue
+      }
+      let template: any = null
+      if (kind === 1) template = assets.props?.snackCoin
+      else if (kind === 2) template = assets.props?.supplyCrate
+      else if (kind === 3) template = assets.props?.staminaMango
+      else template = assets.props?.courtCoconut
+      const node: any = cloneTemplate(template)
+      setCastReceive(node, true, true)
+      node.visible = false
+      scene.add(node)
+      this.roots.push(node)
+      this.pickupGroups.push(node)
+    }
+
+    this.coinDropGroup = new THREE.Group()
+    const coinDropNode: any = cloneTemplate(assets.props?.coinDrop)
+    setCastReceive(coinDropNode, true, true)
+    this.coinDropGroup.add(coinDropNode)
+    const beaconGeo: any = new THREE.CylinderGeometry(0.65, 0.65, 6, 20, 1, true)
+    this.proceduralGeometries.push(beaconGeo)
+    const beaconMat: any = new THREE.MeshBasicMaterial({
+      color: 0xffd76a,
+      map: assets.tex?.beacon || undefined,
+      transparent: true,
+      opacity: 0.35,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    this.proceduralMaterials.push(beaconMat)
+    const beacon: any = new THREE.Mesh(beaconGeo, beaconMat)
+    beacon.position.y = 3
+    beacon.renderOrder = 5
+    this.coinDropGroup.add(beacon)
+    this.coinDropGroup.visible = false
+    scene.add(this.coinDropGroup)
+    this.roots.push(this.coinDropGroup)
+
+    const gateGeo: any = new THREE.BoxGeometry(3.6, 3, 0.15)
+    this.proceduralGeometries.push(gateGeo)
+    this.gateMaterial = new THREE.MeshStandardMaterial({
+      color: 0x8f9aa3,
+      roughness: 0.6,
+      metalness: 0.55,
+      transparent: true,
+      opacity: 0.6,
+    })
+    this.proceduralMaterials.push(this.gateMaterial)
+    this.gateMesh = new THREE.Mesh(gateGeo, this.gateMaterial)
+    this.gateMesh.castShadow = true
+    this.gateMesh.receiveShadow = true
+    scene.add(this.gateMesh)
+    this.roots.push(this.gateMesh)
+
+    const ringGeo: any = new THREE.RingGeometry(0.86, 1, 48)
+    try {
+      ringGeo.rotateX(-Math.PI / 2)
+    } catch {
+      /* ignore */
+    }
+    this.proceduralGeometries.push(ringGeo)
+    for (let i = 0; i < 3; i += 1) {
+      const mat: any = new THREE.MeshBasicMaterial({
+        color: 0xe83a30,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+      this.proceduralMaterials.push(mat)
+      const mesh: any = new THREE.Mesh(ringGeo, mat)
+      mesh.visible = false
+      mesh.renderOrder = 4
+      scene.add(mesh)
+      this.roots.push(mesh)
+      this.ringMeshes.push(mesh)
+    }
+
+    const laneGeo: any = new THREE.PlaneGeometry(1, 1)
+    try {
+      laneGeo.rotateX(-Math.PI / 2)
+    } catch {
+      /* ignore */
+    }
+    this.proceduralGeometries.push(laneGeo)
+    this.laneMaterial = new THREE.MeshBasicMaterial({
+      color: 0xe83a30,
+      map: assets.tex?.lane || undefined,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    this.proceduralMaterials.push(this.laneMaterial)
+    this.laneMesh = new THREE.Mesh(laneGeo, this.laneMaterial)
+    this.laneMesh.visible = false
+    this.laneMesh.renderOrder = 3
+    scene.add(this.laneMesh)
+    this.roots.push(this.laneMesh)
+
+    const projectileTemplates: Record<number, any> = {
+      1: assets.props?.bananaDecoy,
+      4: assets.props?.courtCoconut,
+      5: assets.props?.twigCoconut,
+      6: assets.props?.courtCoconut,
+      7: assets.props?.trashBin,
+    }
+    for (let slotIndex = 0; slotIndex < 12; slotIndex += 1) {
+      const group: any = new THREE.Group()
+      const children: Array<{ kind: number; node: any }> = []
+      for (const kind of PROJECTILE_KINDS) {
+        const node: any = cloneTemplate(projectileTemplates[kind])
+        setCastReceive(node, true, false)
+        node.visible = false
+        group.add(node)
+        children.push({ kind, node })
+      }
+      group.visible = false
+      scene.add(group)
+      this.roots.push(group)
+      this.projectileSlots.push({ group, children })
+    }
+
+    this.playerBlob = this.makeBlob(0.9)
+    scene.add(this.playerBlob)
+    this.roots.push(this.playerBlob)
+
+    this.bossBlob = this.makeBlob(3)
+    scene.add(this.bossBlob)
+    this.roots.push(this.bossBlob)
+
+    try {
+      this.softParticleTex = makeSoftCircleTexture()
+      const normalPool = new ParticlePool(PARTICLE_CAPACITY, 0.5, false, this.softParticleTex)
+      this.particlePoolA = normalPool
+      normalPool.points.renderOrder = 6
+      scene.add(normalPool.points)
+      this.roots.push(normalPool.points)
+      const sparkPool = new ParticlePool(PARTICLE_CAPACITY, 0.22, true, this.softParticleTex)
+      this.particlePoolB = sparkPool
+      sparkPool.points.renderOrder = 7
+      scene.add(sparkPool.points)
+      this.roots.push(sparkPool.points)
+    } catch {
+      this.particlePoolA = null
+      this.particlePoolB = null
+    }
+    this.applyCanopySway(world)
+  }
+
+  private makeToolMesh(template: any, parent: any): any {
+    const node: any = cloneTemplate(template)
+    setCastReceive(node, true, false)
+    node.position.set(0.35, 1.1, -0.45)
+    node.visible = false
+    if (parent) parent.add(node)
+    return node
+  }
+
+  private makeBlob(scaleValue: number): any {
+    const geo: any = new THREE.CircleGeometry(0.5, 24)
+    try {
+      geo.rotateX(-Math.PI / 2)
+    } catch {
+      /* ignore */
+    }
+    this.proceduralGeometries.push(geo)
+    const hasTex = Boolean(this.assets.tex?.blob)
+    const mat: any = new THREE.MeshBasicMaterial({
+      color: hasTex ? 0xffffff : 0x000000,
+      map: hasTex ? this.assets.tex.blob : undefined,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+    })
+    this.proceduralMaterials.push(mat)
+    const mesh: any = new THREE.Mesh(geo, mat)
+    mesh.scale.set(scaleValue, 1, scaleValue)
+    mesh.position.y = 0.02
+    mesh.renderOrder = 1
+    return mesh
+  }
+
+  private rand(): number {
+    this.rngState = (Math.imul(this.rngState, 1664525) + 1013904223) >>> 0
+    return this.rngState / 4294967296
+  }
+
+  private randRange(min: number, max: number): number {
+    return min + (max - min) * this.rand()
+  }
+
+  private spawnParticle(kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, lifeSec: number): void {
+    const pool = kind === 2 ? this.particlePoolB : this.particlePoolA
+    if (!pool) return
+    try {
+      pool.spawn(x, y, z, vx, vy, vz, lifeSec, kind)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private spawnBurst(kind: number, count: number, x: number, y: number, z: number, speedMin: number, speedMax: number, upMin: number, upMax: number, lifeMin: number, lifeMax: number): void {
+    for (let k = 0; k < count; k += 1) {
+      const angle = this.rand() * Math.PI * 2
+      const speed = this.randRange(speedMin, speedMax)
+      this.spawnParticle(
+        kind,
+        x,
+        y,
+        z,
+        Math.cos(angle) * speed,
+        this.randRange(upMin, upMax),
+        Math.sin(angle) * speed,
+        this.randRange(lifeMin, lifeMax),
+      )
+    }
+  }
+
+  private spawnRingDust(x: number, y: number, z: number, radius: number): void {
+    const ringRadius = Math.max(radius, 0.5)
+    for (let k = 0; k < 22; k += 1) {
+      const angle = (k / 22) * Math.PI * 2 + this.randRange(-0.1, 0.1)
+      const dist = ringRadius * this.randRange(0.8, 1.0)
+      const outward = this.randRange(1.2, 3.2)
+      this.spawnParticle(
+        0,
+        x + Math.cos(angle) * dist,
+        y + this.randRange(0.02, 0.2),
+        z + Math.sin(angle) * dist,
+        Math.cos(angle) * outward,
+        this.randRange(0.7, 2.0),
+        Math.sin(angle) * outward,
+        this.randRange(0.55, 1.05),
+      )
+    }
+  }
+
+  private applyCanopySway(world: any): void {
+    if (!world || typeof world.traverse !== 'function') return
+    void (async (): Promise<void> => {
+      try {
+        const rendererAny: any = this.handle.renderer
+        const hasNodeBackend = Boolean(rendererAny && rendererAny.backend)
+        if (this.handle.backend !== 'webgpu' && !hasNodeBackend) return
+        const webgpuSpec: string = 'three/webgpu'
+        const tslSpec: string = 'three/tsl'
+        const wg: any = await import(webgpuSpec)
+        const tsl: any = await import(tslSpec)
+        if (this.disposed) return
+        const MatCtor: any = wg.MeshStandardNodeMaterial || wg.MeshBasicNodeMaterial
+        if (typeof MatCtor !== 'function') return
+        const positionLocal: any = tsl.positionLocal
+        const normalLocal: any = tsl.normalLocal
+        const timeNode: any = tsl.time
+        const sinNode: any = tsl.sin
+        const smoothstepNode: any = tsl.smoothstep
+        const floatNode: any = tsl.float
+        const colorFn: any = tsl.color
+        if (!positionLocal || !normalLocal || !timeNode || typeof sinNode !== 'function' || typeof smoothstepNode !== 'function') return
+        const makeSwayMaterial = (original: any, phaseBias: number): any => {
+          const mat: any = new MatCtor()
+          try {
+            let hex = 0x527a45
+            const col: any = original?.color
+            if (col && typeof col.getHex === 'function') hex = col.getHex()
+            if (typeof colorFn === 'function') mat.colorNode = colorFn(hex)
+          } catch {
+            /* ignore */
+          }
+          try {
+            if (original?.map) mat.map = original.map
+          } catch {
+            /* ignore */
+          }
+          try {
+            if (typeof original?.roughness === 'number') mat.roughness = original.roughness
+          } catch {
+            /* ignore */
+          }
+          try {
+            if (typeof original?.metalness === 'number') mat.metalness = original.metalness
+          } catch {
+            /* ignore */
+          }
+          try {
+            if (typeof original?.side === 'number') mat.side = original.side
+          } catch {
+            /* ignore */
+          }
+          try {
+            const biasNode: any = typeof floatNode === 'function' ? floatNode(phaseBias) : phaseBias
+            const phase: any = positionLocal.x.mul(0.35).add(positionLocal.z.mul(0.21)).add(biasNode)
+            const gate: any = smoothstepNode(1.5, 4.5, positionLocal.y)
+            const wave: any = sinNode(timeNode.mul(1.4).add(phase)).mul(0.06).mul(gate)
+            mat.positionNode = positionLocal.add(normalLocal.mul(wave))
+          } catch {
+            /* ignore */
+          }
+          return mat
+        }
+        const shared: Record<string, any> = {}
+        const sharedFor = (matName: string, original: any): any => {
+          if (!shared[matName]) {
+            shared[matName] = makeSwayMaterial(original, matName === 'canopy_b' ? 1.7 : 0)
+            this.canopyMaterials.push(shared[matName])
+          }
+          return shared[matName]
+        }
+        world.traverse((node: any) => {
+          if (this.disposed) return
+          if (!node || !node.isMesh || !node.material) return
+          const originalMat: any = node.material
+          if (Array.isArray(originalMat)) {
+            let replaced = false
+            const nextMats: any[] = originalMat.map((entryMat: any) => {
+              const entryName: string = entryMat && typeof entryMat.name === 'string' ? entryMat.name : ''
+              if (entryName === 'canopy_a' || entryName === 'canopy_b') {
+                replaced = true
+                return sharedFor(entryName, entryMat)
+              }
+              return entryMat
+            })
+            if (replaced) node.material = nextMats
+            return
+          }
+          const matName: string = typeof originalMat.name === 'string' ? originalMat.name : ''
+          if (matName === 'canopy_a' || matName === 'canopy_b') {
+            node.material = sharedFor(matName, originalMat)
+          }
+        })
+      } catch {
+        /* ignore */
+      }
+    })()
+  }
+
+  sync(bridge: SimBridge, nowMs: number): void {
+    if (this.disposed) return
+    let transforms: Float32Array
+    let pickups: Float32Array
+    try {
+      bridge.ensureViews?.()
+      transforms = bridge.transforms
+      pickups = bridge.pickups
+    } catch {
+      return
+    }
+    if (!transforms || !pickups) return
+
+    let dt = 0
+    if (this.lastMs !== null) {
+      dt = (nowMs - this.lastMs) / 1000
+      if (!Number.isFinite(dt) || dt < 0) dt = 0
+      if (dt > 0.05) dt = 0.05
+    }
+    this.lastMs = nowMs
+
+    const slotAt = (slot: number): number => slot * 8
+
+    const pBase = slotAt(0)
+    const px = transforms[pBase] as number
+    const py = transforms[pBase + 1] as number
+    const pz = transforms[pBase + 2] as number
+    const playerYaw = transforms[pBase + 3] as number
+    const playerAnim = Math.round(transforms[pBase + 5] as number)
+    const skating = (transforms[pBase + 7] as number) > 0.5
+    const playerRoot: any = this.playerRig.root
+    if (playerRoot) {
+      playerRoot.position.set(px, py, pz)
+      playerRoot.rotation.set(0, playerYaw, 0)
+      playerRoot.visible = true
+    }
+    if (this.skateboard) this.skateboard.visible = skating
+    const playerClip = skating ? 'skate' : (PLAYER_CLIPS[playerAnim] || 'idle')
+    playClip(this.playerRig, playerClip)
+    if (this.playerBlob) {
+      this.playerBlob.position.set(px, 0.02, pz)
+      this.playerBlob.visible = true
+    }
+
+    let toolId = 0
+    let toolCdRatio = 0
+    let bossWindup = 0
+    try {
+      bridge.ensureViews?.()
+      toolId = bridge.hud.getUint8(31)
+      toolCdRatio = bridge.hud.getFloat32(32, true)
+      bossWindup = bridge.meta.getFloat32(12, true)
+    } catch {
+      toolId = 0
+      toolCdRatio = 0
+      bossWindup = 0
+    }
+    if (this.toolBanana) this.toolBanana.visible = toolId === 1
+    if (this.toolBlaster) this.toolBlaster.visible = toolId === 2
+    if (this.toolMegaphone) this.toolMegaphone.visible = toolId === 3
+
+    const bBase = slotAt(2)
+    const bossRoot: any = this.bossRig.root
+    const bossVisible = (transforms[bBase + 4] as number) > 0.5
+    if (bossRoot) {
+      bossRoot.position.set(transforms[bBase] as number, transforms[bBase + 1] as number, transforms[bBase + 2] as number)
+      bossRoot.rotation.set(0, transforms[bBase + 3] as number, 0)
+      bossRoot.visible = bossVisible
+    }
+    if (this.bossBlob) {
+      this.bossBlob.position.set(transforms[bBase] as number, 0.02, transforms[bBase + 2] as number)
+      this.bossBlob.visible = bossVisible
+    }
+    const bossPhase = Math.round(transforms[bBase + 5] as number)
+    let bossClip = 'idle'
+    if (bossPhase === 99) bossClip = 'defeat'
+    else if (bossPhase === 11 || bossPhase === 12) bossClip = 'chest_beat'
+    else if (bossPhase >= 1 && bossPhase <= 3) {
+      bossClip = bossWindup > 0.02 ? 'leap_slam' : (bossPhase === 2 ? 'dash' : 'idle')
+    }
+    playClip(this.bossRig, bossClip)
+
+    for (let i = 0; i < 12; i += 1) {
+      const entry = this.monkeyRigs[i]
+      if (!entry) continue
+      const base = slotAt(3 + i)
+      const visible = (transforms[base + 4] as number) > 0.5
+      const mx = transforms[base] as number
+      const mz = transforms[base + 2] as number
+      if (entry.root) {
+        entry.root.position.set(mx, transforms[base + 1] as number, mz)
+        entry.root.rotation.set(0, transforms[base + 3] as number, 0)
+        entry.root.visible = visible
+      }
+      if (entry.blob) {
+        entry.blob.position.set(mx, 0.02, mz)
+        entry.blob.visible = visible
+      }
+      const stateId = Math.round(transforms[base + 5] as number)
+      const prevMonkeyState = this.prevMonkeyState[i] as number
+      if (visible && stateId === 4 && prevMonkeyState !== 4 && this.meleePuffCd <= 0) {
+        this.spawnBurst(0, 4, mx, (transforms[base + 1] as number) + 0.35, mz, 0.3, 1.0, 0.4, 1.0, 0.35, 0.65)
+        this.meleePuffCd = 0.2
+      }
+      this.prevMonkeyState[i] = stateId
+      const clip = MONKEY_CLIPS[stateId] || 'idle'
+      playClip(entry.rig, clip)
+    }
+
+    for (let i = 0; i < 32; i += 1) {
+      const node = this.pickupGroups[i]
+      if (!node) continue
+      const base = i * 4
+      const kindActive = Math.round(pickups[base + 3] as number)
+      const expected = expectedPickupKind(i)
+      const visible = kindActive !== 0 && kindActive === expected
+      node.visible = visible
+      const prevPickupKindValue = this.prevPickupKind[i] as number
+      if (visible) {
+        this.prevPickupX[i] = pickups[base] as number
+        this.prevPickupY[i] = pickups[base + 1] as number
+        this.prevPickupZ[i] = pickups[base + 2] as number
+      } else if (prevPickupKindValue !== 0) {
+        const sparkX = this.prevPickupX[i] as number
+        const sparkY = this.prevPickupY[i] as number
+        const sparkZ = this.prevPickupZ[i] as number
+        const sparkDx = sparkX - px
+        const sparkDy = sparkY - py
+        const sparkDz = sparkZ - pz
+        if (sparkDx * sparkDx + sparkDy * sparkDy + sparkDz * sparkDz <= 9) {
+          this.spawnBurst(2, 10, sparkX, sparkY + 0.15, sparkZ, 0.5, 1.7, 1.4, 2.8, 0.45, 0.85)
+        }
+      }
+      this.prevPickupKind[i] = visible ? kindActive : 0
+      if (!visible) continue
+      node.position.set(pickups[base] as number, pickups[base + 1] as number, pickups[base + 2] as number)
+      if (expected === 1) {
+        node.rotation.set(0, nowMs * 0.002 + i, 0)
+        node.position.y = (pickups[base + 1] as number) + Math.sin(nowMs * 0.003 + i) * 0.05
+      }
+    }
+
+    const dropBase = slotAt(15)
+    const dropActive = (transforms[dropBase + 4] as number) > 0.5
+    if (this.coinDropGroup) {
+      this.coinDropGroup.position.set(
+        transforms[dropBase] as number,
+        transforms[dropBase + 1] as number,
+        transforms[dropBase + 2] as number,
+      )
+      this.coinDropGroup.rotation.set(0, nowMs * 0.001, 0)
+      this.coinDropGroup.visible = dropActive
+    }
+
+    const gateBase = slotAt(16)
+    if (this.gateMesh) {
+      const gx = transforms[gateBase] as number
+      const gy = transforms[gateBase + 1] as number
+      const gz = transforms[gateBase + 2] as number
+      this.gateMesh.position.set(gx, gy + 1.5, gz)
+      this.gateMesh.rotation.set(0, transforms[gateBase + 3] as number, 0)
+      this.gateMesh.visible = true
+    }
+    if (this.gateMaterial) {
+      const sealed = (transforms[gateBase + 7] as number) > 0.5
+      this.gateMaterial.opacity = sealed ? 0.65 : 0.35
+    }
+
+    for (let i = 0; i < 3; i += 1) {
+      const mesh = this.ringMeshes[i]
+      if (!mesh) continue
+      const base = slotAt(17 + i)
+      const active = (transforms[base + 7] as number) > 0.5
+      const ringOuterNow = transforms[base + 4] as number
+      const ringProgressNow = transforms[base + 6] as number
+      const prevRingWasActive = this.prevRingActive[i] === 1
+      const prevRingProgressValue = this.prevRingProgress[i] as number
+      if (active && prevRingWasActive && prevRingProgressValue > 0.9 && ringProgressNow < prevRingProgressValue) {
+        this.spawnRingDust(transforms[base] as number, transforms[base + 1] as number, transforms[base + 2] as number, ringOuterNow)
+      } else if (!active && prevRingWasActive && prevRingProgressValue > 0.5) {
+        this.spawnRingDust(this.prevRingX[i] as number, this.prevRingY[i] as number, this.prevRingZ[i] as number, this.prevRingOuter[i] as number)
+      }
+      if (active) {
+        this.prevRingProgress[i] = ringProgressNow
+        this.prevRingX[i] = transforms[base] as number
+        this.prevRingY[i] = transforms[base + 1] as number
+        this.prevRingZ[i] = transforms[base + 2] as number
+        this.prevRingOuter[i] = ringOuterNow
+      } else {
+        this.prevRingProgress[i] = 0
+      }
+      this.prevRingActive[i] = active ? 1 : 0
+      mesh.visible = active
+      if (!active) continue
+      const outer = transforms[base + 4] as number
+      const progress = transforms[base + 6] as number
+      const pulse = 1 + Math.sin(nowMs * 0.01 + progress * 6) * 0.04
+      const scaleValue = Math.max(outer * pulse, 0.01)
+      mesh.position.set(transforms[base] as number, (transforms[base + 1] as number) + 0.03, transforms[base + 2] as number)
+      mesh.scale.set(scaleValue, 1, scaleValue)
+      if (mesh.material) {
+        mesh.material.opacity = Math.min(0.35 + 0.45 * Math.max(0, Math.min(1, progress)) + Math.sin(nowMs * 0.012) * 0.08, 1)
+      }
+    }
+
+    const laneBase = slotAt(20)
+    const laneActive = (transforms[laneBase + 7] as number) > 0.5
+    if (this.laneMesh) {
+      this.laneMesh.visible = laneActive
+      if (laneActive) {
+        const laneWidth = Math.max(transforms[laneBase + 3] as number, 0.01)
+        const extent = Math.max(transforms[laneBase + 4] as number, 0.01)
+        const progress = transforms[laneBase + 6] as number
+        const kindPlus1 = Math.round(transforms[laneBase + 5] as number)
+        const kindIdx = Math.max(0, Math.min(LANE_COLORS.length - 1, kindPlus1 - 1))
+        this.laneMesh.position.set(
+          transforms[laneBase] as number,
+          (transforms[laneBase + 1] as number) + 0.04,
+          transforms[laneBase + 2] as number,
+        )
+        this.laneMesh.scale.set(laneWidth, 1, extent)
+        if (this.laneMaterial) {
+          this.laneMaterial.color.setHex(LANE_COLORS[kindIdx] as number)
+          const clamped = Math.max(0, Math.min(1, progress))
+          this.laneMaterial.opacity = 0.35 + 0.3 * clamped
+        }
+      }
+    }
+
+    for (let i = 0; i < 12; i += 1) {
+      const entry = this.projectileSlots[i]
+      if (!entry) continue
+      const base = slotAt(21 + i)
+      const active = (transforms[base + 7] as number) > 0.5 || (transforms[base + 4] as number) > 0.5
+      const kind = Math.round(transforms[base + 5] as number)
+      const wasProjectileActive = this.prevProjActive[i] === 1
+      if (!active && wasProjectileActive && this.prevProjKinds[i] === 1 && this.prevProjMoved[i] === 1) {
+        this.spawnBurst(0, 8, this.prevProjX[i] as number, this.prevProjY[i] as number, this.prevProjZ[i] as number, 0.4, 1.4, 0.5, 1.4, 0.45, 0.85)
+      }
+      if (active) {
+        const curProjX = transforms[base] as number
+        const curProjY = transforms[base + 1] as number
+        const curProjZ = transforms[base + 2] as number
+        if (
+          wasProjectileActive &&
+          (Math.abs(curProjX - (this.prevProjX[i] as number)) > 0.001 ||
+            Math.abs(curProjY - (this.prevProjY[i] as number)) > 0.001 ||
+            Math.abs(curProjZ - (this.prevProjZ[i] as number)) > 0.001)
+        ) {
+          this.prevProjMoved[i] = 1
+        }
+        this.prevProjKinds[i] = kind
+        this.prevProjX[i] = curProjX
+        this.prevProjY[i] = curProjY
+        this.prevProjZ[i] = curProjZ
+      } else {
+        this.prevProjMoved[i] = 0
+      }
+      this.prevProjActive[i] = active ? 1 : 0
+      entry.group.visible = active
+      for (const child of entry.children) {
+        child.node.visible = active && child.kind === kind
+      }
+      if (!active) continue
+      entry.group.position.set(transforms[base] as number, transforms[base + 1] as number, transforms[base + 2] as number)
+      entry.group.rotation.set(nowMs * 0.004 + i, nowMs * 0.005 + i, 0)
+    }
+
+    if ((playerAnim === 1 || skating) && playerAnim !== 2) {
+      this.footstepTimer += dt
+      if (this.footstepTimer >= 0.28) {
+        this.footstepTimer -= 0.28
+        const backX = Math.sin(playerYaw)
+        const backZ = Math.cos(playerYaw)
+        for (let k = 0; k < 2; k += 1) {
+          const backSpeed = this.randRange(0.3, 0.85)
+          this.spawnParticle(
+            0,
+            px + this.randRange(-0.14, 0.14),
+            py + 0.06,
+            pz + this.randRange(-0.14, 0.14),
+            backX * backSpeed + this.randRange(-0.18, 0.18),
+            this.randRange(0.25, 0.65),
+            backZ * backSpeed + this.randRange(-0.18, 0.18),
+            this.randRange(0.4, 0.7),
+          )
+        }
+      }
+    } else {
+      this.footstepTimer = 0
+    }
+
+    if (dropActive) {
+      this.coinBeaconTimer += dt
+      if (this.coinBeaconTimer >= 0.4) {
+        this.coinBeaconTimer = 0
+        this.spawnParticle(
+          2,
+          transforms[dropBase] as number,
+          (transforms[dropBase + 1] as number) + 0.35,
+          transforms[dropBase + 2] as number,
+          this.randRange(-0.2, 0.2),
+          this.randRange(0.8, 1.4),
+          this.randRange(-0.2, 0.2),
+          this.randRange(0.6, 1.0),
+        )
+      }
+    } else {
+      this.coinBeaconTimer = 0
+    }
+
+    if (toolId === 2 && dt > 0 && this.prevToolCdRatio >= 0 && Number.isFinite(toolCdRatio) && toolCdRatio < this.prevToolCdRatio - 0.001) {
+      const particleCamBase = slotAt(1)
+      const aimX = (transforms[particleCamBase + 3] as number) - (transforms[particleCamBase] as number)
+      const aimY = (transforms[particleCamBase + 4] as number) - (transforms[particleCamBase + 1] as number)
+      const aimZ = (transforms[particleCamBase + 5] as number) - (transforms[particleCamBase + 2] as number)
+      const aimLenSq = aimX * aimX + aimY * aimY + aimZ * aimZ
+      if (aimLenSq > 0.000001 && Number.isFinite(aimLenSq)) {
+        const invLen = 1 / Math.sqrt(aimLenSq)
+        const dirX = aimX * invLen
+        const dirY = aimY * invLen
+        const dirZ = aimZ * invLen
+        for (let k = 0; k < 3; k += 1) {
+          this.spawnParticle(
+            1,
+            px,
+            py + 1.3,
+            pz,
+            (dirX + this.randRange(-0.12, 0.12)) * 9,
+            (dirY + this.randRange(-0.12, 0.12)) * 9,
+            (dirZ + this.randRange(-0.12, 0.12)) * 9,
+            this.randRange(0.45, 0.75),
+          )
+        }
+      }
+    }
+    if (Number.isFinite(toolCdRatio)) this.prevToolCdRatio = toolCdRatio
+    if (this.meleePuffCd > 0) this.meleePuffCd = Math.max(0, this.meleePuffCd - dt)
+    try {
+      this.particlePoolA?.update(dt)
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.particlePoolB?.update(dt)
+    } catch {
+      /* ignore */
+    }
+
+    const camera: any = this.handle.camera
+    const camBase = slotAt(1)
+    if (camera) {
+      const shake = transforms[camBase + 7] as number
+      let cx = transforms[camBase] as number
+      let cy = transforms[camBase + 1] as number
+      let cz = transforms[camBase + 2] as number
+      if (Number.isFinite(shake) && shake > 0.001) {
+        const amp = shake * 0.12
+        cx += Math.sin(nowMs * 0.11) * amp
+        cy += Math.sin(nowMs * 0.13 + 1.7) * amp
+        cz += Math.cos(nowMs * 0.09) * amp * 0.7
+      }
+      try {
+        camera.position.set(cx, cy, cz)
+      } catch {
+        /* ignore */
+      }
+      try {
+        camera.lookAt(transforms[camBase + 3] as number, transforms[camBase + 4] as number, transforms[camBase + 5] as number)
+      } catch {
+        /* ignore */
+      }
+      const fov = transforms[camBase + 6] as number
+      if (Number.isFinite(fov) && fov >= 10 && fov <= 120 && Math.abs((camera.fov as number) - fov) > 0.01) {
+        try {
+          camera.fov = fov
+          camera.updateProjectionMatrix()
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+
+    const sun: any = this.handle.sun
+    if (sun) {
+      const snappedX = Math.round(px)
+      const snappedZ = Math.round(pz)
+      try {
+        if (sun.target) sun.target.position.set(snappedX, 0, snappedZ)
+        sun.position.set(snappedX + 30, 45, snappedZ + 20)
+        if (sun.target && typeof sun.target.updateMatrixWorld === 'function') sun.target.updateMatrixWorld()
+      } catch {
+        /* ignore */
+      }
+    }
+
+    try {
+      if (this.playerRig.mixer) this.playerRig.mixer.update(dt)
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (this.bossRig.mixer) this.bossRig.mixer.update(dt)
+    } catch {
+      /* ignore */
+    }
+    for (const monkey of this.monkeyRigs) {
+      try {
+        if (monkey.rig.mixer) monkey.rig.mixer.update(dt)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    const scene: any = this.handle?.scene
+    for (const root of this.roots) {
+      try {
+        if (root && root.parent && typeof root.parent.remove === 'function') root.parent.remove(root)
+        else if (scene && typeof scene.remove === 'function') scene.remove(root)
+      } catch {
+        /* ignore */
+      }
+    }
+    this.roots.length = 0
+    try {
+      if (this.playerRig.mixer) this.playerRig.mixer.stopAllAction?.()
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (this.bossRig.mixer) this.bossRig.mixer.stopAllAction?.()
+    } catch {
+      /* ignore */
+    }
+    for (const monkey of this.monkeyRigs) {
+      try {
+        monkey.rig.mixer?.stopAllAction?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.monkeyRigs.length = 0
+    this.pickupGroups.length = 0
+    this.projectileSlots.length = 0
+    this.ringMeshes.length = 0
+    try {
+      this.particlePoolA?.dispose()
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.particlePoolB?.dispose()
+    } catch {
+      /* ignore */
+    }
+    this.particlePoolA = null
+    this.particlePoolB = null
+    try {
+      this.softParticleTex?.dispose?.()
+    } catch {
+      /* ignore */
+    }
+    this.softParticleTex = null
+    for (const canopyMat of this.canopyMaterials) {
+      try {
+        canopyMat?.dispose?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.canopyMaterials.length = 0
+    for (const geo of this.proceduralGeometries) {
+      try {
+        geo?.dispose?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    for (const mat of this.proceduralMaterials) {
+      try {
+        mat?.dispose?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.proceduralGeometries.length = 0
+    this.proceduralMaterials.length = 0
+    this.lastMs = null
+  }
+}

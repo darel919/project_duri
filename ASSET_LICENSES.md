@@ -30,5 +30,8 @@ All Block 1 **small game assets** currently checked into this repository were cr
   - `upgrade_banana.png`, `upgrade_blaster.png`, `upgrade_megaphone.png`, `upgrade_stamina.png`, `upgrade_drone.png`: Generated originally for Komplek D via internal AI image generation.
   - `upgrade_skateboard.png`: Rendered directly from `public/assets/block1/props/skateboard.glb` via `tools/assets/render_previews.py`.
 
-## 5. Out of Scope (Pending World/Map Pass)
-World/map assets (`block1.glb`, split UV2 lightmaps, Riau afternoon `.hdr` sky) are intentionally deferred per current task scope. When added, record OSM / aerial / HDRI provenance here before public release.
+## 5. Procedural Block 1 World
+- **Source / Generator:** `tools/assets/build_world.py` and `tools/assets/gltf_builder.py`.
+- **Files:** `public/assets/block1/block1.glb` and `public/assets/block1/env_afternoon.hdr`.
+- **Provenance:** Geometry, PBR textures, vertex lighting, and the 512x256 Radiance sky are generated procedurally from the locked local-coordinate layout. No OSM, aerial imagery, third-party HDRI, or external world textures are included.
+- **Limit:** This is a procedural graybox-style world pass with stylized materials and baked vertex lighting; it is not a photogrammetric or photorealistic capture of the real site. Split UV2 lightmaps and Meshopt/KTX2 compression remain follow-ups.

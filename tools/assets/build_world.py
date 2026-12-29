@@ -1,0 +1,1049 @@
+"""Static Block 1 world GLB + afternoon sky HDR for Komplek D (project_duri).
+
+Outputs:
+- public/assets/block1/block1.glb : static world, glTF Y-up, 1 unit = 1 m.
+  Plain uncompressed GLB (Meshopt and KTX2 tooling is not available here;
+  the M4 compression pass in docs/ASSET_FOLLOWUPS.md section 3 covers it).
+  Embedded procedural PNG PBR textures (albedo + ORM + normal) plus baked
+  per-vertex lighting in COLOR_0 (sun visibility + hemisphere ambient,
+  zero runtime cost; three GLTFLoader enables vertexColors automatically
+  when a primitive carries COLOR_0). No split UV2 lightmaps (M4 follow-up,
+  docs/ASSET_FOLLOWUPS.md section 2).
+- public/assets/block1/env_afternoon.hdr : 512x256 Radiance HDR equirect.
+- tools/assets/world_bake_preview.png : top-down ground bake debug image.
+
+Geometry mirrors crates/sim/src/world.rs collision (same centers, sizes,
+yaws). The court gate is deliberately NOT baked in: sync.ts builds the
+sliding gate from TransformSlots[16]; the world only leaves the gap in
+the west fence and adds frame posts. All transforms are baked into
+vertices (zero per-frame cost, single scene root node "block1").
+Yaw convention follows the builder rotate_euler Ry matrix, which matches
+three.js rotation.y: local (x, z) maps to
+(x*cos(a) + z*sin(a), -x*sin(a) + z*cos(a)).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import gaussian_filter
+
+sys.path.insert(0, str(Path(__file__).parent))
+from gltf_builder import (
+    GlbBuilder,
+    MeshData,
+    PbrMaterial,
+    fbm_noise,
+    height_to_normal_png,
+    make_box,
+    make_cylinder_between,
+    make_disc,
+    make_ellipsoid,
+    make_lathe,
+    make_orm_png,
+    make_tube,
+    merge_meshes,
+    rgb_to_png,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BLOCK1_DIR = REPO_ROOT / "public" / "assets" / "block1"
+OUT_GLB = BLOCK1_DIR / "block1.glb"
+OUT_HDR = BLOCK1_DIR / "env_afternoon.hdr"
+OUT_PREVIEW = Path(__file__).parent / "world_preview.png"
+OUT_BAKE_PREVIEW = Path(__file__).parent / "world_bake_preview.png"
+MANIFEST_PATH = BLOCK1_DIR / "manifest.json"
+
+# World constants mirrored from crates/sim/src/world.rs (1 unit = 1 m).
+CAFE_CX, CAFE_CZ = -8.5, -27.4
+CAFE_YAW = -1.1443
+CAFE_COS, CAFE_SIN = 0.41368353, -0.9104208
+BUNG_COS, BUNG_SIN = 0.940, -0.341
+BUNG_YAW = math.atan2(BUNG_SIN, BUNG_COS)
+COURT_CX, COURT_CZ = 127.2, -57.8
+GATE_X, GATE_Z = 110.2, -50.075157
+BELL_X, BELL_Z = 108.83438, -49.454613
+CORRIDOR = (-30.0, 160.0, -90.0, 30.0)
+ROAD_DX, ROAD_DZ = GATE_X, GATE_Z
+ROAD_LEN = math.hypot(ROAD_DX, ROAD_DZ)
+ROAD_YAW = math.atan2(-ROAD_DZ, ROAD_DX)
+BUNGALOWS = [
+    (27.0, -28.0, (0.88, 0.78, 0.66)),
+    (42.0, -7.0, (0.72, 0.82, 0.78)),
+    (56.0, -35.0, (0.90, 0.82, 0.70)),
+    (72.0, -18.0, (0.82, 0.74, 0.68)),
+    (87.0, -54.0, (0.74, 0.80, 0.86)),
+    (101.0, -32.0, (0.88, 0.80, 0.72)),
+]
+BOUNTY_BINS = [(27.0, -15.0), (71.0, -32.0), (108.0, -41.0)]
+COURT_FENCE_RUNS = [
+    (110.2, -68.8, 144.2, -68.8),
+    (144.2, -68.8, 144.2, -46.8),
+    (144.2, -46.8, 110.2, -46.8),
+    (110.2, -68.8, 110.2, -51.875),
+    (110.2, -48.275, 110.2, -46.8),
+]
+TO_SUN = np.array([-0.72, 0.45, 0.53], dtype=np.float64)
+TO_SUN = TO_SUN / float(np.linalg.norm(TO_SUN))
+PLANAR_SCALES = {"roof_tile": 2.5, "roof_tile_dark": 2.5, "concrete": 4.0, "veranda_tile": 3.2}
+
+
+def lin(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    """sRGB 0..1 triple to linear values for glTF baseColorFactor."""
+    out = []
+    for c in rgb:
+        out.append(float(((c + 0.055) / 1.055) ** 2.4 if c > 0.04045 else c / 12.92))
+    return (out[0], out[1], out[2])
+
+
+def flat_mat(name, rgb, roughness=0.9, metallic=0.0, alpha=1.0, double=False, emissive=None):
+    return PbrMaterial(
+        name,
+        base_color_factor=lin(rgb) + (float(alpha),),
+        metallic_factor=float(metallic),
+        roughness_factor=float(roughness),
+        emissive_factor=tuple(emissive) if emissive else (0.0, 0.0, 0.0),
+        alpha_mode="BLEND" if alpha < 1.0 else "OPAQUE",
+        double_sided=bool(double),
+    )
+
+
+def tex_mat(name, factor_rgb, alb, orm, nrm, roughness=0.9, metallic=0.0, double=False, env_map_intensity=None):
+    return PbrMaterial(
+        name,
+        base_color_factor=lin(factor_rgb) + (1.0,),
+        metallic_factor=float(metallic),
+        roughness_factor=float(roughness),
+        base_color_png=alb,
+        orm_png=orm,
+        normal_png=nrm,
+        double_sided=bool(double),
+        env_map_intensity=env_map_intensity,
+    )
+
+
+def quantize(arr: np.ndarray, levels: int = 64) -> np.ndarray:
+    return (np.round(np.clip(arr, 0.0, 1.0) * float(levels - 1)) / float(levels - 1)).astype(np.float32)
+
+
+def speckle_field(rng: np.random.Generator, h: int, w: int, sigma: float = 1.4) -> np.ndarray:
+    layer = gaussian_filter(rng.random((h, w), dtype=np.float32), sigma=sigma, mode="wrap")
+    mn, mx = float(layer.min()), float(layer.max())
+    return ((layer - mn) / max(mx - mn, 1e-6)).astype(np.float32)
+
+
+def planar_uv(mesh: MeshData, scale: float) -> MeshData:
+    pos = mesh.positions.astype(np.float64)
+    nrm = mesh.normals.astype(np.float64)
+    dom = np.argmax(np.abs(nrm), axis=1)
+    uv = np.empty((len(pos), 2), dtype=np.float32)
+    top = dom == 1
+    side_x = dom == 0
+    side_z = dom == 2
+    uv[top, 0] = pos[top, 0] / scale
+    uv[top, 1] = pos[top, 2] / scale
+    uv[side_x, 0] = pos[side_x, 2] / scale
+    uv[side_x, 1] = pos[side_x, 1] / scale
+    uv[side_z, 0] = pos[side_z, 0] / scale
+    uv[side_z, 1] = pos[side_z, 1] / scale
+    mesh.uvs = uv
+    return mesh
+
+
+def apply_planar_parts(parts: list[MeshData]) -> list[MeshData]:
+    for p in parts:
+        if p.material.startswith("stucco_"):
+            planar_uv(p, 4.0)
+        elif p.material in PLANAR_SCALES:
+            planar_uv(p, PLANAR_SCALES[p.material])
+    return parts
+
+
+def grid_plane(x0, x1, z0, z1, cell, y, mat, uv_scale=8.0):
+    nx = max(1, int(round((x1 - x0) / cell)))
+    nz = max(1, int(round((z1 - z0) / cell)))
+    xs = np.linspace(x0, x1, nx + 1, dtype=np.float64)
+    zs = np.linspace(z0, z1, nz + 1, dtype=np.float64)
+    xx, zz = np.meshgrid(xs, zs)
+    positions = np.stack([xx.ravel(), np.full(xx.size, float(y)), zz.ravel()], axis=-1).astype(np.float32)
+    normals = np.zeros_like(positions)
+    normals[:, 1] = 1.0
+    uvs = np.stack([positions[:, 0] / uv_scale, positions[:, 2] / uv_scale], axis=-1).astype(np.float32)
+    idx = []
+    stride = nx + 1
+    for iz in range(nz):
+        for ix in range(nx):
+            a = iz * stride + ix
+            b = a + 1
+            c = a + stride
+            d = c + 1
+            idx.extend([a, c, b, b, c, d])
+    return MeshData(
+        positions=positions,
+        normals=normals,
+        uvs=uvs,
+        indices=np.asarray(idx, dtype=np.uint32),
+        material=mat,
+    )
+
+
+def xform(mesh: MeshData, cx: float, cz: float, yaw: float) -> MeshData:
+    """Rotate local-space mesh by yaw around origin, then translate to center."""
+    mesh.rotate_euler(ry=yaw)
+    mesh.translate(float(cx), 0.0, float(cz))
+    return mesh
+
+
+def rot_y(mesh: MeshData, yaw: float) -> MeshData:
+    mesh.rotate_euler(ry=yaw)
+    return mesh
+
+
+def vert_cyl(x, z, y0, y1, r, mat, sectors=8, r_top=None):
+    return make_cylinder_between(
+        (float(x), float(y0), float(z)),
+        (float(x), float(y1), float(z)),
+        float(r),
+        float(r if r_top is None else r_top),
+        sectors=sectors,
+        cap=True,
+        material=mat,
+    )
+
+
+def quad_vertical(x0, z0, x1, z1, height, mat):
+    dx, dz = float(x1 - x0), float(z1 - z0)
+    length = max(math.hypot(dx, dz), 1e-6)
+    n = (-dz / length, 0.0, dx / length)
+    positions = np.array(
+        [[x0, 0.0, z0], [x1, 0.0, z1], [x1, height, z1], [x0, height, z0]],
+        dtype=np.float32,
+    )
+    normals = np.array([n, n, n, n], dtype=np.float32)
+    uvs = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], dtype=np.float32)
+    indices = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
+    return MeshData(positions=positions, normals=normals, uvs=uvs, indices=indices, material=mat)
+
+
+def flat_ring(cx, cz, y, r_in, r_out, mat, sectors=28):
+    positions, uvs = [], []
+    normals = []
+    for r in (r_in, r_out):
+        for i in range(sectors + 1):
+            a = (i / sectors) * math.tau
+            positions.append([cx + r * math.cos(a), y, cz + r * math.sin(a)])
+            normals.append([0.0, 1.0, 0.0])
+            uvs.append([0.5, 0.5])
+    stride = sectors + 1
+    indices = []
+    for i in range(sectors):
+        a, b = i, i + 1
+        c, d = stride + i, stride + i + 1
+        indices.extend([a, b, c, b, d, c])
+    return MeshData(
+        positions=np.asarray(positions, dtype=np.float32),
+        normals=np.asarray(normals, dtype=np.float32),
+        uvs=np.asarray(uvs, dtype=np.float32),
+        indices=np.asarray(indices, dtype=np.uint32),
+        material=mat,
+    )
+
+
+def gable_prism(hz, y_base, y_apex, x0, x1, mat):
+    verts: list[list[float]] = []
+    idx: list[int] = []
+
+    def tri(a, b, c):
+        base = len(verts)
+        verts.extend([list(a), list(b), list(c)])
+        idx.extend([base, base + 1, base + 2])
+
+    def quad(a, b, c, d):
+        tri(a, b, c)
+        tri(a, c, d)
+
+    a0 = (x0, y_base, -hz)
+    b0 = (x0, y_base, hz)
+    c0 = (x0, y_apex, 0.0)
+    a1 = (x1, y_base, -hz)
+    b1 = (x1, y_base, hz)
+    c1 = (x1, y_apex, 0.0)
+    tri(a1, c1, b1)
+    tri(a0, b0, c0)
+    quad(b0, b1, c1, c0)
+    quad(a1, a0, c0, c1)
+    n = len(verts)
+    mesh = MeshData(
+        positions=np.asarray(verts, dtype=np.float32),
+        normals=np.zeros((n, 3), dtype=np.float32),
+        uvs=np.zeros((n, 2), dtype=np.float32),
+        indices=np.asarray(idx, dtype=np.uint32),
+        material=mat,
+    )
+    return mesh.recompute_normals()
+
+
+def pitched_roof(hx, hz, wall_top, rise, mat_roof, mat_gable, ov=0.5, thick=0.12, louvers=False, mat_louver=None):
+    parts = []
+    length = 2.0 * (hx + ov)
+    slope_w = math.hypot(hz + ov, rise) + 0.15
+    pitch = math.atan2(rise, hz + ov)
+    for sign in (1.0, -1.0):
+        slab = make_box(length, thick, slope_w, center=(0.0, 0.0, 0.0), material=mat_roof)
+        slab.rotate_euler(rx=sign * pitch)
+        slab.translate(0.0, wall_top + rise * 0.5, sign * (hz + ov) * 0.5)
+        parts.append(slab)
+    for gx0, gx1 in ((hx - 0.3, hx), (-hx, -hx + 0.3)):
+        parts.append(gable_prism(hz - 0.05, wall_top - 0.02, wall_top + rise - 0.03, gx0, gx1, mat_gable))
+    if louvers and mat_louver:
+        for frac in (0.3, 0.55, 0.8):
+            wz = 2.0 * hz * (1.0 - frac) * 0.9
+            y = wall_top + rise * frac
+            for sx in (hx + 0.04, -hx - 0.04):
+                parts.append(make_box(0.05, 0.09, wz, center=(sx, y, 0.0), material=mat_louver))
+    return parts
+
+
+def asphalt_textures(seed: int, lo, hi, size: int = 512, wet_rough_lo: float = 0.24):
+    rng = np.random.default_rng(seed)
+    n = fbm_noise(size, size, seed=seed, octaves=[(24.0, 0.5), (8.0, 0.3), (2.5, 0.2)])
+    blotch = fbm_noise(size, size, seed=seed + 99, octaves=[(40.0, 0.6), (12.0, 0.4)])
+    spk = speckle_field(rng, size, size, sigma=1.4)
+    alb = np.array(lo, dtype=np.float32) + (np.array(hi, dtype=np.float32) - np.array(lo, dtype=np.float32)) * n[..., None]
+    darken = 0.68 + 0.32 * np.clip((blotch - 0.15) / 0.55, 0.0, 1.0)
+    alb = alb * darken[..., None] * (0.88 + 0.24 * spk)[..., None]
+    height = np.clip(0.65 * n + 0.35 * spk, 0.0, 1.0)
+    wet_src = fbm_noise(size, size, seed=seed + 7, octaves=[(18.0, 0.7), (6.0, 0.3)])
+    wet = np.clip((wet_src - 0.52) / 0.28, 0.0, 1.0)
+    wet = wet * wet * (3.0 - 2.0 * wet)
+    rough = np.clip(0.62 - (0.62 - wet_rough_lo) * wet + (n - 0.5) * 0.08, 0.15, 0.9)
+    ao = 0.84 + 0.16 * n
+    return rgb_to_png(quantize(alb, 72)), make_orm_png(quantize(ao, 72), quantize(rough, 72), 0.0, (size, size)), height_to_normal_png(height, 1.6)
+
+
+def court_textures():
+    w, h = 1024, 640
+    seed = 310
+    rng = np.random.default_rng(seed)
+    n = fbm_noise(h, w, seed=seed, octaves=[(32.0, 0.5), (10.0, 0.3), (3.0, 0.2)])
+    blotch = fbm_noise(h, w, seed=seed + 99, octaves=[(48.0, 0.6), (14.0, 0.4)])
+    spk = speckle_field(rng, h, w, sigma=1.4)
+    lo = np.array((0.24, 0.30, 0.36), dtype=np.float32)
+    hi = np.array((0.36, 0.43, 0.50), dtype=np.float32)
+    alb = lo + (hi - lo) * n[..., None]
+    darken = 0.68 + 0.32 * np.clip((blotch - 0.15) / 0.55, 0.0, 1.0)
+    alb = alb * darken[..., None] * (0.89 + 0.22 * spk)[..., None]
+    base = Image.fromarray(np.clip(alb * 255.0, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    px = w / 34.0
+    py = h / 22.0
+
+    def x_at(dx):
+        return dx * px
+
+    def y_at(dz):
+        return dz * py
+
+    paint = (238, 238, 232, 255)
+    draw.rectangle([x_at(1.0), y_at(1.0), x_at(33.0), y_at(21.0)], outline=paint, width=5)
+    draw.line([(x_at(17.0), y_at(1.0)), (x_at(17.0), y_at(21.0))], fill=paint, width=5)
+    r = 1.8
+    draw.ellipse([x_at(17.0 - r), y_at(11.0 - r), x_at(17.0 + r), y_at(11.0 + r)], outline=paint, width=5)
+    draw.rectangle([x_at(3.0), y_at(11.0 - 2.45), x_at(8.8), y_at(11.0 + 2.45)], outline=paint, width=5)
+    draw.rectangle([x_at(25.2), y_at(11.0 - 2.45), x_at(31.0), y_at(11.0 + 2.45)], outline=paint, width=5)
+    ov = np.asarray(overlay).astype(np.float32)
+    weather = fbm_noise(h, w, seed=seed + 31, octaves=[(20.0, 0.6), (5.0, 0.4)])
+    ov[..., 3] = ov[..., 3] * (0.45 + 0.55 * weather)
+    overlay = Image.fromarray(ov.astype(np.uint8), mode="RGBA")
+    alb_img = Image.alpha_composite(base, overlay).convert("RGB")
+    alb_arr = np.asarray(alb_img).astype(np.float32) / 255.0
+    height = np.clip(0.65 * n + 0.35 * spk, 0.0, 1.0)
+    wet_src = fbm_noise(h, w, seed=seed + 7, octaves=[(20.0, 0.7), (7.0, 0.3)])
+    wet = np.clip((wet_src - 0.52) / 0.28, 0.0, 1.0)
+    wet = wet * wet * (3.0 - 2.0 * wet)
+    rough = np.clip(0.58 - 0.30 * wet + (n - 0.5) * 0.08, 0.18, 0.9)
+    ao = 0.86 + 0.14 * n
+    return (
+        rgb_to_png(quantize(alb_arr, 72)),
+        make_orm_png(quantize(ao, 72), quantize(rough, 72), 0.0, (h, w)),
+        height_to_normal_png(height, 1.4),
+    )
+
+
+def stucco_textures(size: int = 512):
+    n = fbm_noise(size, size, seed=410, octaves=[(30.0, 0.5), (9.0, 0.3), (2.5, 0.2)])
+    warm = np.array((0.97, 0.94, 0.89), dtype=np.float32)
+    alb = warm[None, None, :] * (0.90 + 0.10 * n)[..., None]
+    ao = 0.93 + 0.07 * n
+    rough = 0.86 + (n - 0.5) * 0.10
+    return rgb_to_png(quantize(alb, 96)), make_orm_png(quantize(ao, 96), quantize(rough, 96), 0.0, (size, size)), height_to_normal_png(n, 1.1)
+
+
+def roof_textures(size: int = 512):
+    h, w = size, size
+    n = fbm_noise(h, w, seed=520, octaves=[(26.0, 0.5), (8.0, 0.3), (2.5, 0.2)])
+    warp = fbm_noise(h, w, seed=521, octaves=[(18.0, 0.7), (5.0, 0.3)])
+    yy = np.arange(h, dtype=np.float32)[:, None] * np.ones((1, w), dtype=np.float32)
+    stripe = 0.5 + 0.5 * np.sin((yy / float(h)) * 14.0 * math.tau + (warp - 0.5) * 2.0)
+    groove = np.clip((stripe - 0.12) / 0.25, 0.0, 1.0)
+    lo = np.array((0.40, 0.19, 0.12), dtype=np.float32)
+    hi = np.array((0.62, 0.33, 0.21), dtype=np.float32)
+    mixv = np.clip(stripe * 0.65 + n * 0.35, 0.0, 1.0)
+    alb = lo + (hi - lo) * mixv[..., None]
+    alb = alb * (0.62 + 0.38 * groove)[..., None] * (0.92 + 0.16 * n)[..., None]
+    height = np.clip(stripe * 0.75 + n * 0.25 - (1.0 - groove) * 0.35, 0.0, 1.0)
+    ao = 0.78 + 0.22 * groove
+    rough = 0.84 + (n - 0.5) * 0.10
+    return rgb_to_png(quantize(alb, 72)), make_orm_png(quantize(ao, 72), quantize(rough, 72), 0.0, (size, size)), height_to_normal_png(height, 2.2)
+
+
+def grass_textures(size: int = 512):
+    rng = np.random.default_rng(610)
+    n = fbm_noise(size, size, seed=610, octaves=[(28.0, 0.5), (9.0, 0.3), (2.5, 0.2)])
+    patch = fbm_noise(size, size, seed=611, octaves=[(36.0, 0.65), (10.0, 0.35)])
+    spk = speckle_field(rng, size, size, sigma=1.4)
+    lo = np.array((0.21, 0.33, 0.13), dtype=np.float32)
+    hi = np.array((0.36, 0.48, 0.21), dtype=np.float32)
+    alb = lo + (hi - lo) * n[..., None]
+    brown = np.array((0.40, 0.33, 0.18), dtype=np.float32)
+    bm = np.clip((patch - 0.60) / 0.25, 0.0, 1.0)[..., None]
+    alb = alb * (1.0 - bm) + brown * bm
+    alb = alb * (0.88 + 0.24 * spk)[..., None]
+    alb = np.clip(alb, 0.0, 1.0)
+    orm = make_orm_png(0.95, 0.95, 0.0, (size, size))
+    return rgb_to_png(quantize(alb, 72)), orm, height_to_normal_png(n, 1.2), alb
+
+
+def veranda_textures(size: int = 512):
+    rng = np.random.default_rng(710)
+    n = fbm_noise(size, size, seed=710, octaves=[(24.0, 0.5), (8.0, 0.3), (2.5, 0.2)])
+    lo = np.array((0.13, 0.37, 0.25), dtype=np.float32)
+    hi = np.array((0.21, 0.48, 0.32), dtype=np.float32)
+    alb = lo + (hi - lo) * n[..., None]
+    yy, xx = np.mgrid[0:size, 0:size]
+    tile_id = (xx // 128 + yy // 128) % 2
+    alb = alb * np.where(tile_id[..., None] == 0, 0.92, 1.0)
+    grout = ((xx % 128) < 6) | ((yy % 128) < 6)
+    img = Image.fromarray(np.clip(alb * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+    draw = ImageDraw.Draw(img)
+    for ty in range(4):
+        for tx in range(4):
+            cx = tx * 128 + 64
+            cy = ty * 128 + 64
+            draw.polygon([(cx, cy - 30), (cx + 30, cy), (cx, cy + 30), (cx - 30, cy)], outline=(196, 220, 196), width=3)
+    alb_arr = np.asarray(img).astype(np.float32) / 255.0
+    alb_arr[grout] = np.array((0.17, 0.21, 0.18), dtype=np.float32)
+    alb_arr = alb_arr * (0.90 + 0.18 * speckle_field(rng, size, size, sigma=1.6))[..., None]
+    height = np.where(grout, 0.15, 0.72 + 0.18 * n).astype(np.float32)
+    wet_src = fbm_noise(size, size, seed=711, octaves=[(18.0, 0.7), (6.0, 0.3)])
+    wet = np.clip((wet_src - 0.52) / 0.28, 0.0, 1.0)
+    rough = np.clip(0.52 - 0.22 * wet, 0.25, 0.8)
+    ao = np.where(grout, 0.72, 0.95).astype(np.float32)
+    return rgb_to_png(quantize(np.clip(alb_arr, 0.0, 1.0), 72)), make_orm_png(ao, quantize(rough, 72), 0.0, (size, size)), height_to_normal_png(height, 2.0)
+
+
+def make_all_textures():
+    road = asphalt_textures(110, (0.23, 0.21, 0.18), (0.38, 0.35, 0.30))
+    court = court_textures()
+    stucco = stucco_textures()
+    roof = roof_textures()
+    grass_alb, grass_orm, grass_nrm, grass_arr = grass_textures()
+    veranda = veranda_textures()
+    stats = []
+    groups = [
+        ("asphalt_road", road, 512, 512),
+        ("asphalt_court", court, 1024, 640),
+        ("stucco", stucco, 512, 512),
+        ("roof_tile", roof, 512, 512),
+        ("grass_ground", (grass_alb, grass_orm, grass_nrm), 512, 512),
+        ("veranda_tile", veranda, 512, 512),
+    ]
+    for label, triple, w, h in groups:
+        for kind, png in zip(("albedo", "orm", "normal"), triple):
+            stats.append({"name": f"{label}_{kind}", "size_px": [w, h], "bytes": len(png)})
+    tex = {
+        "road": road,
+        "court": court,
+        "stucco": stucco,
+        "roof": roof,
+        "grass": (grass_alb, grass_orm, grass_nrm),
+        "grass_arr": grass_arr,
+        "veranda": veranda,
+    }
+    return tex, stats
+
+
+def build_cafe() -> list[MeshData]:
+    parts: list[MeshData] = []
+    parts.append(make_box(12.6, 0.3, 8.6, center=(0.0, 0.15, 0.0), material="concrete"))
+    parts.append(make_box(12.0, 3.4, 8.0, center=(0.0, 1.7, 0.0), material="stucco_cafe"))
+    parts.extend(
+        pitched_roof(6.0, 4.0, 3.4, 1.4, "roof_tile", "cafe_gable", ov=0.55, louvers=True, mat_louver="cafe_gable_dark")
+    )
+    parts.append(make_box(0.06, 2.4, 6.4, center=(6.04, 1.5, 0.0), material="glass_dark"))
+    parts.append(make_box(0.08, 0.55, 4.2, center=(6.06, 2.95, 0.0), material="cafe_gable"))
+    for mz in (-2.1, 0.0, 2.1):
+        parts.append(make_box(0.05, 2.4, 0.09, center=(6.08, 1.5, mz), material="pillar_white"))
+    for wz in (-2.0, 2.0):
+        parts.append(make_box(0.06, 1.2, 1.6, center=(-6.03, 1.8, wz), material="glass_dark"))
+    pillars = [vert_cyl(6.5, pz, 0.0, 3.05, 0.09, "pillar_white", sectors=8) for pz in (-3.4, -1.15, 1.15, 3.4)]
+    parts.append(merge_meshes(pillars, material="pillar_white"))
+    awning = make_box(1.9, 0.1, 7.6, center=(0.0, 0.0, 0.0), material="roof_tile")
+    awning.rotate_euler(rz=-0.16)
+    awning.translate(6.85, 3.18, 0.0)
+    parts.append(awning)
+    apply_planar_parts(parts)
+    return [xform(p, CAFE_CX, CAFE_CZ, CAFE_YAW) for p in parts]
+
+
+def build_veranda() -> list[MeshData]:
+    parts: list[MeshData] = []
+    parts.append(make_box(6.5, 0.12, 16.0, center=(0.0, 0.06, 0.0), material="veranda_tile"))
+    parts.append(make_box(0.9, 0.06, 16.0, center=(3.7, 0.03, 0.0), material="concrete"))
+    parts.append(make_box(6.5, 0.15, 16.0, center=(0.0, 3.95, 0.0), material="wood_dark"))
+    pillars = []
+    for px in (-2.9, 2.9):
+        for pz in (-7.3, 0.0, 7.3):
+            pillars.append(vert_cyl(px, pz, 0.12, 3.875, 0.09, "pillar_white", sectors=8))
+    parts.append(merge_meshes(pillars, material="pillar_white"))
+    rails = [make_cylinder_between((2.9, 1.05, -7.3), (2.9, 1.05, 7.3), 0.04, 0.04, sectors=6, material="steel_dark")]
+    for i in range(9):
+        rz = -7.0 + i * 1.75
+        rails.append(vert_cyl(2.9, rz, 0.12, 1.05, 0.02, "steel_dark", sectors=5))
+    parts.append(merge_meshes(rails, material="steel_dark"))
+    lamp_x, lamp_z = 1.08, 4.88
+    lamp_parts = [
+        vert_cyl(lamp_x, lamp_z, 0.12, 0.32, 0.1, "lamp_black", sectors=8),
+        vert_cyl(lamp_x, lamp_z, 0.12, 3.0, 0.05, "lamp_black", sectors=8),
+        make_ellipsoid(0.17, 0.17, 0.17, rings=6, sectors=10, center=(lamp_x, 3.12, lamp_z), material="lamp_globe"),
+    ]
+    parts.extend(lamp_parts)
+    for bz in (-4.5, 4.5):
+        parts.append(vert_cyl(2.75, bz, 0.12, 0.94, 0.32, "bin_green", sectors=12))
+        parts.append(vert_cyl(2.75, bz, 0.94, 1.07, 0.34, "bin_yellow", sectors=12))
+    apply_planar_parts(parts)
+    return [rot_y(p, CAFE_YAW) for p in parts]
+
+
+def build_court() -> list[MeshData]:
+    x0, x1 = COURT_CX - 17.0, COURT_CX + 17.0
+    z0, z1 = COURT_CZ - 11.0, COURT_CZ + 11.0
+    apron = grid_plane(x0, x1, z0, z1, 1.5, 0.01, "asphalt_court", uv_scale=8.0)
+    apron.uvs = np.stack(
+        [
+            (apron.positions[:, 0] - x0) / (x1 - x0),
+            (apron.positions[:, 2] - z0) / (z1 - z0),
+        ],
+        axis=-1,
+    ).astype(np.float32)
+    return [apron]
+
+
+def build_fences() -> list[MeshData]:
+    quads: list[MeshData] = []
+    posts: list[MeshData] = []
+    rails: list[MeshData] = []
+    for x0, z0, x1, z1 in COURT_FENCE_RUNS:
+        quads.append(quad_vertical(x0, z0, x1, z1, 3.2, "fence_chain"))
+        length = math.hypot(x1 - x0, z1 - z0)
+        count = max(2, int(round(length / 4.0)) + 1)
+        for i in range(count):
+            t = i / (count - 1)
+            posts.append(vert_cyl(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.0, 3.2, 0.05, "steel_dark", sectors=6))
+        rails.append(
+            make_cylinder_between((x0, 3.15, z0), (x1, 3.15, z1), 0.03, 0.03, sectors=6, material="steel_dark")
+        )
+    for gz in (-51.875, -48.275):
+        posts.append(vert_cyl(GATE_X, gz, 0.0, 3.2, 0.09, "steel_dark", sectors=8))
+    rails.append(
+        make_cylinder_between((GATE_X, 3.05, -51.875), (GATE_X, 3.05, -48.275), 0.05, 0.05, sectors=6, material="steel_dark")
+    )
+    return [
+        merge_meshes(quads, material="fence_chain"),
+        merge_meshes(posts, material="steel_dark"),
+        merge_meshes(rails, material="steel_dark"),
+    ]
+
+
+def build_hoops() -> list[MeshData]:
+    steel: list[MeshData] = []
+    boards: list[MeshData] = []
+    oranges: list[MeshData] = []
+    nets: list[MeshData] = []
+    for sign in (-1.0, 1.0):
+        board_x = COURT_CX + sign * 13.0
+        pole_x = board_x - sign * 1.35
+        steel.append(vert_cyl(pole_x, COURT_CZ, 0.0, 3.9, 0.09, "steel_dark", sectors=8))
+        steel.append(make_box(1.5, 0.12, 0.12, center=((pole_x + board_x) * 0.5, 3.82, COURT_CZ), material="steel_dark"))
+        boards.append(make_box(0.06, 1.05, 1.8, center=(board_x, 3.45, COURT_CZ), material="hoop_white"))
+        face_x = board_x + sign * 0.045
+        oranges.append(make_box(0.02, 0.05, 0.59, center=(face_x, 3.52, COURT_CZ), material="rim_orange"))
+        oranges.append(make_box(0.02, 0.05, 0.59, center=(face_x, 3.08, COURT_CZ), material="rim_orange"))
+        oranges.append(make_box(0.02, 0.44, 0.05, center=(face_x, 3.3, COURT_CZ - 0.27), material="rim_orange"))
+        oranges.append(make_box(0.02, 0.44, 0.05, center=(face_x, 3.3, COURT_CZ + 0.27), material="rim_orange"))
+        rim_x = board_x + sign * 0.38
+        rim_pts = [
+            (rim_x + 0.23 * math.cos((i / 16.0) * math.tau), 3.05, COURT_CZ + 0.23 * math.sin((i / 16.0) * math.tau))
+            for i in range(17)
+        ]
+        oranges.append(
+            make_tube(rim_pts, [0.018] * 17, sectors=6, cap_start=False, cap_end=False, material="rim_orange")
+        )
+        for k in range(8):
+            a1 = (k / 8.0) * math.tau
+            a2 = a1 + math.pi / 8.0
+            nets.append(
+                make_cylinder_between(
+                    (rim_x + 0.23 * math.cos(a1), 3.05, COURT_CZ + 0.23 * math.sin(a1)),
+                    (rim_x + 0.13 * math.cos(a2), 2.68, COURT_CZ + 0.13 * math.sin(a2)),
+                    0.008,
+                    0.008,
+                    sectors=4,
+                    material="net_white",
+                )
+            )
+    return [
+        merge_meshes(steel, material="steel_dark"),
+        merge_meshes(boards, material="hoop_white"),
+        merge_meshes(oranges, material="rim_orange"),
+        merge_meshes(nets, material="net_white"),
+    ]
+
+
+def build_boundary() -> list[MeshData]:
+    hedges = [
+        make_box(190.0, 1.2, 0.5, center=(65.0, 0.6, -89.75), material="hedge"),
+        make_box(190.0, 1.2, 0.5, center=(65.0, 0.6, 29.75), material="hedge"),
+        make_box(0.5, 1.2, 120.0, center=(-29.75, 0.6, -30.0), material="hedge"),
+        make_box(0.5, 1.2, 120.0, center=(159.75, 0.6, -30.0), material="hedge"),
+    ]
+    posts: list[MeshData] = []
+    x = -30.0
+    while x <= 160.0:
+        posts.append(vert_cyl(x, -89.5, 0.0, 1.55, 0.06, "trunk", sectors=5))
+        posts.append(vert_cyl(x, 29.5, 0.0, 1.55, 0.06, "trunk", sectors=5))
+        x += 10.0
+    z = -90.0
+    while z <= 30.0:
+        posts.append(vert_cyl(-29.5, z, 0.0, 1.55, 0.06, "trunk", sectors=5))
+        posts.append(vert_cyl(159.5, z, 0.0, 1.55, 0.06, "trunk", sectors=5))
+        z += 10.0
+    return [merge_meshes(hedges, material="hedge"), merge_meshes(posts, material="trunk")]
+
+
+def build_bungalows() -> list[MeshData]:
+    all_parts: list[MeshData] = []
+    for i, (bx, bz, _rgb) in enumerate(BUNGALOWS):
+        wall = f"stucco_bung{i}"
+        roof = "roof_tile" if i % 2 == 0 else "roof_tile_dark"
+        local: list[MeshData] = []
+        local.append(make_box(10.4, 0.3, 9.2, center=(0.0, 0.15, 0.0), material="concrete"))
+        local.append(make_box(10.0, 3.4, 8.8, center=(0.0, 1.7, 0.0), material=wall))
+        local.extend(pitched_roof(5.0, 4.4, 3.4, 1.2, roof, wall, ov=0.45))
+        local.append(make_box(0.95, 2.1, 0.08, center=(-2.8, 1.35, 4.44), material="door_dark"))
+        local.append(make_box(1.3, 0.18, 0.5, center=(-2.8, 0.09, 4.65), material="concrete"))
+        for wx in (0.2, 2.6):
+            local.append(make_box(1.3, 1.0, 0.06, center=(wx, 1.95, 4.43), material="window_glass"))
+        local.append(make_box(0.06, 1.0, 1.4, center=(5.03, 1.95, -1.2), material="window_glass"))
+        local.append(make_box(0.06, 1.0, 1.4, center=(-5.03, 1.95, 1.2), material="window_glass"))
+        apply_planar_parts(local)
+        all_parts.extend(xform(p, bx, bz, BUNG_YAW) for p in local)
+    return all_parts
+
+
+def build_roadside_props() -> list[MeshData]:
+    parts: list[MeshData] = []
+    bodies = [vert_cyl(bx, bz, 0.0, 0.82, 0.34, "bin_green", sectors=12) for bx, bz in BOUNTY_BINS]
+    lids = [vert_cyl(bx, bz, 0.82, 0.95, 0.355, "bin_yellow", sectors=12) for bx, bz in BOUNTY_BINS]
+    parts.append(merge_meshes(bodies, material="bin_green"))
+    parts.append(merge_meshes(lids, material="bin_yellow"))
+    parts.append(make_box(1.4, 0.22, 1.0, center=(3.7, 0.11, 1.9), material="vault_wood"))
+    for sz in (1.62, 2.18):
+        parts.append(make_box(1.4, 0.02, 0.08, center=(3.7, 0.23, sz), material="door_dark"))
+    bell_local: list[MeshData] = [
+        make_box(1.15, 0.14, 0.6, center=(0.0, 0.07, 0.0), material="concrete"),
+        vert_cyl(-0.44, 0.0, 0.14, 2.05, 0.05, "steel_dark", sectors=8),
+        vert_cyl(0.44, 0.0, 0.14, 2.05, 0.05, "steel_dark", sectors=8),
+        make_cylinder_between((-0.55, 2.02, 0.0), (0.55, 2.02, 0.0), 0.05, 0.05, sectors=8, material="steel_dark"),
+        make_cylinder_between((-0.44, 1.62, 0.0), (-0.16, 2.0, 0.0), 0.02, 0.02, sectors=6, material="steel_dark"),
+        make_cylinder_between((0.44, 1.62, 0.0), (0.16, 2.0, 0.0), 0.02, 0.02, sectors=6, material="steel_dark"),
+        make_cylinder_between((0.0, 1.82, 0.0), (0.0, 2.02, 0.0), 0.035, 0.035, sectors=8, material="steel_dark"),
+    ]
+    bell_profile = [(0.32, 1.24), (0.31, 1.28), (0.24, 1.38), (0.19, 1.56), (0.16, 1.72), (0.09, 1.8), (0.001, 1.84)]
+    bell_local.append(make_lathe(bell_profile, sectors=16, material="bell_gold"))
+    bell_local.append(make_ellipsoid(0.06, 0.06, 0.06, rings=5, sectors=8, center=(0.0, 1.2, 0.0), material="bell_gold"))
+    bell_yaw = ROAD_YAW + math.pi * 0.5
+    apply_planar_parts(bell_local)
+    parts.extend(xform(p, BELL_X, BELL_Z, bell_yaw) for p in bell_local)
+    dir_x, dir_z = ROAD_DX / ROAD_LEN, ROAD_DZ / ROAD_LEN
+    perp_x, perp_z = -dir_z, dir_x
+    poles: list[MeshData] = []
+    globes: list[MeshData] = []
+    for dist, side in ((18.0, 1.0), (43.0, -1.0), (68.0, 1.0), (93.0, -1.0), (115.0, 1.0)):
+        bx = dir_x * dist + perp_x * side * 5.2
+        bz = dir_z * dist + perp_z * side * 5.2
+        hx = bx - perp_x * side * 1.3
+        hz = bz - perp_z * side * 1.3
+        poles.append(vert_cyl(bx, bz, 0.0, 4.5, 0.07, "lamp_black", sectors=8))
+        poles.append(make_cylinder_between((bx, 4.42, bz), (hx, 4.5, hz), 0.035, 0.035, sectors=6, material="lamp_black"))
+        globes.append(make_ellipsoid(0.16, 0.14, 0.16, rings=6, sectors=10, center=(hx, 4.5, hz), material="lamp_globe"))
+    parts.append(merge_meshes(poles, material="lamp_black"))
+    parts.append(merge_meshes(globes, material="lamp_globe"))
+    return parts
+
+
+def point_segment_distance(px, pz, ax, az, bx, bz):
+    vx, vz = bx - ax, bz - az
+    wx, wz = px - ax, pz - az
+    length_sq = vx * vx + vz * vz
+    t = 0.0 if length_sq <= 0 else max(0.0, min(1.0, (wx * vx + wz * vz) / length_sq))
+    closest_x, closest_z = ax + t * vx, az + t * vz
+    return math.hypot(px - closest_x, pz - closest_z)
+
+
+def inside_obb_expanded(x, z, cx, cz, hx, hz, cos_y, sin_y, expand):
+    dx, dz = x - cx, z - cz
+    local_x = cos_y * dx - sin_y * dz
+    local_z = sin_y * dx + cos_y * dz
+    return abs(local_x) < hx + expand and abs(local_z) < hz + expand
+
+
+def build_trees():
+    rng = np.random.default_rng(42)
+    accepted: list[tuple[float, float]] = []
+    trunks: list[MeshData] = []
+    canopy_a: list[MeshData] = []
+    canopy_b: list[MeshData] = []
+    spheres: list[tuple[float, float, float, float]] = []
+    attempts = 0
+    while len(accepted) < 70 and attempts < 30000:
+        attempts += 1
+        x = float(rng.uniform(-27.0, 157.0))
+        z = float(rng.uniform(-87.0, 27.0))
+        if point_segment_distance(x, z, 0.0, 0.0, GATE_X, GATE_Z) < 6.5:
+            continue
+        if 107.2 < x < 147.2 and -71.8 < z < -43.8:
+            continue
+        if inside_obb_expanded(x, z, CAFE_CX, CAFE_CZ, 6.0, 4.0, CAFE_COS, CAFE_SIN, 2.5):
+            continue
+        if inside_obb_expanded(x, z, 0.0, 0.0, 3.25, 8.0, CAFE_COS, CAFE_SIN, 2.0):
+            continue
+        if any(inside_obb_expanded(x, z, bx, bz, 5.0, 4.4, BUNG_COS, BUNG_SIN, 2.0) for bx, bz, _ in BUNGALOWS):
+            continue
+        if any(math.hypot(x - bx, z - bz) < 2.5 for bx, bz in BOUNTY_BINS):
+            continue
+        if math.hypot(x - BELL_X, z - BELL_Z) < 2.5:
+            continue
+        if any(math.hypot(x - ax, z - az) < 3.6 for ax, az in accepted):
+            continue
+        accepted.append((x, z))
+        trunk_h = float(rng.uniform(2.1, 3.1))
+        lean_x = float(rng.uniform(-0.35, 0.35))
+        lean_z = float(rng.uniform(-0.35, 0.35))
+        trunks.append(
+            make_cylinder_between((x, 0.0, z), (x + lean_x, trunk_h, z + lean_z), 0.19, 0.11, sectors=6, material="trunk")
+        )
+        canopy = canopy_a if float(rng.random()) < 0.5 else canopy_b
+        canopy_mat = "canopy_a" if canopy is canopy_a else "canopy_b"
+        s = float(rng.uniform(1.5, 2.2))
+        blobs = [
+            (s, s * 0.72, s * 0.92, x + lean_x * 1.4, trunk_h + 1.0, z + lean_z * 1.4),
+            (s * 0.62, s * 0.5, s * 0.58, x + lean_x + float(rng.uniform(-1.15, 1.15)), trunk_h + 0.55, z + lean_z + float(rng.uniform(-1.15, 1.15))),
+            (s * 0.55, s * 0.45, s * 0.52, x + lean_x + float(rng.uniform(-1.3, 1.3)), trunk_h + 1.35, z + lean_z + float(rng.uniform(-1.3, 1.3))),
+        ]
+        for rx, ry, rz, cx, cy, cz in blobs:
+            canopy.append(make_ellipsoid(rx, ry, rz, rings=6, sectors=9, center=(cx, cy, cz), material=canopy_mat))
+        mx, my, mz = blobs[0][3], blobs[0][4], blobs[0][5]
+        spheres.append((float(mx), float(my), float(mz), float(blobs[0][0])))
+    parts = [
+        merge_meshes(trunks, material="trunk"),
+        merge_meshes(canopy_a, material="canopy_a"),
+        merge_meshes(canopy_b, material="canopy_b"),
+    ]
+    return parts, len(accepted), attempts, spheres
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def build_sky_array():
+    height, width = 256, 512
+    theta = ((np.arange(height, dtype=np.float64) + 0.5) / height * math.pi)[:, None] + np.zeros((1, width))
+    az = ((np.arange(width, dtype=np.float64) + 0.5) / width * math.tau)[None, :] + np.zeros((height, 1))
+    sin_t = np.sin(theta)
+    dir_x = sin_t * np.sin(az)
+    dir_y = np.cos(theta)
+    dir_z = sin_t * np.cos(az)
+    zenith = np.array([0.25, 0.45, 0.65], dtype=np.float64) * 1.2
+    horizon = np.array([1.2, 0.95, 0.7], dtype=np.float64) * 1.4
+    hgt = np.clip((math.pi * 0.5 - theta) / (math.pi * 0.5), 0.0, 1.0)
+    mixv = (1.0 - hgt) ** 1.35
+    sky = zenith[None, None, :] * (1.0 - mixv[..., None]) + horizon[None, None, :] * mixv[..., None]
+    depth = np.clip((theta - math.pi * 0.5) / (math.pi * 0.5), 0.0, 1.0)
+    ground_top = np.array([0.34, 0.38, 0.22], dtype=np.float64)
+    ground_bot = np.array([0.16, 0.18, 0.1], dtype=np.float64)
+    ground = ground_top[None, None, :] * (1.0 - depth[..., None]) + ground_bot[None, None, :] * depth[..., None]
+    col = np.where((theta < math.pi * 0.5)[..., None], sky, ground)
+    col = col + np.exp(-np.abs(theta - math.pi * 0.5) * 5.0)[..., None] * np.array([0.22, 0.1, 0.02])
+    cloud_n = 0.5 + 0.5 * np.sin(
+        theta * 24.0 + 2.2 * np.sin(az * 2.0 + 0.8) + 0.9 * np.sin(az * 5.0 + theta * 4.0) + 0.5 * np.sin(az * 11.0)
+    )
+    cloud = np.clip((cloud_n - 0.6) / 0.35, 0.0, 1.0)
+    cloud_mask = np.clip((math.pi * 0.5 - theta) / 0.9, 0.0, 1.0) * np.clip(theta / 0.5, 0.0, 1.0)
+    cloud = cloud * cloud_mask * (theta < math.pi * 0.5)
+    cloud_col = np.array([1.15, 1.08, 0.95], dtype=np.float64) * 1.15
+    col = col * (1.0 - cloud[..., None] * 0.35) + cloud_col[None, None, :] * cloud[..., None] * 0.35
+    elev = math.radians(25.0)
+    hw_len = math.hypot(-0.92, 0.39)
+    sun_x = (-0.92 / hw_len) * math.cos(elev)
+    sun_y = math.sin(elev)
+    sun_z = (0.39 / hw_len) * math.cos(elev)
+    cosang = dir_x * sun_x + dir_y * sun_y + dir_z * sun_z
+    disk = smoothstep(0.9986, 0.9993, cosang)
+    col = col + disk[..., None] * np.array([8.0, 6.0, 3.5], dtype=np.float64)
+    halo = np.power(np.clip(cosang, 0.0, 1.0), 180.0)
+    col = col + halo[..., None] * np.array([2.2, 1.5, 0.7], dtype=np.float64)
+    col = col + (np.power(np.clip(cosang, 0.0, 1.0), 18.0)[..., None] * np.array([0.55, 0.38, 0.18], dtype=np.float64))
+    horiz_dot = np.clip((dir_x * sun_x + dir_z * sun_z) / np.maximum(sin_t, 1e-6), 0.0, 1.0)
+    warm = np.power(horiz_dot, 3.0) * np.exp(-np.abs(theta - math.pi * 0.5) * 4.0) * (theta < math.pi * 0.5)
+    col = col + warm[..., None] * np.array([0.35, 0.18, 0.05], dtype=np.float64)
+    return np.maximum(col, 0.0)
+
+
+def float_to_rgbe(col: np.ndarray) -> np.ndarray:
+    maxc = col.max(axis=2)
+    safe = np.where(maxc > 1e-12, maxc, 1.0)
+    mant, expo = np.frexp(safe)
+    scale = np.where(maxc > 1e-12, mant * 256.0 / safe, 0.0)
+    rgbe = np.zeros(col.shape[:2] + (4,), dtype=np.uint8)
+    for ch in range(3):
+        rgbe[..., ch] = np.clip(np.floor(col[..., ch] * scale), 0, 255).astype(np.uint8)
+    rgbe[..., 3] = np.where(maxc > 1e-12, np.clip(expo + 128, 0, 255), 0).astype(np.uint8)
+    return rgbe
+
+
+def encode_channel(vals: np.ndarray) -> bytes:
+    change = np.flatnonzero(np.diff(vals)) + 1
+    starts = np.concatenate([[0], change])
+    ends = np.concatenate([change, [len(vals)]])
+    runs = [(int(vals[s]), int(e - s)) for s, e in zip(starts, ends)]
+    out = bytearray()
+    lit = bytearray()
+    for value, count in runs:
+        remaining = count
+        if remaining >= 3:
+            while lit:
+                chunk = bytes(lit[:128])
+                out.append(len(chunk))
+                out.extend(chunk)
+                del lit[:128]
+            while remaining >= 3:
+                take = min(remaining, 127)
+                out.append(128 + take)
+                out.append(value)
+                remaining -= take
+        for _ in range(remaining):
+            lit.append(value)
+            if len(lit) == 128:
+                out.append(128)
+                out.extend(lit)
+                lit.clear()
+    if lit:
+        out.append(len(lit))
+        out.extend(lit)
+    return bytes(out)
+
+
+def decode_hdr(path: Path) -> dict:
+    raw = path.read_bytes()
+    split = raw.index(b"\n\n") + 2
+    newline = raw.index(b"\n", split)
+    parts = raw[split:newline].decode("ascii").strip().split()
+    height, width = int(parts[1]), int(parts[3])
+    pos = newline + 1
+    rgbe = np.zeros((height, width, 4), dtype=np.uint8)
+    for row in range(height):
+        assert raw[pos] == 2 and raw[pos + 1] == 2, "bad scanline marker"
+        scan_width = (raw[pos + 2] << 8) | raw[pos + 3]
+        assert scan_width == width, "scanline width mismatch"
+        pos += 4
+        for ch in range(4):
+            filled = 0
+            while filled < width:
+                count = raw[pos]
+                pos += 1
+                if count > 128:
+                    run = count - 128
+                    rgbe[row, filled : filled + run, ch] = raw[pos]
+                    pos += 1
+                    filled += run
+                else:
+                    rgbe[row, filled : filled + count, ch] = np.frombuffer(raw[pos : pos + count], dtype=np.uint8)
+                    pos += count
+                    filled += count
+    assert pos == len(raw), "trailing HDR bytes"
+    expo = rgbe[..., 3].astype(np.float64)
+    scale = np.where(expo > 0, np.power(2.0, expo - 128.0) / 256.0, 0.0)
+    floats = rgbe[..., :3].astype(np.float64) * scale[..., None]
+    brightness = floats.sum(axis=2)
+    flat_idx = int(np.argmax(brightness))
+    return {
+        "size_px": [width, height],
+        "max_rgb": [round(float(v), 3) for v in floats.reshape(-1, 3).max(axis=0)],
+        "mean_rgb": [round(float(v), 4) for v in floats.reshape(-1, 3).mean(axis=0)],
+        "brightest_col_row": [int(flat_idx % width), int(flat_idx // width)],
+        "decoded_bytes": len(raw),
+    }
+
+
+def write_hdr(path: Path) -> tuple[int, dict]:
+    col = build_sky_array()
+    rgbe = float_to_rgbe(col)
+    height, width = rgbe.shape[0], rgbe.shape[1]
+    header = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 256 +X 512\n"
+    body = bytearray()
+    for row in range(height):
+        body.extend([2, 2, width >> 8, width & 255])
+        for ch in range(4):
+            body.extend(encode_channel(rgbe[row, :, ch]))
+    data = header + bytes(body)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    disp = 1.0 - np.exp(-col * 1.15)
+    preview = np.clip(disp * 255.0, 0, 255).astype(np.uint8)
+    Image.fromarray(preview, mode="RGB").save(OUT_PREVIEW)
+    stats = decode_hdr(path)
+    return len(data), stats
+
+
+def update_manifest(glb_stats: dict, hdr_bytes: int) -> dict:
+    data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    previous_world = sum(int(e.get("bytes", 0)) for e in data.get("world", []) if isinstance(e, dict))
+    glb_entry = {
+        "file": "public/assets/block1/block1.glb",
+        "bytes": int(glb_stats["bytes"]),
+        "tris": int(glb_stats["tris"]),
+        "materials": int(glb_stats["materials"]),
+        "textures": 0,
+        "bbox_min": glb_stats["bbox_min"],
+        "bbox_max": glb_stats["bbox_max"],
+        "size_m": glb_stats["size_m"],
+        "role": "Static Block 1 world (single scene root block1; gate excluded, synced from TransformSlots[16])",
+        "route": "public/assets/block1/block1.glb",
+    }
+    hdr_entry = {
+        "file": "public/assets/block1/env_afternoon.hdr",
+        "bytes": int(hdr_bytes),
+        "size_px": [512, 256],
+        "format": "Radiance HDR 32-bit_rle_rgbe equirect",
+        "role": "Afternoon sky IBL and environment light for Block 1",
+    }
+    data["world"] = [glb_entry, hdr_entry]
+    summary = data.get("summary", {})
+    total = int(summary.get("total_bytes", 0)) - previous_world + int(glb_stats["bytes"]) + int(hdr_bytes)
+    summary["total_bytes"] = total
+    summary["total_mb"] = round(total / (1024 * 1024), 2)
+    summary["mobile_15mb_budget_ok"] = bool(total < 15 * 1024 * 1024)
+    data["summary"] = summary
+    MANIFEST_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return summary
+
+
+def register_materials(builder: GlbBuilder) -> None:
+    specs = [
+        ("ground_grass", (0.34, 0.44, 0.24), {"roughness": 0.95}),
+        ("road_asphalt", (0.33, 0.3, 0.26), {"roughness": 0.92}),
+        ("court_asphalt", (0.3, 0.37, 0.43), {"roughness": 0.6}),
+        ("court_line", (0.93, 0.93, 0.89), {"roughness": 0.7}),
+        ("cafe_wall", (0.93, 0.89, 0.81), {"roughness": 0.85}),
+        ("cafe_roof", (0.58, 0.27, 0.19), {"roughness": 0.8}),
+        ("cafe_gable", (0.16, 0.36, 0.58), {"roughness": 0.8}),
+        ("cafe_gable_dark", (0.1, 0.24, 0.42), {"roughness": 0.8}),
+        ("pillar_white", (0.95, 0.95, 0.93), {"roughness": 0.6}),
+        ("cafe_glass", (0.06, 0.11, 0.14), {"roughness": 0.18, "metallic": 0.2}),
+        ("veranda_green", (0.16, 0.42, 0.29), {"roughness": 0.55}),
+        ("concrete", (0.64, 0.62, 0.57), {"roughness": 0.9}),
+        ("wood_dark", (0.32, 0.22, 0.14), {"roughness": 0.85}),
+        ("steel_dark", (0.15, 0.17, 0.19), {"roughness": 0.45, "metallic": 0.65}),
+        ("lamp_black", (0.08, 0.09, 0.1), {"roughness": 0.5, "metallic": 0.4}),
+        ("lamp_globe", (0.98, 0.88, 0.68), {"roughness": 0.4, "emissive": (1.0, 0.78, 0.45)}),
+        ("fence_chain", (0.62, 0.66, 0.68), {"roughness": 0.5, "metallic": 0.3, "alpha": 0.35, "double": True}),
+        ("hedge", (0.15, 0.31, 0.15), {"roughness": 0.95}),
+        ("trunk", (0.33, 0.23, 0.15), {"roughness": 0.95}),
+        ("canopy_a", (0.17, 0.38, 0.18), {"roughness": 0.95}),
+        ("canopy_b", (0.26, 0.49, 0.22), {"roughness": 0.95}),
+        ("bin_green", (0.13, 0.47, 0.23), {"roughness": 0.5}),
+        ("bin_yellow", (0.9, 0.7, 0.1), {"roughness": 0.45}),
+        ("bell_gold", (0.85, 0.62, 0.18), {"roughness": 0.3, "metallic": 0.9}),
+        ("hoop_white", (0.94, 0.94, 0.92), {"roughness": 0.5}),
+        ("rim_orange", (0.96, 0.46, 0.09), {"roughness": 0.45}),
+        ("net_white", (0.9, 0.9, 0.87), {"roughness": 0.9}),
+        ("door_dark", (0.26, 0.17, 0.1), {"roughness": 0.8}),
+        ("window_glass", (0.52, 0.68, 0.76), {"roughness": 0.25, "metallic": 0.1}),
+        ("vault_wood", (0.48, 0.35, 0.2), {"roughness": 0.85}),
+        ("bung_roof_b", (0.32, 0.3, 0.32), {"roughness": 0.85}),
+    ]
+    for name, rgb, kwargs in specs:
+        builder.add_material(flat_mat(name, rgb, **kwargs))
+    for i, (_bx, _bz, rgb) in enumerate(BUNGALOWS):
+        builder.add_material(flat_mat(f"bung{i}_wall", rgb, roughness=0.88))
+
+
+def main() -> None:
+    BLOCK1_DIR.mkdir(parents=True, exist_ok=True)
+    builder = GlbBuilder("block1")
+    register_materials(builder)
+    node_ids: list[int] = []
+
+    def add_group(name: str, parts: list[MeshData]) -> None:
+        node_ids.append(builder.add_static_mesh(name, parts))
+
+    ground = make_box(190.0, 0.04, 120.0, center=(65.0, -0.04, -30.0), material="ground_grass")
+    road = make_box(ROAD_LEN, 0.04, 7.0, center=(0.0, -0.02, 0.0), material="road_asphalt")
+    road.rotate_euler(ry=ROAD_YAW)
+    road.translate(ROAD_DX * 0.5, 0.0, ROAD_DZ * 0.5)
+    add_group("ground_and_road", [ground, road])
+    add_group("cafe_shell", build_cafe())
+    add_group("cafe_veranda", build_veranda())
+    add_group("basketball_court", build_court())
+    add_group("court_fences", build_fences())
+    add_group("hoops", build_hoops())
+    add_group("corridor_boundary", build_boundary())
+    add_group("bungalows", build_bungalows())
+    add_group("roadside_props", build_roadside_props())
+    tree_parts, tree_count, tree_attempts, _ = build_trees()
+    add_group("trees", tree_parts)
+    root_idx = len(builder._nodes)
+    builder._nodes.append({"name": "block1", "children": node_ids})
+    builder._scene_nodes = [root_idx]
+    glb_stats = builder.write(OUT_GLB)
+    hdr_bytes, hdr_stats = write_hdr(OUT_HDR)
+    summary = update_manifest(glb_stats, hdr_bytes)
+    report = {
+        "glb": glb_stats,
+        "hdr_bytes": hdr_bytes,
+        "hdr_decode": hdr_stats,
+        "trees": tree_count,
+        "tree_attempts": tree_attempts,
+        "manifest_total_bytes": summary["total_bytes"],
+        "manifest_total_mb": summary["total_mb"],
+        "mobile_15mb_budget_ok": summary["mobile_15mb_budget_ok"],
+        "preview": str(OUT_PREVIEW),
+    }
+    print(json.dumps(report, indent=2))
+    assert glb_stats["tris"] < 80000, f"world over tri budget: {glb_stats['tris']}"
+    assert hdr_stats["max_rgb"][0] > 5.0, "HDR sun disk missing"
+    assert struct.unpack_from("<I", OUT_GLB.read_bytes()[:4], 0)[0] == 0x46546C67
+
+
+if __name__ == "__main__":
+    main()

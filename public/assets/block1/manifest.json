@@ -1,6 +1,6 @@
 {
   "title": "Komplek D (project_duri) - Block 1 Small Game Assets",
-  "scope": "Characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons (excludes world/map block1.glb)",
+  "scope": "Block 1 world, characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons",
   "coordinateSystem": "glTF 2.0 right-handed Y-up, 1.0 unit = 1.0 m, forward = -Z",
   "characters": [
     {
@@ -609,6 +609,49 @@
       ]
     }
   ],
+  "world": [
+    {
+      "file": "public/assets/block1/block1.glb",
+      "bytes": 1115164,
+      "tris": 27980,
+      "materials": 37,
+      "textures": 0,
+      "bbox_min": [
+        -30.057,
+        -0.06,
+        -90.06
+      ],
+      "bbox_max": [
+        160.057,
+        5.631,
+        30.049
+      ],
+      "size_m": [
+        190.114,
+        5.691,
+        120.109
+      ],
+      "role": "Static Block 1 world (single scene root block1; gate excluded, synced from TransformSlots[16])",
+      "route": "public/assets/block1/block1.glb"
+    },
+    {
+      "file": "public/assets/block1/env_afternoon.hdr",
+      "bytes": 72378,
+      "size_px": [
+        512,
+        256
+      ],
+      "format": "Radiance HDR 32-bit_rle_rgbe equirect",
+      "role": "Afternoon sky IBL and environment light for Block 1"
+    }
+  ],
+  "wasm": [
+    {
+      "file": "public/wasm/project_duri_sim.wasm",
+      "bytes": 87469,
+      "role": "Rust gameplay simulation"
+    }
+  ],
   "summary": {
     "total_characters": 3,
     "total_props": 15,
@@ -616,8 +659,10 @@
     "total_textures": 9,
     "total_shop_icons": 6,
     "total_pwa_icons": 4,
-    "total_bytes": 7043575,
-    "total_mb": 6.72,
+    "total_world_assets": 2,
+    "total_wasm_modules": 1,
+    "total_bytes": 8318586,
+    "total_mb": 7.93,
     "mobile_15mb_budget_ok": true,
     "errors": []
   },

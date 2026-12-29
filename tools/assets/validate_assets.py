@@ -146,9 +146,10 @@ def inspect_glb(path: Path) -> dict:
 
 def main() -> None:
     errors: list[str] = []
+    previous_manifest = json.loads((BLOCK1_DIR / "manifest.json").read_text(encoding="utf-8"))
     manifest: dict = {
         "title": "Komplek D (project_duri) - Block 1 Small Game Assets",
-        "scope": "Characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons (excludes world/map block1.glb)",
+        "scope": "Block 1 world, characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons",
         "coordinateSystem": "glTF 2.0 right-handed Y-up, 1.0 unit = 1.0 m, forward = -Z",
         "characters": [],
         "props": [],
@@ -156,6 +157,8 @@ def main() -> None:
         "textures": [],
         "ui": [],
         "icons": [],
+        "world": [],
+        "wasm": [],
         "summary": {},
     }
 
@@ -261,6 +264,37 @@ def main() -> None:
         ET.parse(fav)
         total_bytes += fav.stat().st_size
 
+    for entry in previous_manifest.get("world", []):
+        if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
+            continue
+        path = REPO_ROOT / entry["file"]
+        if not path.is_file():
+            errors.append(f"MISSING world asset {entry['file']}")
+            continue
+        world_entry = dict(entry)
+        world_entry["bytes"] = path.stat().st_size
+        if path.suffix == ".glb":
+            info = inspect_glb(path)
+            world_entry.update({key: info[key] for key in ("tris", "materials", "textures", "size_m")})
+            if info["tris"] > 80000:
+                errors.append(f"OVER BUDGET {path.name}: {info['tris']} > 80000 tris")
+        elif path.suffix == ".hdr" and not path.read_bytes().startswith(b"#?RADIANCE"):
+            errors.append(f"INVALID Radiance HDR header: {path.name}")
+        total_bytes += world_entry["bytes"]
+        manifest["world"].append(world_entry)
+
+    wasm_path = REPO_ROOT / "public" / "wasm" / "project_duri_sim.wasm"
+    if wasm_path.is_file():
+        wasm_bytes = wasm_path.read_bytes()
+        if not wasm_bytes.startswith(b"\x00asm"):
+            errors.append("INVALID WASM magic: public/wasm/project_duri_sim.wasm")
+        manifest["wasm"].append({
+            "file": str(wasm_path.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "bytes": len(wasm_bytes),
+            "role": "Rust gameplay simulation",
+        })
+        total_bytes += len(wasm_bytes)
+
     # Summary check
     manifest["summary"] = {
         "total_characters": len(manifest["characters"]),
@@ -269,6 +303,8 @@ def main() -> None:
         "total_textures": len(manifest["textures"]),
         "total_shop_icons": len(manifest["ui"]),
         "total_pwa_icons": len(manifest["icons"]),
+        "total_world_assets": len(manifest["world"]),
+        "total_wasm_modules": len(manifest["wasm"]),
         "total_bytes": total_bytes,
         "total_mb": round(total_bytes / (1024 * 1024), 2),
         "mobile_15mb_budget_ok": total_bytes < 15 * 1024 * 1024,
