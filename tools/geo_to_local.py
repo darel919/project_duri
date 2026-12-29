@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -112,9 +113,14 @@ def _rust_ident(name: str) -> str:
     return identifier
 
 
-def _rust_float(value: float) -> str:
-    rounded = 0.0 if abs(value) < 0.000000005 else value
-    return f"{rounded!r}f32"
+def _local_f32(value: float) -> float:
+    try:
+        rounded, = struct.unpack("<f", struct.pack("<f", value))
+    except OverflowError as error:
+        raise ValueError("local coordinate exceeds the finite f32 range") from error
+    if not math.isfinite(rounded):
+        raise ValueError("local coordinate exceeds the finite f32 range")
+    return rounded or 0.0
 
 
 def convert_points(
@@ -127,7 +133,8 @@ def convert_points(
         lon, lat = float(coordinate[0]), float(coordinate[1])
         elevation = float(coordinate[2]) if len(coordinate) > 2 else origin_elevation
         _validate_coordinate(lat, lon, elevation)
-        local = wgs84_to_local(lat, lon, elevation, origin_elevation)
+        x, y, z = wgs84_to_local(lat, lon, elevation, origin_elevation)
+        local = (_local_f32(x), _local_f32(y), _local_f32(z))
         blender = local_to_blender(local)
         base = _rust_ident(name)
         identifier = base
@@ -136,7 +143,7 @@ def convert_points(
             identifier = f"{base}_{suffix}"
             suffix += 1
         symbols.add(identifier)
-        values = ", ".join(_rust_float(value) for value in local)
+        values = ", ".join(f"{value!r}f32" for value in local)
         snippets.append(f"pub const {identifier}: [f32; 3] = [{values}];")
         results.append({
             "name": name,
