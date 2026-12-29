@@ -1,0 +1,651 @@
+{
+  "title": "Komplek D (project_duri) - Block 1 Small Game Assets",
+  "scope": "Characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons (excludes world/map block1.glb)",
+  "coordinateSystem": "glTF 2.0 right-handed Y-up, 1.0 unit = 1.0 m, forward = -Z",
+  "characters": [
+    {
+      "file": "public/assets/block1/player.glb",
+      "bytes": 1342856,
+      "tris": 3128,
+      "materials": 1,
+      "textures": 3,
+      "joints": 14,
+      "animations": [
+        "idle",
+        "run",
+        "jump",
+        "skate"
+      ],
+      "size_m": [
+        0.597,
+        1.75,
+        0.449
+      ],
+      "y_range_m": [
+        0.0,
+        1.75
+      ],
+      "budget_max_tris": 4500,
+      "target_height_m": 1.75,
+      "role": "TransformSlots[0] player rig (idle/run/jump/skate)"
+    },
+    {
+      "file": "public/assets/block1/monkey.glb",
+      "bytes": 360588,
+      "tris": 1712,
+      "materials": 1,
+      "textures": 3,
+      "joints": 12,
+      "animations": [
+        "idle",
+        "alert",
+        "chase",
+        "melee",
+        "halt",
+        "distracted",
+        "stunned",
+        "lob"
+      ],
+      "size_m": [
+        0.543,
+        1.148,
+        0.772
+      ],
+      "y_range_m": [
+        0.002,
+        1.15
+      ],
+      "budget_max_tris": 1800,
+      "target_height_m": 1.15,
+      "role": "TransformSlots[3..14] pooled macaque rig (cloned 12x)"
+    },
+    {
+      "file": "public/assets/block1/boss_monkey.glb",
+      "bytes": 792660,
+      "tris": 2820,
+      "materials": 1,
+      "textures": 4,
+      "joints": 17,
+      "animations": [
+        "idle",
+        "leap_slam",
+        "chest_beat",
+        "dash",
+        "pant_vulnerable",
+        "stunned",
+        "defeat"
+      ],
+      "size_m": [
+        2.857,
+        3.6,
+        1.513
+      ],
+      "y_range_m": [
+        0.0,
+        3.6
+      ],
+      "budget_max_tris": 6000,
+      "target_height_m": 3.6,
+      "role": "TransformSlots[2] Giant Evil Monkey boss rig"
+    }
+  ],
+  "props": [
+    {
+      "file": "public/assets/block1/props/snack_coin.glb",
+      "bytes": 56352,
+      "tris": 288,
+      "materials": 1,
+      "textures": 4,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.496,
+        0.496,
+        0.096
+      ],
+      "y_range_m": [
+        0.212,
+        0.708
+      ],
+      "role": "PickupSlots kind 1 (Common, 10 coins, 18 nodes, 60 s respawn)"
+    },
+    {
+      "file": "public/assets/block1/props/supply_crate.glb",
+      "bytes": 262944,
+      "tris": 284,
+      "materials": 3,
+      "textures": 9,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.71,
+        0.515,
+        0.538
+      ],
+      "y_range_m": [
+        -0.002,
+        0.512
+      ],
+      "role": "PickupSlots kind 2 (Rare, 25 coins, 6 nodes, 60 s respawn)"
+    },
+    {
+      "file": "public/assets/block1/props/stamina_mango.glb",
+      "bytes": 206892,
+      "tris": 312,
+      "materials": 3,
+      "textures": 9,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.326,
+        0.434,
+        0.214
+      ],
+      "y_range_m": [
+        0.055,
+        0.489
+      ],
+      "role": "PickupSlots kind 3 (Boss Phase 2 drop, +40 stamina, +15 HP)"
+    },
+    {
+      "file": "public/assets/block1/props/court_coconut.glb",
+      "bytes": 175432,
+      "tris": 360,
+      "materials": 2,
+      "textures": 6,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.32,
+        0.374,
+        0.327
+      ],
+      "y_range_m": [
+        -0.012,
+        0.362
+      ],
+      "role": "PickupSlots kind 4 & Shot kind 4/6 (Boss arena coconut pickup/volley)"
+    },
+    {
+      "file": "public/assets/block1/props/coin_drop_cluster.glb",
+      "bytes": 242880,
+      "tris": 1300,
+      "materials": 3,
+      "textures": 10,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        1.088,
+        0.487,
+        1.088
+      ],
+      "y_range_m": [
+        -0.007,
+        0.48
+      ],
+      "role": "TransformSlots[15] dropped unbanked coin pouch (45 s expiry)"
+    },
+    {
+      "file": "public/assets/block1/props/skateboard.glb",
+      "bytes": 329212,
+      "tris": 664,
+      "materials": 4,
+      "textures": 12,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.24,
+        0.154,
+        0.82
+      ],
+      "y_range_m": [
+        0.0,
+        0.154
+      ],
+      "role": "upgradesMask bit 0 (120 coins, mount toggle, 10.2 m/s)"
+    },
+    {
+      "file": "public/assets/block1/props/banana_decoy.glb",
+      "bytes": 170996,
+      "tris": 568,
+      "materials": 2,
+      "textures": 6,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.161,
+        0.358,
+        0.151
+      ],
+      "y_range_m": [
+        0.032,
+        0.391
+      ],
+      "role": "upgradesMask bit 1 & Shot kind 1 (60 coins, 11 m lure radius)"
+    },
+    {
+      "file": "public/assets/block1/props/water_blaster.glb",
+      "bytes": 246404,
+      "tris": 448,
+      "materials": 3,
+      "textures": 9,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.164,
+        0.487,
+        0.627
+      ],
+      "y_range_m": [
+        -0.037,
+        0.45
+      ],
+      "role": "upgradesMask bit 2 (180 coins, 8 m cone stream)"
+    },
+    {
+      "file": "public/assets/block1/props/megaphone.glb",
+      "bytes": 236120,
+      "tris": 766,
+      "materials": 3,
+      "textures": 9,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.43,
+        0.513,
+        0.495
+      ],
+      "y_range_m": [
+        -0.038,
+        0.475
+      ],
+      "role": "upgradesMask bit 3 (250 coins, 7.5 m radial stun)"
+    },
+    {
+      "file": "public/assets/block1/props/energy_can.glb",
+      "bytes": 135020,
+      "tris": 336,
+      "materials": 2,
+      "textures": 6,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.148,
+        0.271,
+        0.146
+      ],
+      "y_range_m": [
+        0.0,
+        0.271
+      ],
+      "role": "upgradesMask bit 4 (100 coins, Stamina T1 prop/display)"
+    },
+    {
+      "file": "public/assets/block1/props/scout_drone.glb",
+      "bytes": 207352,
+      "tris": 868,
+      "materials": 3,
+      "textures": 6,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.84,
+        0.326,
+        0.8
+      ],
+      "y_range_m": [
+        0.004,
+        0.33
+      ],
+      "role": "upgradesMask bit 5 (200 coins, secondary compass ping)"
+    },
+    {
+      "file": "public/assets/block1/props/twig_coconut_lob.glb",
+      "bytes": 180324,
+      "tris": 216,
+      "materials": 2,
+      "textures": 6,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.497,
+        0.3,
+        0.451
+      ],
+      "y_range_m": [
+        -0.0,
+        0.3
+      ],
+      "role": "Shot kind 5 (Monkey AntiCheeseLob projectile, 10 dmg)"
+    },
+    {
+      "file": "public/assets/block1/props/trash_bin.glb",
+      "bytes": 234204,
+      "tris": 724,
+      "materials": 3,
+      "textures": 9,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.69,
+        0.966,
+        0.69
+      ],
+      "y_range_m": [
+        0.0,
+        0.966
+      ],
+      "role": "Shot kind 7 & BOUNTY_BINS / trash_bins_cafe (0.95 m Indonesian bin)"
+    },
+    {
+      "file": "public/assets/block1/props/boss_bell.glb",
+      "bytes": 258292,
+      "tris": 728,
+      "materials": 3,
+      "textures": 9,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        1.1,
+        2.069,
+        0.64
+      ],
+      "y_range_m": [
+        0.0,
+        2.069
+      ],
+      "role": "BOSS_BELL interactable prop (context_id=4, arms at 300 banked / 3 bounties)"
+    },
+    {
+      "file": "public/assets/block1/props/bounty_bandana.glb",
+      "bytes": 76384,
+      "tris": 324,
+      "materials": 1,
+      "textures": 3,
+      "joints": 0,
+      "animations": [],
+      "size_m": [
+        0.441,
+        0.274,
+        0.441
+      ],
+      "y_range_m": [
+        -0.238,
+        0.036
+      ],
+      "role": "Attachable crimson/gold batik collar for 3 Bounty Monkeys (flags=1.0)"
+    }
+  ],
+  "sfx": [
+    {
+      "file": "public/assets/block1/sfx/step_skate.m4a",
+      "bytes": 2191,
+      "id": 1,
+      "max_s": 0.25,
+      "spatial": "2D",
+      "polyphony": 2
+    },
+    {
+      "file": "public/assets/block1/sfx/coin_bank.m4a",
+      "bytes": 3102,
+      "id": 2,
+      "max_s": 0.4,
+      "spatial": "2D",
+      "polyphony": 3
+    },
+    {
+      "file": "public/assets/block1/sfx/monkey_chatter.m4a",
+      "bytes": 4670,
+      "id": 3,
+      "max_s": 0.7,
+      "spatial": "3D (maxDist 40 m)",
+      "polyphony": 2
+    },
+    {
+      "file": "public/assets/block1/sfx/hit_screech.m4a",
+      "bytes": 4445,
+      "id": 4,
+      "max_s": 0.6,
+      "spatial": "3D (maxDist 40 m)",
+      "polyphony": 2
+    },
+    {
+      "file": "public/assets/block1/sfx/tool_fire.m4a",
+      "bytes": 4543,
+      "id": 5,
+      "max_s": 0.8,
+      "spatial": "2D",
+      "polyphony": 2
+    },
+    {
+      "file": "public/assets/block1/sfx/court_bell.m4a",
+      "bytes": 9836,
+      "id": 6,
+      "max_s": 1.5,
+      "spatial": "3D (maxDist 200 m)",
+      "polyphony": 1
+    },
+    {
+      "file": "public/assets/block1/sfx/boss_slam.m4a",
+      "bytes": 7167,
+      "id": 7,
+      "max_s": 1.1,
+      "spatial": "3D (maxDist 40 m)",
+      "polyphony": 2
+    },
+    {
+      "file": "public/assets/block1/sfx/shop_chime.m4a",
+      "bytes": 3771,
+      "id": 8,
+      "max_s": 0.5,
+      "spatial": "2D",
+      "polyphony": 1
+    }
+  ],
+  "textures": [
+    {
+      "file": "public/assets/block1/tex/blob_shadow.png",
+      "bytes": 8693,
+      "size_px": [
+        256,
+        256
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "file": "public/assets/block1/tex/coin_beacon.png",
+      "bytes": 14724,
+      "size_px": [
+        256,
+        256
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "file": "public/assets/block1/tex/dust_puff.png",
+      "bytes": 33725,
+      "size_px": [
+        256,
+        256
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "file": "public/assets/block1/tex/monkey_bounty_albedo.png",
+      "bytes": 111086,
+      "size_px": [
+        512,
+        512
+      ],
+      "mode": "RGB"
+    },
+    {
+      "file": "public/assets/block1/tex/monkey_helper_albedo.png",
+      "bytes": 95290,
+      "size_px": [
+        512,
+        512
+      ],
+      "mode": "RGB"
+    },
+    {
+      "file": "public/assets/block1/tex/sonic_ring.png",
+      "bytes": 53333,
+      "size_px": [
+        256,
+        256
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "file": "public/assets/block1/tex/telegraph_lane.png",
+      "bytes": 3893,
+      "size_px": [
+        512,
+        512
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "file": "public/assets/block1/tex/telegraph_ring.png",
+      "bytes": 7063,
+      "size_px": [
+        512,
+        512
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "file": "public/assets/block1/tex/water_droplet.png",
+      "bytes": 6125,
+      "size_px": [
+        128,
+        128
+      ],
+      "mode": "RGBA"
+    }
+  ],
+  "ui": [
+    {
+      "file": "public/assets/block1/ui/upgrade_banana.png",
+      "bytes": 66088,
+      "size_px": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "public/assets/block1/ui/upgrade_blaster.png",
+      "bytes": 70985,
+      "size_px": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "public/assets/block1/ui/upgrade_drone.png",
+      "bytes": 62660,
+      "size_px": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "public/assets/block1/ui/upgrade_megaphone.png",
+      "bytes": 66477,
+      "size_px": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "public/assets/block1/ui/upgrade_skateboard.png",
+      "bytes": 27495,
+      "size_px": [
+        256,
+        256
+      ]
+    },
+    {
+      "file": "public/assets/block1/ui/upgrade_stamina.png",
+      "bytes": 63252,
+      "size_px": [
+        256,
+        256
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "file": "public/icons/apple-touch-icon.png",
+      "bytes": 57976,
+      "size_px": [
+        180,
+        180
+      ]
+    },
+    {
+      "file": "public/icons/icon-192.png",
+      "bytes": 65402,
+      "size_px": [
+        192,
+        192
+      ]
+    },
+    {
+      "file": "public/icons/icon-512.png",
+      "bytes": 398893,
+      "size_px": [
+        512,
+        512
+      ]
+    },
+    {
+      "file": "public/icons/icon-maskable-512.png",
+      "bytes": 269569,
+      "size_px": [
+        512,
+        512
+      ]
+    }
+  ],
+  "summary": {
+    "total_characters": 3,
+    "total_props": 15,
+    "total_sfx": 8,
+    "total_textures": 9,
+    "total_shop_icons": 6,
+    "total_pwa_icons": 4,
+    "total_bytes": 7043575,
+    "total_mb": 6.72,
+    "mobile_15mb_budget_ok": true,
+    "errors": []
+  },
+  "hudSprite": {
+    "file": "app/assets/icons/hud-sprite.svg",
+    "bytes": 5742,
+    "symbols": [
+      "icon-jump",
+      "icon-ollie",
+      "icon-skate",
+      "icon-banana",
+      "icon-blaster",
+      "icon-megaphone",
+      "icon-interact",
+      "icon-shop",
+      "icon-bell",
+      "icon-vault",
+      "icon-pause",
+      "icon-audio-on",
+      "icon-audio-off",
+      "icon-chevron",
+      "icon-coin",
+      "icon-crate",
+      "icon-hp",
+      "icon-stamina",
+      "icon-bounty",
+      "icon-drone",
+      "icon-rotate"
+    ]
+  }
+}

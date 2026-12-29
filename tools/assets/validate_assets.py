@@ -1,0 +1,288 @@
+"""Validate all Block 1 small game assets for Komplek D (project_duri)
+and write public/assets/block1/manifest.json.
+
+Checks:
+- GLB v2 header, chunk lengths, 4-byte alignment, JSON index integrity
+- PRD §13.3 triangle budgets & real-world heights
+- 8 mono AAC .m4a SFX presence + MP4 ftyp header + byte sizes
+- VFX textures, monkey coat variants, shop icons, PWA icons, HUD SVG sprite
+- Total initial download size vs PRD §1.4 / §13.2 (< 15 MB mobile)
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BLOCK1_DIR = REPO_ROOT / "public" / "assets" / "block1"
+PROPS_DIR = BLOCK1_DIR / "props"
+SFX_DIR = BLOCK1_DIR / "sfx"
+TEX_DIR = BLOCK1_DIR / "tex"
+UI_DIR = BLOCK1_DIR / "ui"
+ICONS_DIR = REPO_ROOT / "public" / "icons"
+HUD_SPRITE = REPO_ROOT / "app" / "assets" / "icons" / "hud-sprite.svg"
+
+CHAR_BUDGETS = {
+    "player.glb": {"max_tris": 4500, "height_m": 1.75, "role": "TransformSlots[0] player rig (idle/run/jump/skate)"},
+    "monkey.glb": {"max_tris": 1800, "height_m": 1.15, "role": "TransformSlots[3..14] pooled macaque rig (cloned 12x)"},
+    "boss_monkey.glb": {"max_tris": 6000, "height_m": 3.60, "role": "TransformSlots[2] Giant Evil Monkey boss rig"},
+}
+
+PROP_ROLES = {
+    "snack_coin.glb": "PickupSlots kind 1 (Common, 10 coins, 18 nodes, 60 s respawn)",
+    "supply_crate.glb": "PickupSlots kind 2 (Rare, 25 coins, 6 nodes, 60 s respawn)",
+    "stamina_mango.glb": "PickupSlots kind 3 (Boss Phase 2 drop, +40 stamina, +15 HP)",
+    "court_coconut.glb": "PickupSlots kind 4 & Shot kind 4/6 (Boss arena coconut pickup/volley)",
+    "coin_drop_cluster.glb": "TransformSlots[15] dropped unbanked coin pouch (45 s expiry)",
+    "skateboard.glb": "upgradesMask bit 0 (120 coins, mount toggle, 10.2 m/s)",
+    "banana_decoy.glb": "upgradesMask bit 1 & Shot kind 1 (60 coins, 11 m lure radius)",
+    "water_blaster.glb": "upgradesMask bit 2 (180 coins, 8 m cone stream)",
+    "megaphone.glb": "upgradesMask bit 3 (250 coins, 7.5 m radial stun)",
+    "energy_can.glb": "upgradesMask bit 4 (100 coins, Stamina T1 prop/display)",
+    "scout_drone.glb": "upgradesMask bit 5 (200 coins, secondary compass ping)",
+    "twig_coconut_lob.glb": "Shot kind 5 (Monkey AntiCheeseLob projectile, 10 dmg)",
+    "trash_bin.glb": "Shot kind 7 & BOUNTY_BINS / trash_bins_cafe (0.95 m Indonesian bin)",
+    "boss_bell.glb": "BOSS_BELL interactable prop (context_id=4, arms at 300 banked / 3 bounties)",
+    "bounty_bandana.glb": "Attachable crimson/gold batik collar for 3 Bounty Monkeys (flags=1.0)",
+}
+
+SFX_META = {
+    "step_skate.m4a": {"id": 1, "max_s": 0.25, "spatial": "2D", "polyphony": 2},
+    "coin_bank.m4a": {"id": 2, "max_s": 0.40, "spatial": "2D", "polyphony": 3},
+    "monkey_chatter.m4a": {"id": 3, "max_s": 0.70, "spatial": "3D (maxDist 40 m)", "polyphony": 2},
+    "hit_screech.m4a": {"id": 4, "max_s": 0.60, "spatial": "3D (maxDist 40 m)", "polyphony": 2},
+    "tool_fire.m4a": {"id": 5, "max_s": 0.80, "spatial": "2D", "polyphony": 2},
+    "court_bell.m4a": {"id": 6, "max_s": 1.50, "spatial": "3D (maxDist 200 m)", "polyphony": 1},
+    "boss_slam.m4a": {"id": 7, "max_s": 1.10, "spatial": "3D (maxDist 40 m)", "polyphony": 2},
+    "shop_chime.m4a": {"id": 8, "max_s": 0.50, "spatial": "2D", "polyphony": 1},
+}
+
+
+def inspect_glb(path: Path) -> dict:
+    raw = path.read_bytes()
+    assert len(raw) >= 28, f"{path.name}: too small"
+    magic, version, total_len = struct.unpack_from("<III", raw, 0)
+    assert magic == 0x46546C67, f"{path.name}: bad magic"
+    assert version == 2, f"{path.name}: bad glTF version {version}"
+    assert total_len == len(raw), f"{path.name}: length mismatch ({total_len} vs {len(raw)})"
+
+    jlen, jtype = struct.unpack_from("<II", raw, 12)
+    assert jtype == 0x4E4F534A and jlen % 4 == 0, f"{path.name}: bad JSON chunk"
+    gltf = json.loads(raw[20:20 + jlen].decode("utf-8"))
+
+    boff = 20 + jlen
+    blen, btype = struct.unpack_from("<II", raw, boff)
+    assert btype == 0x004E4942 and blen % 4 == 0, f"{path.name}: bad BIN chunk"
+    blob = raw[boff + 8:boff + 8 + blen]
+    assert boff + 8 + blen == len(raw), f"{path.name}: trailing bytes"
+
+    # Integrity checks on all indices
+    bvs = gltf.get("bufferViews", [])
+    accs = gltf.get("accessors", [])
+    mats = gltf.get("materials", [])
+    texs = gltf.get("textures", [])
+    imgs = gltf.get("images", [])
+    nodes = gltf.get("nodes", [])
+    for bv in bvs:
+        assert bv["buffer"] == 0
+        assert bv.get("byteOffset", 0) + bv["byteLength"] <= blen
+    for acc in accs:
+        assert 0 <= acc["bufferView"] < len(bvs)
+    for tex in texs:
+        assert 0 <= tex["source"] < len(imgs)
+    for im in imgs:
+        assert 0 <= im["bufferView"] < len(bvs)
+        assert im["mimeType"] == "image/png"
+
+    tris = 0
+    bmin = np.array([1e9, 1e9, 1e9], dtype=np.float32)
+    bmax = np.array([-1e9, -1e9, -1e9], dtype=np.float32)
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh["primitives"]:
+            idx_acc = accs[prim["indices"]]
+            assert idx_acc["count"] % 3 == 0
+            tris += idx_acc["count"] // 3
+            pos_acc = accs[prim["attributes"]["POSITION"]]
+            assert "min" in pos_acc and "max" in pos_acc, f"{path.name}: missing POSITION min/max"
+            bmin = np.minimum(bmin, np.array(pos_acc["min"], dtype=np.float32))
+            bmax = np.maximum(bmax, np.array(pos_acc["max"], dtype=np.float32))
+            if "material" in prim:
+                assert 0 <= prim["material"] < len(mats)
+            # Check skin weight normalization if skinned
+            if "WEIGHTS_0" in prim["attributes"]:
+                w_acc = accs[prim["attributes"]["WEIGHTS_0"]]
+                bv = bvs[w_acc["bufferView"]]
+                w = np.frombuffer(blob, dtype=np.float32, count=w_acc["count"] * 4, offset=bv.get("byteOffset", 0)).reshape(-1, 4)
+                sums = w.sum(axis=1)
+                assert np.allclose(sums, 1.0, atol=1e-3), f"{path.name}: unnormalized skin weights"
+
+    for skin in gltf.get("skins", []):
+        assert 0 <= skin["inverseBindMatrices"] < len(accs)
+        for ji in skin["joints"]:
+            assert 0 <= ji < len(nodes)
+    for anim in gltf.get("animations", []):
+        for ch in anim["channels"]:
+            assert 0 <= ch["target"]["node"] < len(nodes)
+            assert 0 <= ch["sampler"] < len(anim["samplers"])
+
+    return {
+        "file": str(path.relative_to(REPO_ROOT)).replace("\\", "/"),
+        "bytes": len(raw),
+        "tris": tris,
+        "materials": len(mats),
+        "textures": len(texs),
+        "joints": len(gltf["skins"][0]["joints"]) if gltf.get("skins") else 0,
+        "animations": [a["name"] for a in gltf.get("animations", [])],
+        "size_m": [round(float(bmax[i] - bmin[i]), 3) for i in range(3)],
+        "y_range_m": [round(float(bmin[1]), 3), round(float(bmax[1]), 3)],
+    }
+
+
+def main() -> None:
+    errors: list[str] = []
+    manifest: dict = {
+        "title": "Komplek D (project_duri) - Block 1 Small Game Assets",
+        "scope": "Characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons (excludes world/map block1.glb)",
+        "coordinateSystem": "glTF 2.0 right-handed Y-up, 1.0 unit = 1.0 m, forward = -Z",
+        "characters": [],
+        "props": [],
+        "sfx": [],
+        "textures": [],
+        "ui": [],
+        "icons": [],
+        "summary": {},
+    }
+
+    total_bytes = 0
+
+    # Characters
+    for fname, spec in CHAR_BUDGETS.items():
+        p = BLOCK1_DIR / fname
+        if not p.exists():
+            errors.append(f"MISSING character {fname}")
+            continue
+        info = inspect_glb(p)
+        info["budget_max_tris"] = spec["max_tris"]
+        info["target_height_m"] = spec["height_m"]
+        info["role"] = spec["role"]
+        if info["tris"] > spec["max_tris"]:
+            errors.append(f"OVER BUDGET {fname}: {info['tris']} > {spec['max_tris']} tris")
+        if abs(info["size_m"][1] - spec["height_m"]) > 0.08:
+            errors.append(f"HEIGHT DRIFT {fname}: {info['size_m'][1]} m vs target {spec['height_m']} m")
+        total_bytes += info["bytes"]
+        manifest["characters"].append(info)
+
+    # Props
+    for fname, role in PROP_ROLES.items():
+        p = PROPS_DIR / fname
+        if not p.exists():
+            errors.append(f"MISSING prop {fname}")
+            continue
+        info = inspect_glb(p)
+        info["role"] = role
+        total_bytes += info["bytes"]
+        manifest["props"].append(info)
+
+    # SFX
+    for fname, meta in SFX_META.items():
+        p = SFX_DIR / fname
+        if not p.exists():
+            errors.append(f"MISSING sfx {fname}")
+            continue
+        raw = p.read_bytes()
+        if len(raw) < 512 or b"ftyp" not in raw[:32]:
+            errors.append(f"INVALID MP4/M4A container: {fname}")
+        total_bytes += len(raw)
+        manifest["sfx"].append({
+            "file": str(p.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "bytes": len(raw),
+            **meta,
+        })
+
+    # Textures
+    for p in sorted(TEX_DIR.glob("*.png")):
+        with Image.open(p) as im:
+            w, h = im.size
+            mode = im.mode
+        b = p.stat().st_size
+        total_bytes += b
+        manifest["textures"].append({
+            "file": str(p.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "bytes": b,
+            "size_px": [w, h],
+            "mode": mode,
+        })
+
+    # UI icons
+    for p in sorted(UI_DIR.glob("*.png")):
+        with Image.open(p) as im:
+            w, h = im.size
+        b = p.stat().st_size
+        total_bytes += b
+        manifest["ui"].append({
+            "file": str(p.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "bytes": b,
+            "size_px": [w, h],
+        })
+
+    # PWA icons
+    for p in sorted(ICONS_DIR.glob("*.png")):
+        with Image.open(p) as im:
+            w, h = im.size
+        b = p.stat().st_size
+        total_bytes += b
+        manifest["icons"].append({
+            "file": str(p.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "bytes": b,
+            "size_px": [w, h],
+        })
+
+    # SVG sprite & favicon check
+    if not HUD_SPRITE.exists():
+        errors.append("MISSING app/assets/icons/hud-sprite.svg")
+    else:
+        tree = ET.parse(HUD_SPRITE)
+        syms = [el.attrib.get("id") for el in tree.iter() if el.tag.endswith("symbol")]
+        manifest["hudSprite"] = {
+            "file": str(HUD_SPRITE.relative_to(REPO_ROOT)).replace("\\", "/"),
+            "bytes": HUD_SPRITE.stat().st_size,
+            "symbols": syms,
+        }
+        total_bytes += HUD_SPRITE.stat().st_size
+
+    fav = REPO_ROOT / "public" / "favicon.svg"
+    if fav.exists():
+        ET.parse(fav)
+        total_bytes += fav.stat().st_size
+
+    # Summary check
+    manifest["summary"] = {
+        "total_characters": len(manifest["characters"]),
+        "total_props": len(manifest["props"]),
+        "total_sfx": len(manifest["sfx"]),
+        "total_textures": len(manifest["textures"]),
+        "total_shop_icons": len(manifest["ui"]),
+        "total_pwa_icons": len(manifest["icons"]),
+        "total_bytes": total_bytes,
+        "total_mb": round(total_bytes / (1024 * 1024), 2),
+        "mobile_15mb_budget_ok": total_bytes < 15 * 1024 * 1024,
+        "errors": errors,
+    }
+
+    (BLOCK1_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print(json.dumps(manifest["summary"], indent=2))
+    if errors:
+        print("ERRORS:")
+        for e in errors:
+            print("  -", e)
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
