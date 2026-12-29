@@ -1,0 +1,927 @@
+pub const MAX_MONKEYS: usize = 12;
+pub const BOUNTY_COUNT: usize = 3;
+pub const HELPER_START: usize = 3;
+pub const HELPER_COUNT: usize = 3;
+pub const ROAMER_START: usize = 6;
+pub const ROAMER_COUNT: usize = MAX_MONKEYS - ROAMER_START;
+
+const DETECT_RADIUS: f32 = 13.0;
+const GREED_DETECT_RADIUS: f32 = 17.0;
+const CHASE_SPEED: f32 = 5.8;
+const FAST_CHASE_SPEED: f32 = 6.4;
+const MELEE_RANGE: f32 = 1.35;
+const MELEE_COOLDOWN: f32 = 1.4;
+const MELEE_WINDUP: f32 = 0.35;
+const SEPARATION_RADIUS: f32 = 1.6;
+const LOSE_AGGRO_DISTANCE: f32 = 26.0;
+const ROAMER_HIBERNATE_DISTANCE: f32 = 70.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonkeyKind {
+    Bounty { bounty_id: u8 },
+    BossHelper,
+    Roamer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonkeyState {
+    Inactive,
+    Idle,
+    Alert,
+    Chase,
+    Melee,
+    BoundaryHalt,
+    Distracted,
+    Stunned,
+    AntiCheeseLob,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonkeyStun {
+    Blaster,
+    Megaphone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SafeZone2d {
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_z: f32,
+    pub max_z: f32,
+}
+
+impl SafeZone2d {
+    pub fn contains(self, position: [f32; 3]) -> bool {
+        position[0] >= self.min_x
+            && position[0] <= self.max_x
+            && position[2] >= self.min_z
+            && position[2] <= self.max_z
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonkeyInput {
+    pub player_position: [f32; 3],
+    pub coins_carried: u32,
+    pub player_in_safe_zone: bool,
+    pub decoy_position: Option<[f32; 3]>,
+    pub roamer_rehome_positions: [[f32; 3]; ROAMER_COUNT],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonkeyAttack {
+    pub slot: u8,
+    pub target_position: [f32; 3],
+    pub damage: f32,
+    pub kind: MonkeyAttackKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonkeyAttackKind {
+    Melee,
+    AntiCheeseLob,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MonkeyEvent {
+    Attack(MonkeyAttack),
+    Chatter { slot: u8, position: [f32; 3] },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MonkeyStepOutput {
+    pub events: [Option<MonkeyEvent>; MAX_MONKEYS],
+    pub event_count: u8,
+    pub active_count: u8,
+    pub anti_cheese_warn: bool,
+}
+
+impl MonkeyStepOutput {
+    fn new() -> Self {
+        Self {
+            events: [None; MAX_MONKEYS],
+            event_count: 0,
+            active_count: 0,
+            anti_cheese_warn: false,
+        }
+    }
+
+    fn push(&mut self, event: MonkeyEvent) {
+        let index = self.event_count as usize;
+        if index < self.events.len() {
+            self.events[index] = Some(event);
+            self.event_count += 1;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Monkey {
+    pub kind: MonkeyKind,
+    pub state: MonkeyState,
+    pub active: bool,
+    pub position: [f32; 3],
+    pub yaw: f32,
+    patrol_anchor: [f32; 3],
+    state_timer: f32,
+    attack_cooldown: f32,
+    elevation_timer: f32,
+    distraction_target: [f32; 3],
+    distraction_eating: bool,
+    chatter_timer: f32,
+    pace_direction: f32,
+}
+
+impl Monkey {
+    fn new(slot: usize, bounties_cleared: u8) -> Self {
+        let kind = if slot < BOUNTY_COUNT {
+            MonkeyKind::Bounty {
+                bounty_id: slot as u8,
+            }
+        } else if slot < ROAMER_START {
+            MonkeyKind::BossHelper
+        } else {
+            MonkeyKind::Roamer
+        };
+        let active = match kind {
+            MonkeyKind::Bounty { bounty_id } => bounty_id >= bounties_cleared,
+            MonkeyKind::BossHelper | MonkeyKind::Roamer => false,
+        };
+        let position = [0.0; 3];
+        Self {
+            kind,
+            state: if active {
+                MonkeyState::Idle
+            } else {
+                MonkeyState::Inactive
+            },
+            active,
+            position,
+            yaw: 0.0,
+            patrol_anchor: position,
+            state_timer: 0.0,
+            attack_cooldown: 0.0,
+            elevation_timer: 0.0,
+            distraction_target: position,
+            distraction_eating: false,
+            chatter_timer: 8.0 + (slot % 9) as f32,
+            pace_direction: if slot % 2 == 0 { 1.0 } else { -1.0 },
+        }
+    }
+
+    fn reset_idle(&mut self) {
+        self.state = MonkeyState::Idle;
+        self.state_timer = 0.0;
+        self.elevation_timer = 0.0;
+        self.distraction_eating = false;
+    }
+
+    fn chase_speed(&self) -> f32 {
+        match self.kind {
+            MonkeyKind::Roamer => CHASE_SPEED,
+            MonkeyKind::Bounty { .. } | MonkeyKind::BossHelper => FAST_CHASE_SPEED,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct MonkeySample {
+    position: [f32; 3],
+    active: bool,
+}
+
+pub struct MonkeySystem {
+    monkeys: [Monkey; MAX_MONKEYS],
+    bounties_cleared: u8,
+}
+
+impl MonkeySystem {
+    pub fn new(bounties_cleared: u8) -> Self {
+        let bounties_cleared = bounties_cleared.min(BOUNTY_COUNT as u8);
+        Self {
+            monkeys: core::array::from_fn(|slot| Monkey::new(slot, bounties_cleared)),
+            bounties_cleared,
+        }
+    }
+
+    pub fn monkeys(&self) -> &[Monkey; MAX_MONKEYS] {
+        &self.monkeys
+    }
+
+    pub fn bounties_cleared(&self) -> u8 {
+        self.bounties_cleared
+    }
+
+    pub fn configure_bounty(
+        &mut self,
+        bounty_id: u8,
+        position: [f32; 3],
+        patrol_anchor: [f32; 3],
+    ) -> bool {
+        let slot = bounty_id as usize;
+        if slot >= BOUNTY_COUNT || bounty_id < self.bounties_cleared {
+            return false;
+        }
+        let monkey = &mut self.monkeys[slot];
+        monkey.position = position;
+        monkey.patrol_anchor = patrol_anchor;
+        monkey.active = true;
+        monkey.reset_idle();
+        true
+    }
+
+    pub fn configure_roamer(&mut self, roamer_id: u8, position: [f32; 3]) -> bool {
+        let roamer_id = roamer_id as usize;
+        if roamer_id >= ROAMER_COUNT {
+            return false;
+        }
+        let monkey = &mut self.monkeys[ROAMER_START + roamer_id];
+        monkey.position = position;
+        monkey.patrol_anchor = position;
+        monkey.active = true;
+        monkey.reset_idle();
+        true
+    }
+
+    pub fn set_patrol_anchor(&mut self, slot: u8, anchor: [f32; 3]) -> bool {
+        let Some(monkey) = self.monkeys.get_mut(slot as usize) else {
+            return false;
+        };
+        if !monkey.active || matches!(monkey.kind, MonkeyKind::BossHelper) {
+            return false;
+        }
+        monkey.patrol_anchor = anchor;
+        true
+    }
+
+    pub fn configure_helpers(&mut self, positions: [[f32; 3]; HELPER_COUNT], active_count: u8) {
+        let active_count = active_count.min(HELPER_COUNT as u8) as usize;
+        for index in 0..HELPER_COUNT {
+            let monkey = &mut self.monkeys[HELPER_START + index];
+            monkey.position = positions[index];
+            monkey.patrol_anchor = positions[index];
+            monkey.active = index < active_count;
+            monkey.state = if monkey.active {
+                MonkeyState::Idle
+            } else {
+                MonkeyState::Inactive
+            };
+            monkey.state_timer = 0.0;
+        }
+    }
+
+    pub fn clear_bounty(&mut self, bounty_id: u8) -> bool {
+        if bounty_id != self.bounties_cleared || bounty_id >= BOUNTY_COUNT as u8 {
+            return false;
+        }
+        let monkey = &mut self.monkeys[bounty_id as usize];
+        if !monkey.active {
+            return false;
+        }
+        monkey.active = false;
+        monkey.state = MonkeyState::Inactive;
+        self.bounties_cleared += 1;
+        true
+    }
+
+    pub fn clear_helper(&mut self, slot: u8) -> bool {
+        let slot = slot as usize;
+        if !(HELPER_START..HELPER_START + HELPER_COUNT).contains(&slot) {
+            return false;
+        }
+        let monkey = &mut self.monkeys[slot];
+        if !monkey.active {
+            return false;
+        }
+        monkey.active = false;
+        monkey.state = MonkeyState::Inactive;
+        true
+    }
+
+    pub fn apply_stun(&mut self, slot: u8, stun: MonkeyStun) -> bool {
+        let Some(monkey) = self.monkeys.get_mut(slot as usize) else {
+            return false;
+        };
+        if !monkey.active {
+            return false;
+        }
+        monkey.state = MonkeyState::Stunned;
+        monkey.state_timer = match stun {
+            MonkeyStun::Blaster => 1.5,
+            MonkeyStun::Megaphone => 3.0,
+        };
+        monkey.elevation_timer = 0.0;
+        true
+    }
+
+    pub fn step(&mut self, dt: f32, input: MonkeyInput, safe_zone: SafeZone2d) -> MonkeyStepOutput {
+        self.step_with_collision(dt, input, safe_zone, |_, desired| desired)
+    }
+
+    pub fn step_with_collision<F>(
+        &mut self,
+        dt: f32,
+        input: MonkeyInput,
+        safe_zone: SafeZone2d,
+        mut resolve_movement: F,
+    ) -> MonkeyStepOutput
+    where
+        F: FnMut([f32; 3], [f32; 3]) -> [f32; 3],
+    {
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.05)
+        } else {
+            0.0
+        };
+        let snapshots = core::array::from_fn(|index| MonkeySample {
+            position: self.monkeys[index].position,
+            active: self.monkeys[index].active,
+        });
+        let mut output = MonkeyStepOutput::new();
+        for slot in 0..MAX_MONKEYS {
+            let monkey = &mut self.monkeys[slot];
+            if !monkey.active {
+                continue;
+            }
+            output.active_count += 1;
+            if matches!(monkey.kind, MonkeyKind::Roamer)
+                && horizontal_distance(monkey.position, input.player_position)
+                    > ROAMER_HIBERNATE_DISTANCE
+            {
+                let roamer_id = slot - ROAMER_START;
+                monkey.position = input.roamer_rehome_positions[roamer_id];
+                monkey.patrol_anchor = monkey.position;
+                monkey.reset_idle();
+                continue;
+            }
+            monkey.attack_cooldown = (monkey.attack_cooldown - dt).max(0.0);
+            step_monkey(
+                monkey,
+                slot,
+                dt,
+                input,
+                safe_zone,
+                &snapshots,
+                &mut resolve_movement,
+                &mut output,
+            );
+            if monkey.state == MonkeyState::AntiCheeseLob {
+                output.anti_cheese_warn = true;
+            }
+        }
+        output
+    }
+}
+
+fn step_monkey(
+    monkey: &mut Monkey,
+    slot: usize,
+    dt: f32,
+    input: MonkeyInput,
+    safe_zone: SafeZone2d,
+    snapshots: &[MonkeySample; MAX_MONKEYS],
+    resolve_movement: &mut impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],
+    output: &mut MonkeyStepOutput,
+) {
+    let player_distance = horizontal_distance(monkey.position, input.player_position);
+    let player_safe = input.player_in_safe_zone || safe_zone.contains(input.player_position);
+    match monkey.state {
+        MonkeyState::Inactive => {}
+        MonkeyState::Idle => {
+            monkey.chatter_timer -= dt;
+            if monkey.chatter_timer <= 0.0 {
+                output.push(MonkeyEvent::Chatter {
+                    slot: slot as u8,
+                    position: monkey.position,
+                });
+                monkey.chatter_timer = 8.0 + (slot % 9) as f32;
+            }
+            let detect_radius = if input.coins_carried > 50 {
+                GREED_DETECT_RADIUS
+            } else {
+                DETECT_RADIUS
+            };
+            if let Some(decoy) = input.decoy_position {
+                if horizontal_distance(monkey.position, decoy) <= 11.0 {
+                    start_distraction(monkey, decoy);
+                    return;
+                }
+            }
+            if player_distance <= detect_radius {
+                face(monkey, input.player_position);
+                monkey.state = MonkeyState::Alert;
+                monkey.state_timer = 0.45;
+            } else if move_toward(
+                monkey,
+                monkey.patrol_anchor,
+                1.2,
+                dt,
+                slot,
+                snapshots,
+                safe_zone,
+                resolve_movement,
+            ) {
+                enter_boundary_halt(monkey);
+            }
+        }
+        MonkeyState::Alert => {
+            face(monkey, input.player_position);
+            monkey.state_timer -= dt;
+            if monkey.state_timer <= 0.0 {
+                monkey.state = MonkeyState::Chase;
+            }
+        }
+        MonkeyState::Chase => {
+            if player_safe {
+                enter_boundary_halt(monkey);
+                pace_boundary(monkey, slot, dt, safe_zone, resolve_movement);
+                return;
+            }
+            if let Some(decoy) = input.decoy_position {
+                if horizontal_distance(monkey.position, decoy) <= 11.0 {
+                    start_distraction(monkey, decoy);
+                    return;
+                }
+            }
+            let elevated =
+                input.player_position[1] - monkey.position[1] > 1.1 && player_distance < 9.0;
+            if elevated {
+                monkey.elevation_timer += dt;
+                if monkey.elevation_timer >= 1.5 {
+                    monkey.state = MonkeyState::AntiCheeseLob;
+                    monkey.attack_cooldown = 2.5;
+                    output.push(MonkeyEvent::Attack(MonkeyAttack {
+                        slot: slot as u8,
+                        target_position: input.player_position,
+                        damage: 10.0,
+                        kind: MonkeyAttackKind::AntiCheeseLob,
+                    }));
+                    return;
+                }
+            } else {
+                monkey.elevation_timer = 0.0;
+            }
+            if player_distance > LOSE_AGGRO_DISTANCE {
+                monkey.reset_idle();
+                return;
+            }
+            if player_distance <= MELEE_RANGE && monkey.attack_cooldown <= 0.0 {
+                face(monkey, input.player_position);
+                monkey.state = MonkeyState::Melee;
+                monkey.state_timer = MELEE_WINDUP;
+                return;
+            }
+            if move_toward(
+                monkey,
+                input.player_position,
+                monkey.chase_speed(),
+                dt,
+                slot,
+                snapshots,
+                safe_zone,
+                resolve_movement,
+            ) {
+                enter_boundary_halt(monkey);
+                pace_boundary(monkey, slot, dt, safe_zone, resolve_movement);
+            }
+        }
+        MonkeyState::Melee => {
+            face(monkey, input.player_position);
+            monkey.state_timer -= dt;
+            if monkey.state_timer <= 0.0 {
+                if !player_safe && player_distance <= MELEE_RANGE {
+                    output.push(MonkeyEvent::Attack(MonkeyAttack {
+                        slot: slot as u8,
+                        target_position: input.player_position,
+                        damage: 20.0,
+                        kind: MonkeyAttackKind::Melee,
+                    }));
+                }
+                monkey.attack_cooldown = MELEE_COOLDOWN;
+                monkey.state = MonkeyState::Chase;
+            }
+        }
+        MonkeyState::BoundaryHalt => {
+            if !player_safe {
+                monkey.state = MonkeyState::Chase;
+                return;
+            }
+            monkey.state_timer -= dt;
+            pace_boundary(monkey, slot, dt, safe_zone, resolve_movement);
+            if monkey.state_timer <= 0.0 {
+                monkey.reset_idle();
+            }
+        }
+        MonkeyState::Distracted => {
+            if !monkey.distraction_eating {
+                if let Some(decoy) = input.decoy_position {
+                    monkey.distraction_target = decoy;
+                } else {
+                    monkey.reset_idle();
+                    return;
+                }
+                if horizontal_distance(monkey.position, monkey.distraction_target) <= 0.7 {
+                    monkey.distraction_eating = true;
+                    monkey.state_timer = 4.5;
+                } else if move_toward(
+                    monkey,
+                    monkey.distraction_target,
+                    monkey.chase_speed(),
+                    dt,
+                    slot,
+                    snapshots,
+                    safe_zone,
+                    resolve_movement,
+                ) {
+                    enter_boundary_halt(monkey);
+                }
+            } else {
+                monkey.state_timer -= dt;
+                if monkey.state_timer <= 0.0 {
+                    monkey.reset_idle();
+                }
+            }
+        }
+        MonkeyState::Stunned => {
+            monkey.state_timer -= dt;
+            if monkey.state_timer <= 0.0 {
+                monkey.reset_idle();
+            }
+        }
+        MonkeyState::AntiCheeseLob => {
+            if !elevated_for_lob(monkey.position, input.player_position) {
+                monkey.state = MonkeyState::Chase;
+                monkey.elevation_timer = 0.0;
+                return;
+            }
+            if monkey.attack_cooldown <= 0.0 {
+                output.push(MonkeyEvent::Attack(MonkeyAttack {
+                    slot: slot as u8,
+                    target_position: input.player_position,
+                    damage: 10.0,
+                    kind: MonkeyAttackKind::AntiCheeseLob,
+                }));
+                monkey.attack_cooldown = 2.5;
+            }
+        }
+    }
+}
+
+fn start_distraction(monkey: &mut Monkey, target: [f32; 3]) {
+    monkey.state = MonkeyState::Distracted;
+    monkey.distraction_target = target;
+    monkey.distraction_eating = false;
+    monkey.state_timer = 0.0;
+}
+
+fn enter_boundary_halt(monkey: &mut Monkey) {
+    monkey.state = MonkeyState::BoundaryHalt;
+    monkey.state_timer = 3.0;
+}
+
+fn move_toward(
+    monkey: &mut Monkey,
+    target: [f32; 3],
+    speed: f32,
+    dt: f32,
+    slot: usize,
+    snapshots: &[MonkeySample; MAX_MONKEYS],
+    safe_zone: SafeZone2d,
+    resolve_movement: &mut impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],
+) -> bool {
+    let dx = target[0] - monkey.position[0];
+    let dz = target[2] - monkey.position[2];
+    let mut vx = dx;
+    let mut vz = dz;
+    let distance = (dx * dx + dz * dz).sqrt();
+    if distance > f32::EPSILON {
+        vx /= distance;
+        vz /= distance;
+    } else {
+        vx = 0.0;
+        vz = 0.0;
+    }
+    for (other_slot, other) in snapshots.iter().enumerate() {
+        if other_slot == slot || !other.active {
+            continue;
+        }
+        let away_x = monkey.position[0] - other.position[0];
+        let away_z = monkey.position[2] - other.position[2];
+        let other_distance = (away_x * away_x + away_z * away_z).sqrt();
+        if other_distance > 0.001 && other_distance < SEPARATION_RADIUS {
+            let force = (SEPARATION_RADIUS - other_distance) / SEPARATION_RADIUS;
+            vx += away_x / other_distance * force;
+            vz += away_z / other_distance * force;
+        }
+    }
+    let magnitude = (vx * vx + vz * vz).sqrt();
+    if magnitude <= f32::EPSILON {
+        return false;
+    }
+    vx /= magnitude;
+    vz /= magnitude;
+    monkey.yaw = vx.atan2(vz);
+    let step = speed * dt;
+    let desired = [
+        monkey.position[0] + vx * step,
+        monkey.position[1],
+        monkey.position[2] + vz * step,
+    ];
+    let next = resolve_movement(monkey.position, desired);
+    if safe_zone.contains(next) && !safe_zone.contains(monkey.position) {
+        return true;
+    }
+    monkey.position = next;
+    false
+}
+
+fn pace_boundary(
+    monkey: &mut Monkey,
+    slot: usize,
+    dt: f32,
+    zone: SafeZone2d,
+    resolve_movement: &mut impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],
+) {
+    let x = monkey.position[0];
+    let z = monkey.position[2];
+    let edges = [
+        (x - zone.min_x).abs(),
+        (x - zone.max_x).abs(),
+        (z - zone.min_z).abs(),
+        (z - zone.max_z).abs(),
+    ];
+    let edge = edges
+        .iter()
+        .enumerate()
+        .min_by(|left, right| left.1.total_cmp(right.1))
+        .map(|(index, _)| index)
+        .unwrap_or(slot % 4);
+    let step = 1.2 * dt * monkey.pace_direction;
+    let (axis, minimum, maximum) = if edge < 2 {
+        (2, zone.min_z, zone.max_z)
+    } else {
+        (0, zone.min_x, zone.max_x)
+    };
+    let next = monkey.position[axis] + step;
+    if next < minimum || next > maximum {
+        monkey.pace_direction = -monkey.pace_direction;
+        return;
+    }
+    let mut desired = monkey.position;
+    desired[axis] = next;
+    let resolved = resolve_movement(monkey.position, desired);
+    if zone.contains(resolved) && !zone.contains(monkey.position) {
+        return;
+    }
+    monkey.position = resolved;
+}
+
+fn elevated_for_lob(monkey_position: [f32; 3], player_position: [f32; 3]) -> bool {
+    player_position[1] - monkey_position[1] > 1.1
+        && horizontal_distance(monkey_position, player_position) < 11.0
+}
+
+fn face(monkey: &mut Monkey, target: [f32; 3]) {
+    let dx = target[0] - monkey.position[0];
+    let dz = target[2] - monkey.position[2];
+    if dx * dx + dz * dz > f32::EPSILON {
+        monkey.yaw = dx.atan2(dz);
+    }
+}
+
+fn horizontal_distance(left: [f32; 3], right: [f32; 3]) -> f32 {
+    let dx = left[0] - right[0];
+    let dz = left[2] - right[2];
+    (dx * dx + dz * dz).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(player_position: [f32; 3]) -> MonkeyInput {
+        MonkeyInput {
+            player_position,
+            coins_carried: 0,
+            player_in_safe_zone: false,
+            decoy_position: None,
+            roamer_rehome_positions: [[0.0; 3]; ROAMER_COUNT],
+        }
+    }
+
+    fn safe_zone() -> SafeZone2d {
+        SafeZone2d {
+            min_x: -2.0,
+            max_x: 2.0,
+            min_z: -2.0,
+            max_z: 2.0,
+        }
+    }
+
+    #[test]
+    fn cleared_bounties_resume_from_saved_count_and_helpers_keep_reserved_slots() {
+        let mut system = MonkeySystem::new(2);
+        assert!(!system.monkeys()[0].active);
+        assert!(!system.monkeys()[1].active);
+        assert!(system.monkeys()[2].active);
+        system.configure_helpers([[20.0, 0.0, 0.0], [21.0, 0.0, 0.0], [22.0, 0.0, 0.0]], 3);
+        assert!(system.monkeys()[3..6].iter().all(|monkey| monkey.active));
+        assert!(system.clear_bounty(2));
+        assert_eq!(system.bounties_cleared(), 3);
+    }
+
+    #[test]
+    fn only_regular_roamers_rehome_beyond_seventy_meters() {
+        let mut system = MonkeySystem::new(0);
+        assert!(system.configure_bounty(0, [100.0, 0.0, 0.0], [100.0, 0.0, 0.0]));
+        assert!(system.configure_roamer(0, [100.0, 0.0, 0.0]));
+        let mut state = input([0.0; 3]);
+        state.roamer_rehome_positions[0] = [10.0, 0.0, 0.0];
+        system.step(0.016, state, safe_zone());
+        assert_eq!(system.monkeys()[0].position, [100.0, 0.0, 0.0]);
+        assert_eq!(system.monkeys()[ROAMER_START].position, [10.0, 0.0, 0.0]);
+        assert!(system.monkeys()[0].active);
+    }
+
+    #[test]
+    fn high_ground_triggers_lob_after_the_warning_hold() {
+        let mut system = MonkeySystem::new(0);
+        system.configure_roamer(0, [0.0, 0.0, 0.0]);
+        let state = input([3.0, 2.0, 0.0]);
+        let first = system.step(0.05, state, safe_zone());
+        assert!(!first.anti_cheese_warn);
+        let mut fired = false;
+        for _ in 0..40 {
+            let output = system.step(0.05, state, safe_zone());
+            fired |= output.events.iter().flatten().any(|event| {
+                matches!(event, MonkeyEvent::Attack(MonkeyAttack { kind: MonkeyAttackKind::AntiCheeseLob, damage, .. }) if *damage == 10.0)
+            });
+        }
+        assert!(fired);
+    }
+}
+
+use crate::{
+    player::Shot,
+    types::{distance, STEP_DT},
+    world, Sim, SAVE_DIRTY,
+};
+
+const BOUNTY_ANCHORS: [[f32; 3]; 3] = [[32.0, 0.0, -17.0], [74.0, 0.0, -39.0], [117.0, 0.0, -39.5]];
+const ROAMER_ANCHORS: [[f32; 3]; 6] = [
+    [19.0, 0.0, -7.0],
+    [43.0, 0.0, -25.0],
+    [58.0, 0.0, -32.0],
+    [85.0, 0.0, -43.0],
+    [104.0, 0.0, -50.0],
+    [145.0, 0.0, -62.0],
+];
+
+pub(super) fn spawn_monkeys(seed: u32, bounties: u8) -> MonkeySystem {
+    let mut system = MonkeySystem::new(bounties);
+    for (i, point) in BOUNTY_ANCHORS.into_iter().enumerate() {
+        system.configure_bounty(i as u8, point, point);
+    }
+    for (i, mut point) in ROAMER_ANCHORS.into_iter().enumerate() {
+        let jitter = (seed.rotate_right(i as u32 * 5) & 15) as f32 / 15.0;
+        point[2] += jitter - 0.5;
+        system.configure_roamer(i as u8, point);
+    }
+    system
+}
+
+impl Sim {
+    pub(super) fn step_monkeys(&mut self, safe: bool, fire: u8, interact: bool) -> u32 {
+        let pos = self.player.pos;
+        let decoy = self
+            .shots
+            .iter()
+            .find(|shot| shot.active() && shot.kind == 1 && shot.landed);
+        let sealed = self.boss.sealed();
+        let output = self.monkeys.step_with_collision(
+            STEP_DT,
+            MonkeyInput {
+                player_position: pos,
+                coins_carried: self.economy.carried,
+                player_in_safe_zone: safe,
+                decoy_position: decoy.map(|shot| shot.pos),
+                roamer_rehome_positions: ROAMER_ANCHORS,
+            },
+            SafeZone2d {
+                min_x: -3.0,
+                max_x: 3.0,
+                min_z: -2.0,
+                max_z: 2.0,
+            },
+            |start, target| {
+                let resolved = world::move_monkey(start, target, sealed);
+                if world::is_safe(resolved) {
+                    start
+                } else {
+                    resolved
+                }
+            },
+        );
+        let flags = self.monkey_tools(fire, interact, safe);
+        for event in output.events.into_iter().flatten() {
+            if self.player.dead > 0.0 {
+                break;
+            }
+            match event {
+                MonkeyEvent::Attack(attack)
+                    if !self.monkeys.monkeys()[attack.slot as usize].active => {}
+                MonkeyEvent::Attack(attack) if attack.kind == MonkeyAttackKind::Melee => {
+                    let origin = self.monkeys.monkeys()[attack.slot as usize].position;
+                    let within_reach =
+                        distance(origin, pos) <= 1.35 && (origin[1] - pos[1]).abs() < 1.1;
+                    if within_reach && self.damage_player(attack.damage, safe, true) {
+                        self.reset_combat();
+                    }
+                }
+                MonkeyEvent::Attack(attack) => {
+                    let origin = self.monkeys.monkeys()[attack.slot as usize].position;
+                    if let Some(slot) = self.shots.iter_mut().find(|slot| !slot.active()) {
+                        *slot = Shot::lob(origin, attack.target_position, 5);
+                    }
+                }
+                MonkeyEvent::Chatter { position, .. } => self.audio.emit(3, position),
+            }
+        }
+        flags
+    }
+
+    fn monkey_tools(&mut self, fire: u8, interact: bool, safe: bool) -> u32 {
+        if safe {
+            return 0;
+        }
+        let mut dirty = 0;
+        for (index, monkey) in (*self.monkeys.monkeys()).into_iter().enumerate() {
+            if !monkey.active || (monkey.position[1] - self.player.pos[1]).abs() > 2.0 {
+                continue;
+            }
+            let gap = distance(monkey.position, self.player.pos);
+            let tool_hit = (fire == 2 && self.player.in_cone(monkey.position, 8.0))
+                || (fire == 3 && gap <= 7.5);
+            let can_tag = interact
+                && gap <= 2.0
+                && matches!(monkey.state, MonkeyState::Stunned | MonkeyState::Distracted);
+            if tool_hit {
+                self.monkeys.apply_stun(
+                    index as u8,
+                    if fire == 2 {
+                        MonkeyStun::Blaster
+                    } else {
+                        MonkeyStun::Megaphone
+                    },
+                );
+                if fire == 2 && gap > 0.01 {
+                    let [x, y, z] = monkey.position;
+                    let step = 4.0 * STEP_DT / gap;
+                    let target = [
+                        x + (x - self.player.pos[0]) * step,
+                        y,
+                        z + (z - self.player.pos[2]) * step,
+                    ];
+                    let moved = world::move_monkey(monkey.position, target, self.boss.sealed());
+                    if !world::is_safe(moved) {
+                        self.monkeys.monkeys[index].position = moved;
+                    }
+                }
+            }
+            let lured_to_bin = monkey.state == MonkeyState::Distracted
+                && world::BOUNTY_BINS
+                    .iter()
+                    .any(|&bin| distance(bin, monkey.position) <= 1.35);
+            if tool_hit || can_tag || lured_to_bin {
+                dirty |= self.clear_monkey(index);
+            }
+        }
+        dirty
+    }
+
+    pub(super) fn nearest_bounty(&self, pos: [f32; 3]) -> Option<[f32; 3]> {
+        self.monkeys
+            .monkeys()
+            .iter()
+            .filter(|monkey| monkey.active && matches!(monkey.kind, MonkeyKind::Bounty { .. }))
+            .map(|monkey| monkey.position)
+            .min_by(|&a, &b| distance(a, pos).total_cmp(&distance(b, pos)))
+    }
+
+    pub(super) fn clear_monkey(&mut self, slot: usize) -> u32 {
+        let monkey = self.monkeys.monkeys()[slot];
+        match monkey.kind {
+            MonkeyKind::Bounty { bounty_id } if self.monkeys.clear_bounty(bounty_id) => {
+                self.economy.bounties = self.monkeys.bounties_cleared();
+                self.economy.carried = self.economy.carried.saturating_add(40);
+                self.audio.emit(2, monkey.position);
+                SAVE_DIRTY
+            }
+            MonkeyKind::BossHelper if self.monkeys.clear_helper(slot as u8) => {
+                self.economy.add_mango(monkey.position);
+                0
+            }
+            _ => 0,
+        }
+    }
+}

@@ -1,0 +1,392 @@
+use crate::collision;
+
+pub const ORIGIN_LAT: f64 = 1.251290;
+pub const ORIGIN_LON: f64 = 101.203248;
+pub const M_PER_DEG_LAT: f64 = 110574.8053;
+pub const M_PER_DEG_LON: f64 = 111293.1227;
+
+pub const SPAWN_POS: [f32; 3] = [0.0, 0.0, 0.0];
+pub const RESPAWN_POS: [f32; 3] = [0.0, 0.0, 0.0];
+pub const SPAWN_YAW: f32 = -1.1443;
+pub const CAFE_COUNTER: [f32; 3] = [-2.0, 0.0, -1.0];
+pub const CAFE_MAP_PIN: [f32; 3] = [-8.5, 0.0, -27.4];
+pub const COURT_CENTER: [f32; 3] = [127.2, 0.0, -57.8];
+pub const COURT_YAW: f32 = 0.0;
+pub const COURT_GATE_CENTER: [f32; 3] = [110.2, 0.0, -50.075157];
+pub const COURT_ENTRY: [f32; 3] = [111.2925, 0.0, -50.57159];
+pub const BOSS_BELL: [f32; 3] = [108.83438, 0.0, -49.454613];
+pub const CAFE_SHELL_CENTER: [f32; 3] = [-8.5, 0.0, -27.4];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aabb {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub blocks_cam: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Obb2d {
+    pub cx: f32,
+    pub cz: f32,
+    pub hx: f32,
+    pub hz: f32,
+    pub cos_y: f32,
+    pub sin_y: f32,
+    pub y_min: f32,
+    pub y_max: f32,
+    pub blocks_cam: bool,
+}
+
+pub const CAFE_YAW: f32 = SPAWN_YAW;
+pub const CAFE_SAFE_ZONE: Obb2d = Obb2d {
+    cx: 0.0,
+    cz: 0.0,
+    hx: 3.25,
+    hz: 8.0,
+    cos_y: 0.41368353,
+    sin_y: -0.9104208,
+    y_min: -0.5,
+    y_max: 3.1,
+    blocks_cam: false,
+};
+
+pub const CAFE_ROOF_EAVE: Obb2d = Obb2d {
+    y_min: 3.1,
+    y_max: 4.9,
+    blocks_cam: true,
+    ..CAFE_SAFE_ZONE
+};
+
+pub const CAFE_SHELL: Obb2d = Obb2d {
+    cx: CAFE_SHELL_CENTER[0],
+    cz: CAFE_SHELL_CENTER[2],
+    hx: 6.0,
+    hz: 4.0,
+    cos_y: 0.41368353,
+    sin_y: -0.9104208,
+    y_min: 0.0,
+    y_max: 3.4,
+    blocks_cam: true,
+};
+
+pub const COURT_GATE: Obb2d = Obb2d {
+    cx: COURT_GATE_CENTER[0],
+    cz: COURT_GATE_CENTER[2],
+    hx: 1.8,
+    hz: 0.15,
+    cos_y: 0.0,
+    sin_y: 1.0,
+    y_min: 0.0,
+    y_max: 3.0,
+    blocks_cam: false,
+};
+
+pub const COURT_FENCES: [Obb2d; 5] = [
+    Obb2d {
+        cx: 127.2,
+        cz: -68.8,
+        hx: 17.0,
+        hz: 0.15,
+        cos_y: 1.0,
+        sin_y: 0.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: 144.2,
+        cz: -57.8,
+        hx: 11.0,
+        hz: 0.15,
+        cos_y: 0.0,
+        sin_y: 1.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: 127.2,
+        cz: -46.8,
+        hx: 17.0,
+        hz: 0.15,
+        cos_y: 1.0,
+        sin_y: 0.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: 110.2,
+        cz: -60.337578,
+        hx: 8.462421,
+        hz: 0.15,
+        cos_y: 0.0,
+        sin_y: 1.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: 110.2,
+        cz: -47.53758,
+        hx: 0.737579,
+        hz: 0.15,
+        cos_y: 0.0,
+        sin_y: 1.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+];
+
+pub const CORRIDOR_BOUNDARIES: [Obb2d; 4] = [
+    Obb2d {
+        cx: 65.0,
+        cz: -89.5,
+        hx: 95.0,
+        hz: 0.5,
+        cos_y: 1.0,
+        sin_y: 0.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: 65.0,
+        cz: 29.5,
+        hx: 95.0,
+        hz: 0.5,
+        cos_y: 1.0,
+        sin_y: 0.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: -29.5,
+        cz: -30.0,
+        hx: 60.0,
+        hz: 0.5,
+        cos_y: 0.0,
+        sin_y: 1.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+    Obb2d {
+        cx: 159.5,
+        cz: -30.0,
+        hx: 60.0,
+        hz: 0.5,
+        cos_y: 0.0,
+        sin_y: 1.0,
+        y_min: 0.0,
+        y_max: 3.2,
+        blocks_cam: false,
+    },
+];
+
+pub const WORLD_SOLIDS: [Obb2d; 10] = [
+    CAFE_SHELL,
+    COURT_FENCES[0],
+    COURT_FENCES[1],
+    COURT_FENCES[2],
+    COURT_FENCES[3],
+    COURT_FENCES[4],
+    CORRIDOR_BOUNDARIES[0],
+    CORRIDOR_BOUNDARIES[1],
+    CORRIDOR_BOUNDARIES[2],
+    CORRIDOR_BOUNDARIES[3],
+];
+
+const CAFE_SOLID: Obb2d = Obb2d {
+    cx: -3.4,
+    cz: -8.0,
+    hx: 3.6,
+    hz: 7.0,
+    y_min: 0.0,
+    y_max: 4.8,
+    blocks_cam: true,
+    ..CAFE_SAFE_ZONE
+};
+const BUNGALOW: Obb2d = Obb2d {
+    cx: 27.0,
+    cz: -28.0,
+    hx: 5.0,
+    hz: 4.4,
+    cos_y: 0.940,
+    sin_y: -0.341,
+    y_min: 0.0,
+    y_max: 3.4,
+    blocks_cam: true,
+};
+const SOLIDS: [Obb2d; 13] = [
+    CAFE_SOLID,
+    CAFE_ROOF_EAVE,
+    BUNGALOW,
+    Obb2d {
+        cx: 42.0,
+        cz: -7.0,
+        ..BUNGALOW
+    },
+    Obb2d {
+        cx: 56.0,
+        cz: -35.0,
+        ..BUNGALOW
+    },
+    Obb2d {
+        cx: 72.0,
+        cz: -18.0,
+        ..BUNGALOW
+    },
+    Obb2d {
+        cx: 87.0,
+        cz: -54.0,
+        ..BUNGALOW
+    },
+    Obb2d {
+        cx: 101.0,
+        cz: -32.0,
+        ..BUNGALOW
+    },
+    COURT_FENCES[0],
+    COURT_FENCES[1],
+    COURT_FENCES[2],
+    COURT_FENCES[3],
+    COURT_FENCES[4],
+];
+
+pub const BOUNTY_BINS: [[f32; 3]; 3] =
+    [[27.0, 0.0, -15.0], [71.0, 0.0, -32.0], [108.0, 0.0, -41.0]];
+
+const PROPS: [Aabb; 4] = [
+    Aabb {
+        min: [3.0, 0.0, 1.4],
+        max: [4.4, 0.22, 2.4],
+        blocks_cam: false,
+    },
+    Aabb {
+        min: [26.5, 0.0, -15.5],
+        max: [27.5, 0.95, -14.5],
+        blocks_cam: false,
+    },
+    Aabb {
+        min: [70.5, 0.0, -32.5],
+        max: [71.5, 0.95, -31.5],
+        blocks_cam: false,
+    },
+    Aabb {
+        min: [107.5, 0.0, -41.5],
+        max: [108.5, 0.95, -40.5],
+        blocks_cam: false,
+    },
+];
+
+pub fn is_safe(position: [f32; 3]) -> bool {
+    collision::point_in_obb2d(position, &CAFE_SAFE_ZONE)
+}
+
+pub fn is_in_court(position: [f32; 3]) -> bool {
+    if !position.iter().all(|value| value.is_finite()) {
+        return false;
+    }
+    let dx = position[0] - COURT_CENTER[0];
+    let dz = position[2] - COURT_CENTER[2];
+    dx.abs() <= 17.0 && dz.abs() <= 11.0
+}
+
+pub fn safe_distance(position: [f32; 3]) -> f32 {
+    let trigger = CAFE_SAFE_ZONE;
+    let x = position[0] - trigger.cx;
+    let z = position[2] - trigger.cz;
+    let local_x = trigger.cos_y * x - trigger.sin_y * z;
+    let local_z = trigger.sin_y * x + trigger.cos_y * z;
+    (local_x.abs() - trigger.hx)
+        .max(0.0)
+        .hypot((local_z.abs() - trigger.hz).max(0.0))
+}
+
+pub fn vault_distance(position: [f32; 3], _sealed: bool) -> Option<f32> {
+    PROPS
+        .iter()
+        .map(|prop| {
+            let dx = (position[0] - position[0].clamp(prop.min[0], prop.max[0])).abs();
+            let dz = (position[2] - position[2].clamp(prop.min[2], prop.max[2])).abs();
+            dx.hypot(dz)
+        })
+        .min_by(f32::total_cmp)
+}
+
+pub fn move_player(position: [f32; 3], delta: [f32; 3], sealed: bool) -> ([f32; 3], bool) {
+    let moved = move_actor(
+        position,
+        delta,
+        collision::PLAYER_RADIUS,
+        collision::PLAYER_HEIGHT,
+        sealed,
+    );
+    let requested_y = position[1] + delta[1];
+    let grounded = delta[1] <= 0.0 && (moved[1] <= 0.0001 || moved[1] > requested_y + 0.0001);
+    (moved, grounded)
+}
+
+pub fn move_monkey(position: [f32; 3], target: [f32; 3], sealed: bool) -> [f32; 3] {
+    move_actor(
+        position,
+        [target[0] - position[0], -0.10, target[2] - position[2]],
+        0.42,
+        1.15,
+        sealed,
+    )
+}
+
+fn move_actor(
+    position: [f32; 3],
+    delta: [f32; 3],
+    radius: f32,
+    height: f32,
+    sealed: bool,
+) -> [f32; 3] {
+    let mut moved =
+        collision::move_capsule(position, delta, delta[1], radius, height, &PROPS, &SOLIDS);
+    if sealed {
+        moved = collision::move_capsule(
+            moved,
+            [0.0; 3],
+            delta[1],
+            radius,
+            height,
+            &[],
+            &[COURT_GATE],
+        );
+    }
+    [
+        moved[0].clamp(-30.0 + radius, 160.0 - radius),
+        moved[1].max(0.0),
+        moved[2].clamp(-90.0 + radius, 30.0 - radius),
+    ]
+}
+
+pub fn camera_hit(
+    origin: [f32; 3],
+    unit_dir: [f32; 3],
+    desired: f32,
+    _sealed: bool,
+) -> Option<f32> {
+    collision::camera_hit(origin, unit_dir, desired, &PROPS, &SOLIDS)
+}
+
+pub fn gate_transform(sealed: bool) -> [f32; 8] {
+    let [x, y, z] = COURT_GATE_CENTER;
+    let offset = if sealed { 0.0 } else { -3.6 };
+    [
+        x + offset,
+        y,
+        z,
+        std::f32::consts::FRAC_PI_2,
+        1.0,
+        0.0,
+        0.0,
+        u8::from(sealed) as f32,
+    ]
+}

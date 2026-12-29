@@ -1,0 +1,426 @@
+mod audio;
+mod boss;
+mod cafe;
+pub mod collision;
+mod economy;
+mod monkey;
+mod player;
+pub mod types;
+pub mod world;
+
+use std::cell::RefCell;
+
+use audio::Audio;
+use boss::{Boss, BossPhase};
+use cafe::Context;
+use economy::Economy;
+use monkey::{spawn_monkeys, MonkeyKind, MonkeyState, MonkeySystem};
+use player::{Player, Shot};
+use types::{
+    distance, HudDelta, InputState, MetaDelta, PickupSlots, SfxEventRing, TransformSlots, STEP_DT,
+};
+use world::{BOSS_BELL, CAFE_COUNTER, COURT_CENTER};
+
+const HUD_DIRTY: u32 = 1;
+const SAVE_DIRTY: u32 = 2;
+const OPEN_SHOP: u32 = 4;
+const SKIP: u32 = 0x16;
+
+struct Sim {
+    seed: u32,
+    input: InputState,
+    hud: HudDelta,
+    meta: MetaDelta,
+    transforms: TransformSlots,
+    pickups: PickupSlots,
+    audio: Audio,
+    player: Player,
+    economy: Economy,
+    context: Context,
+    boss: Boss,
+    monkeys: MonkeySystem,
+    accumulator: f32,
+    elapsed: f32,
+    drone_clock: u8,
+    drone_target: Option<[f32; 3]>,
+    last_buttons: u32,
+    pending_edges: u32,
+    footstep: f32,
+    water_sound: f32,
+    shots: [Shot; 12],
+    arena_attacks: boss::ArenaAttacks,
+    coconut_cooldown: f32,
+}
+
+thread_local! {
+    static SIM: RefCell<Sim> = RefCell::new(Sim::new(0));
+}
+
+impl Sim {
+    fn new(seed: u32) -> Self {
+        Self {
+            seed,
+            input: InputState::default(),
+            hud: HudDelta::default(),
+            meta: MetaDelta::default(),
+            transforms: TransformSlots::default(),
+            pickups: PickupSlots::default(),
+            audio: Audio::default(),
+            player: Player::default(),
+            economy: Economy::default(),
+            context: Context::default(),
+            boss: Boss::new(COURT_CENTER),
+            monkeys: spawn_monkeys(seed, 0),
+            accumulator: 0.0,
+            elapsed: 0.0,
+            drone_clock: 0,
+            drone_target: None,
+            last_buttons: 0,
+            pending_edges: 0,
+            footstep: 0.0,
+            water_sound: 0.0,
+            shots: [Shot::default(); 12],
+            arena_attacks: boss::ArenaAttacks::default(),
+            coconut_cooldown: 0.0,
+        }
+    }
+
+    fn frame(&mut self, dt: f32) -> u32 {
+        let mut input = self.input;
+        if input.flags & SKIP != 0 {
+            self.input.look_dx = 0.0;
+            self.input.look_dy = 0.0;
+            self.pending_edges = 0;
+            self.last_buttons = input.buttons;
+            return 0;
+        }
+        self.pending_edges |= input.buttons & !self.last_buttons;
+        self.last_buttons = input.buttons;
+        self.accumulator += if dt.is_nan() {
+            0.0
+        } else {
+            dt.clamp(0.0, 0.05)
+        };
+        let before = (self.hud, self.meta);
+        let mut flags = 0;
+        for _ in 0..3 {
+            if self.accumulator + 1e-8 < STEP_DT {
+                break;
+            }
+            self.accumulator = (self.accumulator - STEP_DT).max(0.0);
+            let edges = std::mem::take(&mut self.pending_edges);
+            flags |= self.tick(input, edges);
+            self.input.look_dx = 0.0;
+            self.input.look_dy = 0.0;
+            input.look_dx = 0.0;
+            input.look_dy = 0.0;
+            if flags & OPEN_SHOP != 0 {
+                self.accumulator = 0.0;
+                break;
+            }
+        }
+        flags
+            | if before != (self.hud, self.meta) {
+                HUD_DIRTY
+            } else {
+                0
+            }
+    }
+
+    fn bell_armed(&self) -> bool {
+        matches!(
+            self.boss.phase,
+            BossPhase::Idle | BossPhase::RetreatOne | BossPhase::RetreatTwo
+        ) && (self.economy.total >= 300 || self.economy.bounties >= 3)
+    }
+
+    fn update_context(&mut self, safe: bool) {
+        let pos = self.player.pos;
+        let pickup = self
+            .economy
+            .supply_target(pos, false)
+            .map(|target| distance(pos, target));
+        let bounty = self.nearest_bounty(pos).map(|target| distance(pos, target));
+        let coconut = (self.boss.sealed() && self.coconut_cooldown == 0.0)
+            .then(|| distance(pos, coconut_supply()));
+        let grab = pickup
+            .into_iter()
+            .chain(bounty)
+            .chain(coconut)
+            .min_by(f32::total_cmp);
+        self.context.update([
+            world::vault_distance(pos, self.boss.sealed()),
+            grab,
+            (safe && !self.boss.sealed()).then(|| distance(pos, CAFE_COUNTER)),
+            self.bell_armed().then(|| distance(pos, BOSS_BELL)),
+        ]);
+    }
+
+    fn tick(&mut self, input: InputState, edges: u32) -> u32 {
+        self.elapsed = (self.elapsed + STEP_DT) % 3600.0;
+        if self.player.tick_status(self.economy.upgrades) {
+            self.economy.pickups([f32::INFINITY; 3], false);
+            self.publish(true);
+            return 0;
+        }
+        self.coconut_cooldown = (self.coconut_cooldown - STEP_DT).max(0.0);
+        let mut edges = edges;
+        if edges & 8 != 0 && self.context.id == 1 {
+            edges |= 1;
+        }
+        self.move_player(input, edges);
+        let safe = world::is_safe(self.player.pos);
+        self.update_context(safe);
+        let interact = edges & 8 != 0;
+        self.collect_supplies(interact);
+        let mut dirty = self.combat(input, edges, safe);
+        if safe {
+            self.player.hp = (self.player.hp + 25.0 * STEP_DT).min(100.0);
+            if self.economy.bank(true) {
+                self.audio.emit(2, self.player.pos);
+                dirty |= SAVE_DIRTY;
+            }
+        }
+        self.publish(true);
+        dirty
+            | if interact && self.context.id == 3 {
+                OPEN_SHOP
+            } else {
+                0
+            }
+    }
+
+    fn collect_supplies(&mut self, interact: bool) {
+        let (collected, mango) = self
+            .economy
+            .pickups(self.player.pos, interact && self.context.id == 2);
+        if collected {
+            self.audio.emit(2, self.player.pos);
+        }
+        if mango {
+            self.player.hp = (self.player.hp + 15.0).min(100.0);
+            self.player.stamina =
+                (self.player.stamina + 40.0).min(Player::max_stamina(self.economy.upgrades));
+        }
+    }
+
+    fn move_player(&mut self, input: InputState, edges: u32) {
+        let delta = self.player.controls(input, edges, self.economy.upgrades);
+        let (pos, grounded) = world::move_player(self.player.pos, delta, self.boss.sealed());
+        self.player.moved(pos, grounded);
+        self.footstep = (self.footstep - STEP_DT).max(0.0);
+        if grounded && self.player.speed > 0.0 && self.footstep == 0.0 {
+            self.audio.emit(1, pos);
+            self.footstep = if self.player.skating { 0.2 } else { 0.44 };
+        }
+    }
+
+    fn combat(&mut self, input: InputState, edges: u32, safe: bool) -> u32 {
+        let ring = edges & 8 != 0 && self.context.id == 4 && self.bell_armed();
+        let fire = self.select_and_fire(input.buttons, edges);
+        let target = if self.boss.sealed() {
+            Some(self.boss.position)
+        } else {
+            self.nearest_bounty(self.player.pos)
+        };
+        if fire == 1 {
+            self.launch_shot(1, target);
+        }
+        if edges & 8 != 0
+            && self.context.id == 2
+            && self.boss.sealed()
+            && distance(self.player.pos, coconut_supply()) <= 2.0
+            && self.coconut_cooldown == 0.0
+        {
+            self.launch_shot(4, target);
+            self.coconut_cooldown = 1.0;
+            self.audio.emit(5, self.player.pos);
+        }
+        let hits = self.step_shots(self.boss.sealed().then_some(self.boss.position));
+        if self.damage_player(hits.hostile_damage, safe, false) {
+            self.reset_combat();
+            return hits.save_flags;
+        }
+        let boss_flags = self.step_boss(ring, fire, hits.banana, hits.coconut, safe);
+        if self.player.dead > 0.0 {
+            return hits.save_flags | boss_flags;
+        }
+        hits.save_flags
+            | boss_flags
+            | self.step_monkeys(safe, fire, edges & 8 != 0 && self.context.id == 2)
+    }
+
+    fn reset_combat(&mut self) {
+        if self.boss.phase != BossPhase::Defeated {
+            self.boss = Boss::new(COURT_CENTER);
+        }
+        self.arena_attacks = boss::ArenaAttacks::default();
+        self.monkeys.configure_helpers(helper_positions(), 0);
+        self.context = Context::default();
+        self.shots.fill(Shot::default());
+        self.economy.clear_mangoes();
+    }
+
+    fn apply_save(
+        &mut self,
+        banked: u32,
+        total_banked: u32,
+        upgrades: u32,
+        bounties: u8,
+        boss_done: u8,
+    ) {
+        self.economy.banked = banked;
+        self.economy.total = total_banked.max(banked);
+        self.economy.upgrades = upgrades & 63;
+        self.economy.bounties = bounties.min(3);
+        self.player.select(0, self.economy.upgrades);
+        self.monkeys = spawn_monkeys(self.seed, self.economy.bounties);
+        self.boss = Boss::new(COURT_CENTER);
+        if boss_done != 0 {
+            self.boss.restore_defeated();
+        }
+        self.arena_attacks = boss::ArenaAttacks::default();
+        self.shots.fill(Shot::default());
+        self.update_context(world::is_safe(self.player.pos));
+        self.publish(false);
+    }
+}
+
+fn helper_positions() -> [[f32; 3]; 3] {
+    let [x, y, z] = COURT_CENTER;
+    [
+        [x + 5.0, y, z - 8.0],
+        [x + 9.0, y, z + 7.5],
+        [x + 13.0, y, z - 1.0],
+    ]
+}
+
+fn coconut_supply() -> [f32; 3] {
+    [
+        (BOSS_BELL[0] + COURT_CENTER[0]) * 0.5,
+        0.0,
+        (BOSS_BELL[2] + COURT_CENTER[2]) * 0.5,
+    ]
+}
+
+#[no_mangle]
+pub extern "C" fn sim_init(seed: u32) {
+    SIM.with(|cell| {
+        let mut sim = cell.borrow_mut();
+        *sim = Sim::new(seed);
+        sim.update_context(true);
+        sim.publish(false);
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_step(dt_s: f32) -> u32 {
+    SIM.with(|sim| sim.borrow_mut().frame(dt_s))
+}
+
+#[no_mangle]
+pub extern "C" fn sim_buy_upgrade(bit: u8) -> u8 {
+    SIM.with(|sim| {
+        let mut sim = sim.borrow_mut();
+        if sim.boss.sealed()
+            || sim.context.id != 3
+            || !world::is_safe(sim.player.pos)
+            || !sim.economy.buy(bit)
+        {
+            return 0;
+        }
+        let pos = sim.player.pos;
+        let upgrades = sim.economy.upgrades;
+        sim.player.select(0, upgrades);
+        sim.audio.emit(8, pos);
+        sim.publish(false);
+        1
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn sim_apply_save(
+    banked: u32,
+    total_banked: u32,
+    upgrades: u32,
+    bounties: u8,
+    boss_done: u8,
+) {
+    SIM.with(|sim| {
+        sim.borrow_mut()
+            .apply_save(banked, total_banked, upgrades, bounties, boss_done)
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_coins_total_banked() -> u32 {
+    SIM.with(|sim| sim.borrow().economy.total)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_reset_save() {
+    let (seed, cursor) = SIM.with(|sim| {
+        let sim = sim.borrow();
+        (sim.seed, sim.audio.cursor)
+    });
+    sim_init(seed);
+    SIM.with(|sim| sim.borrow_mut().audio.cursor = cursor);
+}
+
+macro_rules! pointer {
+    ($name:ident, $ty:ty, $($field:ident).+) => {
+        #[no_mangle]
+        pub extern "C" fn $name() -> *mut $ty {
+            SIM.with(|sim| unsafe { std::ptr::addr_of_mut!((*sim.as_ptr()).$($field).+) })
+        }
+    };
+}
+
+pointer!(sim_input_ptr, InputState, input);
+pointer!(sim_hud_ptr, HudDelta, hud);
+pointer!(sim_meta_ptr, MetaDelta, meta);
+pointer!(sim_transforms_ptr, TransformSlots, transforms);
+pointer!(sim_pickups_ptr, PickupSlots, pickups);
+pointer!(sim_sfx_ptr, SfxEventRing, audio.ring);
+
+#[no_mangle]
+pub extern "C" fn sim_sfx_write_idx() -> u32 {
+    SIM.with(|sim| sim.borrow().audio.cursor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_steps_consume_look_once_and_pause_does_not_advance() {
+        let mut sim = Sim::new(1);
+        sim.publish(false);
+        let initial_yaw = sim.player.camera_yaw;
+        sim.input.look_dx = 0.4;
+        sim.frame(0.001);
+        assert_eq!(sim.input.look_dx, 0.4);
+        sim.frame(1.0);
+        assert_eq!(sim.input.look_dx, 0.0);
+        assert!((sim.player.camera_yaw - initial_yaw - 0.4).abs() < 1e-5);
+        let pos = sim.player.pos;
+        sim.input.move_y = 1.0;
+        for flag in [2, 4, 16] {
+            sim.input.flags = flag;
+            assert_eq!(sim.frame(1.0), 0);
+            assert_eq!(sim.player.pos, pos);
+        }
+    }
+
+    #[test]
+    fn spawn_banks_and_heals_through_frame_entry() {
+        let mut sim = Sim::new(9);
+        sim.economy.carried = 25;
+        sim.player.hp = 60.0;
+        assert_eq!(sim.frame(STEP_DT) & SAVE_DIRTY, SAVE_DIRTY);
+        assert_eq!((sim.hud.coins_banked, sim.hud.coins_carried), (25, 0));
+        assert_eq!(sim.economy.total, 25);
+        assert!(sim.hud.hp > 60.0);
+        assert_ne!(sim.hud.state_flags & 1, 0);
+    }
+}
