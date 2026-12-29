@@ -18,12 +18,19 @@
       @pause="openPause"
     />
 
-    <div v-if="loading" class="pd-overlay">
+    <div v-if="loading" class="pd-overlay" aria-busy="true">
       <h1 class="pd-title">{{ STRINGS.title }}</h1>
-      <div class="pd-load-bar">
+      <div
+        class="pd-load-bar"
+        role="progressbar"
+        :aria-label="STRINGS.loading"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="Math.round(loadPct)"
+      >
         <div class="pd-load-fill" :style="{ width: loadPct + '%' }"></div>
       </div>
-      <div class="pd-load-label">{{ loadLabel }}</div>
+      <div class="pd-load-label" role="status" aria-live="polite">{{ loadLabel }}</div>
       <button v-if="loadFailed" type="button" class="pd-reload-btn" @click="reloadGame">
         {{ STRINGS.reloadGame }}
       </button>
@@ -34,8 +41,10 @@
       <button type="button" class="pd-play-btn" @click="startGame">{{ STRINGS.play }}</button>
     </div>
 
-    <div v-if="victory" class="pd-victory">
-      <div class="pd-victory-title">{{ STRINGS.victoryTitle }}</div>
+    <div v-if="victory" class="pd-victory" aria-labelledby="pd-victory-title">
+      <h2 id="pd-victory-title" class="pd-victory-title" aria-live="polite" aria-atomic="true">
+        {{ STRINGS.victoryTitle }}
+      </h2>
       <span class="pd-pill pd-pill-amber pd-tabular">{{ STRINGS.victoryReward }}</span>
       <div>{{ STRINGS.freeSkate }}</div>
       <button type="button" class="pd-play-btn" @click="dismissVictory">
@@ -64,13 +73,13 @@
     />
 
     <div v-if="contextLost" class="pd-overlay">
-      <div>{{ STRINGS.contextLost }}</div>
+      <div role="alert" aria-live="assertive">{{ STRINGS.contextLost }}</div>
       <button type="button" class="pd-reload-btn" @click="reloadGame">
         {{ STRINGS.reloadGame }}
       </button>
     </div>
 
-    <div v-if="rotateGuard" class="pd-rotate-guard">
+    <div v-if="rotateGuard" class="pd-rotate-guard" role="alert" aria-live="assertive">
       <svg class="pd-rotate-icon" aria-hidden="true"><use href="#icon-rotate" /></svg>
       <div>{{ STRINGS.rotateGuard }}</div>
     </div>
@@ -107,7 +116,7 @@ const loadFailed = ref(false)
 const loadPct = ref(0)
 const loadLabel = ref<string>(STRINGS.loading)
 const started = ref(false)
-const inputMode = ref<'touch' | 'kbm'>('touch')
+const inputMode = ref<'touch' | 'kbm'>('kbm')
 const showHints = ref(true)
 const shopOpen = ref(false)
 const pauseOpen = ref(false)
@@ -160,6 +169,7 @@ let lastPollMs = 0
 let lastFrameMs = 0
 let fpsEma = 60
 let rotateQuery: MediaQueryList | null = null
+let lastHpForHaptics: number | null = null
 
 function buzz(ms: number): void {
   try {
@@ -228,6 +238,8 @@ function pollHud(): void {
   hud.banked = hudView.getUint32(0, true)
   hud.carried = hudView.getUint32(4, true)
   hud.hp = hudView.getFloat32(8, true)
+  if (lastHpForHaptics !== null && hud.hp < lastHpForHaptics) buzz(12)
+  lastHpForHaptics = hud.hp
   hud.stamina = hudView.getFloat32(12, true)
   hud.bossHpRatio = hudView.getFloat32(16, true)
   hud.compassRad = hudView.getFloat32(20, true)
@@ -253,22 +265,16 @@ function pollHud(): void {
   }
 
   const transforms = bridge.transforms
-  if (transforms && transforms.length >= 14 && audioHandle) {
-    try {
-      const cameraYaw = Math.atan2(transforms[8] - transforms[11], transforms[10] - transforms[13])
-      audioHandle.setListener?.(transforms[8], transforms[9], transforms[10], cameraYaw)
-    } catch {
-      /* audio listener unavailable */
-    }
-  }
 
   if (debugHandle && rendererHandle && transforms && transforms.length >= 3) {
     let draws = 0
     let tris = 0
     try {
-      const info = rendererHandle.renderer?.info
-      draws = info?.render?.calls ?? 0
-      tris = info?.render?.triangles ?? 0
+      const renderer = rendererHandle.renderer
+      const renderInfo = renderer?.info?.render
+      if (typeof renderInfo?.drawCalls === 'number') draws = renderInfo.drawCalls
+      else if (renderer?.isWebGLRenderer === true) draws = renderInfo?.calls ?? 0
+      tris = renderInfo?.triangles ?? 0
     } catch {
       /* info unavailable */
     }
@@ -456,7 +462,9 @@ function applyRotate(): void {
   if (rotateGuard.value) clearInput()
 }
 
-function onAnyPointerDown(): void {
+function onAnyPointerDown(event: PointerEvent): void {
+  if (event.pointerType === 'mouse') inputMode.value = 'kbm'
+  else if (event.pointerType === 'touch' || event.pointerType === 'pen') inputMode.value = 'touch'
   try {
     audioHandle?.resume?.()
   } catch {
@@ -494,7 +502,7 @@ async function boot(): Promise<void> {
     const assets: any = await loadBlock1Assets((label: string, pct: number) => {
       loadLabel.value = label || STRINGS.loading
       loadPct.value = Math.max(0, Math.min(100, Math.round(pct)))
-    })
+    }, rendererHandle.renderer)
     loadPct.value = 85
 
     try {
@@ -540,7 +548,22 @@ async function boot(): Promise<void> {
         return bridge ? bridge.step(dt) : 0
       },
       sync: (now: number) => {
+        if (!bridge) return
         syncHandle?.sync?.(bridge, now)
+        try {
+          const transforms = bridge.transforms
+          if (!transforms || transforms.length < 14) return
+          audioHandle?.setListenerTransform?.(
+            transforms[8] ?? 0,
+            transforms[9] ?? 0,
+            transforms[10] ?? 0,
+            transforms[11] ?? 0,
+            transforms[12] ?? 0,
+            transforms[13] ?? 0,
+          )
+        } catch {
+          /* audio listener unavailable */
+        }
       },
       render: () => {
         rendererHandle?.render?.()
@@ -619,9 +642,13 @@ async function boot(): Promise<void> {
 
 onMounted(() => {
   if (typeof window === 'undefined') return
+  try {
+    inputMode.value = window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm'
+  } catch {
+    inputMode.value = 'kbm'
+  }
   saveState.value = loadSave()
-  inputMode.value = window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm'
-  debugEnabled.value = new URLSearchParams(window.location.search).has('debug')
+  debugEnabled.value = new URLSearchParams(window.location.search).get('debug') === '1'
   rotateQuery = window.matchMedia('(orientation: portrait) and (pointer: coarse)')
   applyRotate()
   rotateQuery.addEventListener('change', applyRotate)
