@@ -1,6 +1,11 @@
 export default defineNuxtConfig({
   ssr: false,
   compatibilityDate: '2026-01-01',
+  vite: {
+    resolve: {
+      extensions: ['.ts', '.tsx', '.mts', '.mjs', '.js', '.jsx', '.json', '.vue'],
+    },
+  },
   app: {
     head: {
       title: 'Komplek D',

@@ -3,7 +3,11 @@ import * as THREE from 'three'
 /* @ts-ignore */
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 /* @ts-ignore */
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js'
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+/* @ts-ignore */
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+/* @ts-ignore */
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
 export interface Block1Assets {
   world: any | null
@@ -245,27 +249,90 @@ async function loadGltfScene(loader: any, url: string, cast: boolean, receive: b
   return scene
 }
 
-async function loadTexture(loader: any, url: string): Promise<any> {
-  const tex: any = await loader.loadAsync(url)
-  try {
-    tex.colorSpace = THREE.SRGBColorSpace
-  } catch {
-    /* ignore */
+async function loadTexture(loader: any, ktx2Loader: any, url: string): Promise<any> {
+  const useKtx2 = /\.ktx2(?:$|[?#])/i.test(url)
+  const tex: any = useKtx2 && ktx2Loader ? await ktx2Loader.loadAsync(url) : await loader.loadAsync(url)
+  if (!useKtx2) {
+    try {
+      tex.colorSpace = THREE.SRGBColorSpace
+    } catch {
+      void 0
+    }
   }
   try {
     tex.anisotropy = 4
   } catch {
-    /* ignore */
+    void 0
   }
   return tex
 }
 
+async function loadLightmap(loader: any, ktx2Loader: any, url: string): Promise<any> {
+  const texture: any = await loadTexture(loader, ktx2Loader, url)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.flipY = false
+  texture.channel = 1
+  texture.needsUpdate = true
+  return texture
+}
+
+function attachLightmap(world: any, nodeName: string, texture: any): boolean {
+  if (!world || !texture || typeof world.getObjectByName !== 'function') return false
+  const target: any = world.getObjectByName(nodeName)
+  if (!target || typeof target.traverse !== 'function') return false
+  let attached = false
+  const lightmapMaterials = new Map<any, any>()
+  target.traverse((node: any) => {
+    if (!node?.isMesh || !node.geometry?.attributes?.uv1 || !node.material) return
+    const sourceMaterials: any[] = Array.isArray(node.material) ? node.material : [node.material]
+    const materials = sourceMaterials.map((material: any) => {
+      if (!material || typeof material.clone !== 'function') return material
+      let lightmapMaterial = lightmapMaterials.get(material)
+      if (!lightmapMaterial) {
+        lightmapMaterial = material.clone()
+        lightmapMaterial.lightMap = texture
+        lightmapMaterial.lightMapIntensity = 1
+        lightmapMaterial.needsUpdate = true
+        lightmapMaterials.set(material, lightmapMaterial)
+      }
+      attached = true
+      return lightmapMaterial
+    })
+    node.material = Array.isArray(node.material) ? materials : materials[0]
+  })
+  return attached
+}
+
 export async function loadBlock1Assets(
   onProgress?: (label: string, pct: number) => void,
+  renderer?: any,
 ): Promise<Block1Assets> {
   const gltfLoader: any = new GLTFLoader()
   const texLoader: any = new THREE.TextureLoader()
-  const rgbeLoader: any = new RGBELoader()
+  const hdrLoader: any = new HDRLoader()
+  gltfLoader.setMeshoptDecoder(MeshoptDecoder)
+  let ktx2Loader: any = null
+  let ktx2Used = false
+  if (renderer) {
+    try {
+      ktx2Loader = new KTX2Loader()
+      ktx2Loader.setWorkerLimit(2)
+      ktx2Loader.detectSupport(renderer)
+      const loadKtx2 = ktx2Loader.load.bind(ktx2Loader)
+      ktx2Loader.load = (...args: any[]) => {
+        ktx2Used = true
+        return loadKtx2(...args)
+      }
+      gltfLoader.setKTX2Loader(ktx2Loader)
+    } catch {
+      try {
+        ktx2Loader?.dispose?.()
+      } catch {
+        void 0
+      }
+      ktx2Loader = null
+    }
+  }
 
   const report = (label: string, pct: number): void => {
     try {
@@ -276,7 +343,7 @@ export async function loadBlock1Assets(
   }
 
   let done = 0
-  const total = 20
+  const total = 22
   const tick = (label: string): void => {
     done += 1
     report(label, Math.round((done / total) * 100))
@@ -332,7 +399,7 @@ export async function loadBlock1Assets(
 
   let blobTex: any = null
   try {
-    blobTex = await loadTexture(texLoader, `${BASE}/tex/blob_shadow.png`)
+    blobTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/blob_shadow.png`)
   } catch {
     blobTex = null
   }
@@ -340,7 +407,7 @@ export async function loadBlock1Assets(
 
   let ringTex: any = null
   try {
-    ringTex = await loadTexture(texLoader, `${BASE}/tex/telegraph_ring.png`)
+    ringTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/telegraph_ring.png`)
   } catch {
     ringTex = null
   }
@@ -348,7 +415,7 @@ export async function loadBlock1Assets(
 
   let laneTex: any = null
   try {
-    laneTex = await loadTexture(texLoader, `${BASE}/tex/telegraph_lane.png`)
+    laneTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/telegraph_lane.png`)
   } catch {
     laneTex = null
   }
@@ -356,7 +423,7 @@ export async function loadBlock1Assets(
 
   let beaconTex: any = null
   try {
-    beaconTex = await loadTexture(texLoader, `${BASE}/tex/coin_beacon.png`)
+    beaconTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/coin_beacon.png`)
   } catch {
     beaconTex = null
   }
@@ -364,7 +431,7 @@ export async function loadBlock1Assets(
 
   let envTex: any = null
   try {
-    envTex = await rgbeLoader.loadAsync(`${BASE}/env_afternoon.hdr`)
+    envTex = await hdrLoader.loadAsync(`${BASE}/env_afternoon.hdr`)
     try {
       envTex.mapping = THREE.EquirectangularReflectionMapping
     } catch {
@@ -375,6 +442,22 @@ export async function loadBlock1Assets(
   }
   tick('env_afternoon.hdr')
 
+  let cafeLightmap: any = null
+  try {
+    cafeLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/cafe_lightmap.png`)
+  } catch {
+    cafeLightmap = null
+  }
+  tick('cafe_lightmap.png')
+
+  let courtLightmap: any = null
+  try {
+    courtLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/court_lightmap.png`)
+  } catch {
+    courtLightmap = null
+  }
+  tick('court_lightmap.png')
+
   let world: any = null
   try {
     world = await loadGltfScene(gltfLoader, `${BASE}/block1.glb`, true, true)
@@ -383,7 +466,20 @@ export async function loadBlock1Assets(
   }
   tick('block1.glb')
 
-  if (world) tuneWorldMaterials(world)
+  if (ktx2Used) {
+    try {
+      ktx2Loader?.dispose?.()
+    } catch {
+      void 0
+    }
+  }
+  ktx2Loader = null
+
+  if (world) {
+    tuneWorldMaterials(world)
+    attachLightmap(world, 'cafe_shell', cafeLightmap)
+    attachLightmap(world, 'basketball_court', courtLightmap)
+  }
 
   report('done', 100)
 

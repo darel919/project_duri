@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 /* @ts-ignore */
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js'
+import { SHADOW_FRUSTUM_WIDTH, SHADOW_MAP_SIZE } from './renderer'
 import type { RendererHandle } from './renderer'
 import type { Block1Assets } from './assets'
 import type { SimBridge } from './bridge'
@@ -34,6 +35,24 @@ const KIND_R: number[] = [0.85, 0.55, 1.0, 0.4]
 const KIND_G: number[] = [0.78, 0.8, 0.75, 0.6]
 const KIND_B: number[] = [0.62, 1.0, 0.3, 0.35]
 const KIND_GRAVITY: number[] = [1.5, 7, 2, 0.9]
+const SHADOW_TEXEL_SIZE = SHADOW_FRUSTUM_WIDTH / SHADOW_MAP_SIZE
+
+function snapShadowTarget(x: number, z: number, out: Float32Array): void {
+  const sunLength = Math.hypot(30, 45, 20)
+  const lightX = 30 / sunLength
+  const lightY = 45 / sunLength
+  const lightZ = 20 / sunLength
+  const horizontalLength = Math.hypot(lightX, lightZ)
+  const rightX = lightZ / horizontalLength
+  const rightZ = -lightX / horizontalLength
+  const upX = -lightY * lightX / horizontalLength
+  const upZ = -lightY * lightZ / horizontalLength
+  const determinant = rightX * upZ - rightZ * upX
+  const projectedX = Math.round((rightX * x + rightZ * z) / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE
+  const projectedY = Math.round((upX * x + upZ * z) / SHADOW_TEXEL_SIZE) * SHADOW_TEXEL_SIZE
+  out[0] = (projectedX * upZ - rightZ * projectedY) / determinant
+  out[1] = (rightX * projectedY - projectedX * upX) / determinant
+}
 
 function makeSoftCircleTexture(): any {
   try {
@@ -194,6 +213,13 @@ class ParticlePool {
     this.points.visible = this.alive > 0
   }
 
+  clear(): void {
+    this.alive = 0
+    this.overwrite = 0
+    this.geometry.setDrawRange(0, 0)
+    this.points.visible = false
+  }
+
   dispose(): void {
     try {
       if (this.points && this.points.parent && typeof this.points.parent.remove === 'function') this.points.parent.remove(this.points)
@@ -350,7 +376,8 @@ export class WorldSync {
   private particlePoolA: ParticlePool | null = null
   private particlePoolB: ParticlePool | null = null
   private softParticleTex: any = null
-  private canopyMaterials: any[] = []
+  private nodeMaterials: any[] = []
+  private shadowTarget: Float32Array = new Float32Array(2)
   private prevPickupKind: Uint8Array = new Uint8Array(32)
   private prevPickupX: Float32Array = new Float32Array(32)
   private prevPickupY: Float32Array = new Float32Array(32)
@@ -468,6 +495,7 @@ export class WorldSync {
       depthWrite: false,
       side: THREE.DoubleSide,
     })
+    beaconMat.name = 'coin_drop_beacon'
     this.proceduralMaterials.push(beaconMat)
     const beacon: any = new THREE.Mesh(beaconGeo, beaconMat)
     beacon.position.y = 3
@@ -508,6 +536,7 @@ export class WorldSync {
         depthWrite: false,
         side: THREE.DoubleSide,
       })
+      mat.name = 'boss_slam_telegraph_ring'
       this.proceduralMaterials.push(mat)
       const mesh: any = new THREE.Mesh(ringGeo, mat)
       mesh.visible = false
@@ -532,6 +561,7 @@ export class WorldSync {
       depthWrite: false,
       side: THREE.DoubleSide,
     })
+    this.laneMaterial.name = 'boss_telegraph_lane'
     this.proceduralMaterials.push(this.laneMaterial)
     this.laneMesh = new THREE.Mesh(laneGeo, this.laneMaterial)
     this.laneMesh.visible = false
@@ -571,7 +601,7 @@ export class WorldSync {
     this.roots.push(this.bossBlob)
 
     try {
-      this.softParticleTex = makeSoftCircleTexture()
+      this.softParticleTex = this.handle.renderer?.isWebGPURenderer === true ? null : makeSoftCircleTexture()
       const normalPool = new ParticlePool(PARTICLE_CAPACITY, 0.5, false, this.softParticleTex)
       this.particlePoolA = normalPool
       normalPool.points.renderOrder = 6
@@ -586,7 +616,10 @@ export class WorldSync {
       this.particlePoolA = null
       this.particlePoolB = null
     }
-    this.applyCanopySway(world)
+    const nodeMaterialsReady = this.applyTslMaterials(world)
+    scene.userData = scene.userData || {}
+    scene.userData.pdNodeMaterialsReady = nodeMaterialsReady
+    scene.userData.pdWarmupVfx = { prepare: () => this.prepareWarmupVfx() }
   }
 
   private makeToolMesh(template: any, parent: any): any {
@@ -614,6 +647,7 @@ export class WorldSync {
       opacity: 0.35,
       depthWrite: false,
     })
+    mat.name = 'blob_shadow'
     this.proceduralMaterials.push(mat)
     const mesh: any = new THREE.Mesh(geo, mat)
     mesh.scale.set(scaleValue, 1, scaleValue)
@@ -677,103 +711,170 @@ export class WorldSync {
     }
   }
 
-  private applyCanopySway(world: any): void {
-    if (!world || typeof world.traverse !== 'function') return
-    void (async (): Promise<void> => {
+  private applyTslMaterials(world: any): Promise<void> {
+    const renderer: any = this.handle.renderer
+    const scene: any = this.handle.scene
+    if (!world || !renderer?.backend || typeof scene?.traverse !== 'function') return Promise.resolve()
+    return (async (): Promise<void> => {
       try {
-        const rendererAny: any = this.handle.renderer
-        const hasNodeBackend = Boolean(rendererAny && rendererAny.backend)
-        if (this.handle.backend !== 'webgpu' && !hasNodeBackend) return
-        const webgpuSpec: string = 'three/webgpu'
-        const tslSpec: string = 'three/tsl'
-        const wg: any = await import(webgpuSpec)
-        const tsl: any = await import(tslSpec)
+        const [wg, tsl]: any[] = await Promise.all([import('three/webgpu'), import('three/tsl')])
         if (this.disposed) return
-        const MatCtor: any = wg.MeshStandardNodeMaterial || wg.MeshBasicNodeMaterial
-        if (typeof MatCtor !== 'function') return
-        const positionLocal: any = tsl.positionLocal
-        const normalLocal: any = tsl.normalLocal
-        const timeNode: any = tsl.time
-        const sinNode: any = tsl.sin
-        const smoothstepNode: any = tsl.smoothstep
-        const floatNode: any = tsl.float
-        const colorFn: any = tsl.color
-        if (!positionLocal || !normalLocal || !timeNode || typeof sinNode !== 'function' || typeof smoothstepNode !== 'function') return
-        const makeSwayMaterial = (original: any, phaseBias: number): any => {
-          const mat: any = new MatCtor()
-          try {
-            let hex = 0x527a45
-            const col: any = original?.color
-            if (col && typeof col.getHex === 'function') hex = col.getHex()
-            if (typeof colorFn === 'function') mat.colorNode = colorFn(hex)
-          } catch {
-            /* ignore */
+        const BasicCtor: any = wg.MeshBasicNodeMaterial
+        const StandardCtor: any = wg.MeshStandardNodeMaterial
+        if (typeof BasicCtor !== 'function' || typeof StandardCtor !== 'function') return
+        const materialCache = new Map<any, any>()
+        const replacedMaterials = new Set<any>()
+        const textureSlots = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'lightMap', 'emissiveMap', 'alphaMap']
+        const copyCommon = (original: any, material: any, includeMap: boolean): void => {
+          material.name = original.name || ''
+          if (original.color && material.color?.copy) material.color.copy(original.color)
+          if (includeMap && original.map) material.map = original.map
+          for (const key of textureSlots) {
+            if (original[key]) material[key] = original[key]
           }
-          try {
-            if (original?.map) mat.map = original.map
-          } catch {
-            /* ignore */
-          }
-          try {
-            if (typeof original?.roughness === 'number') mat.roughness = original.roughness
-          } catch {
-            /* ignore */
-          }
-          try {
-            if (typeof original?.metalness === 'number') mat.metalness = original.metalness
-          } catch {
-            /* ignore */
-          }
-          try {
-            if (typeof original?.side === 'number') mat.side = original.side
-          } catch {
-            /* ignore */
-          }
-          try {
-            const biasNode: any = typeof floatNode === 'function' ? floatNode(phaseBias) : phaseBias
-            const phase: any = positionLocal.x.mul(0.35).add(positionLocal.z.mul(0.21)).add(biasNode)
-            const gate: any = smoothstepNode(1.5, 4.5, positionLocal.y)
-            const wave: any = sinNode(timeNode.mul(1.4).add(phase)).mul(0.06).mul(gate)
-            mat.positionNode = positionLocal.add(normalLocal.mul(wave))
-          } catch {
-            /* ignore */
-          }
-          return mat
+          if (typeof original.opacity === 'number') material.opacity = original.opacity
+          if (typeof original.roughness === 'number' && 'roughness' in material) material.roughness = original.roughness
+          if (typeof original.metalness === 'number' && 'metalness' in material) material.metalness = original.metalness
+          if (typeof original.side === 'number') material.side = original.side
+          if (typeof original.transparent === 'boolean') material.transparent = original.transparent
+          if (typeof original.depthWrite === 'boolean') material.depthWrite = original.depthWrite
+          if (typeof original.alphaTest === 'number') material.alphaTest = original.alphaTest
+          if (typeof original.envMapIntensity === 'number') material.envMapIntensity = original.envMapIntensity
+          if (typeof original.lightMapIntensity === 'number') material.lightMapIntensity = original.lightMapIntensity
+          if (typeof original.blending === 'number') material.blending = original.blending
+          material.vertexColors = original.vertexColors
         }
-        const shared: Record<string, any> = {}
-        const sharedFor = (matName: string, original: any): any => {
-          if (!shared[matName]) {
-            shared[matName] = makeSwayMaterial(original, matName === 'canopy_b' ? 1.7 : 0)
-            this.canopyMaterials.push(shared[matName])
-          }
-          return shared[matName]
+        const effectFor = (name: string): string | null => {
+          if (name === 'canopy_a' || name === 'canopy_b') return 'canopy'
+          if (name === 'blob_shadow') return 'blob'
+          if (name === 'coin_drop_beacon' || name === 'boss_slam_telegraph_ring' || name === 'boss_telegraph_lane') return 'pulse'
+          if (name.includes('puddle') || name.includes('asphalt') || name.includes('court')) return 'wet'
+          if (name.includes('glass')) return 'glass'
+          return null
         }
-        world.traverse((node: any) => {
-          if (this.disposed) return
-          if (!node || !node.isMesh || !node.material) return
-          const originalMat: any = node.material
-          if (Array.isArray(originalMat)) {
-            let replaced = false
-            const nextMats: any[] = originalMat.map((entryMat: any) => {
-              const entryName: string = entryMat && typeof entryMat.name === 'string' ? entryMat.name : ''
-              if (entryName === 'canopy_a' || entryName === 'canopy_b') {
-                replaced = true
-                return sharedFor(entryName, entryMat)
-              }
-              return entryMat
-            })
-            if (replaced) node.material = nextMats
+        const createNodeMaterial = (original: any, effect: string): any => {
+          const basic = effect === 'blob' || effect === 'pulse'
+          const material: any = new (basic ? BasicCtor : StandardCtor)()
+          copyCommon(original, material, effect !== 'glass')
+          if (!original.map && original.color && typeof tsl.color === 'function') material.colorNode = tsl.color(original.color)
+          if (effect === 'blob') {
+            material.opacityNode = tsl.float(typeof original.opacity === 'number' ? original.opacity : 0.35)
+          } else if (effect === 'pulse') {
+            const opacity = typeof original.opacity === 'number' ? original.opacity : 0.45
+            material.opacityNode = tsl.float(opacity).mul(tsl.sin(tsl.time.mul(2.8)).mul(0.12).add(0.88))
+          } else if (effect === 'canopy') {
+            const phaseBias = original.name === 'canopy_b' ? 1.7 : 0
+            const positionLocal: any = tsl.positionLocal
+            const normalLocal: any = tsl.normalLocal
+            const phase = positionLocal.x.mul(0.35).add(positionLocal.z.mul(0.21)).add(tsl.float(phaseBias))
+            const gate = tsl.smoothstep(1.5, 4.5, positionLocal.y)
+            const wave = tsl.sin(tsl.time.mul(1.4).add(phase)).mul(0.06).mul(gate)
+            material.positionNode = positionLocal.add(normalLocal.mul(wave))
+          } else if (effect === 'wet') {
+            const view = tsl.normalize(tsl.cameraPosition.sub(tsl.positionWorld))
+            const facing = tsl.saturate(tsl.abs(tsl.dot(tsl.normalWorld, view)))
+            const fresnel = tsl.pow(tsl.oneMinus(facing), 4)
+            const roughness = typeof original.roughness === 'number' ? original.roughness : 0.4
+            material.roughnessNode = tsl.mix(tsl.float(roughness), tsl.float(Math.max(0.1, roughness * 0.45)), fresnel.mul(0.35))
+            material.envMapIntensity = Math.max(1.1, material.envMapIntensity || 0.8)
+          } else if (effect === 'glass') {
+            const view = tsl.normalize(tsl.cameraPosition.sub(tsl.positionWorld))
+            const facing = tsl.saturate(tsl.abs(tsl.dot(tsl.normalWorld, view)))
+            const fresnel = tsl.pow(tsl.oneMinus(facing), 3)
+            const tint = tsl.color(0x8fbfc6)
+            const base = original.map
+              ? tsl.texture(original.map, tsl.uv()).rgb.mul(tsl.color(original.color || 0xffffff))
+              : tsl.color(original.color || 0x6f9ca8)
+            material.colorNode = tsl.mix(base, tint, fresnel.mul(0.55))
+            const opacity = typeof original.opacity === 'number' ? original.opacity : 0.85
+            material.opacityNode = tsl.float(opacity).mul(fresnel.mul(0.25).add(0.75))
+            material.transparent = true
+            material.roughness = typeof original.roughness === 'number' ? original.roughness : 0.2
+          }
+          material.needsUpdate = true
+          this.nodeMaterials.push(material)
+          return material
+        }
+        const materialFor = (original: any): any => {
+          const name = String(original?.name || '').toLowerCase()
+          const effect = effectFor(name)
+          if (!effect) return original
+          let material = materialCache.get(original)
+          if (!material) {
+            material = createNodeMaterial(original, effect)
+            materialCache.set(original, material)
+            replacedMaterials.add(original)
+          }
+          return material
+        }
+        scene.traverse((node: any) => {
+          if (this.disposed || !node?.isMesh || !node.material) return
+          if (Array.isArray(node.material)) {
+            const nextMaterials = node.material.map((material: any) => materialFor(material))
+            if (nextMaterials.some((material: any, index: number) => material !== node.material[index])) node.material = nextMaterials
             return
           }
-          const matName: string = typeof originalMat.name === 'string' ? originalMat.name : ''
-          if (matName === 'canopy_a' || matName === 'canopy_b') {
-            node.material = sharedFor(matName, originalMat)
-          }
+          const nextMaterial = materialFor(node.material)
+          if (nextMaterial !== node.material) node.material = nextMaterial
         })
+        for (const material of replacedMaterials) {
+          try {
+            material.dispose?.()
+          } catch {
+            void 0
+          }
+        }
       } catch {
-        /* ignore */
+        void 0
       }
     })()
+  }
+
+  private prepareWarmupVfx(): () => void {
+    const ring: any = this.ringMeshes[0]
+    const objects: any[] = [ring, this.laneMesh, this.coinDropGroup, this.particlePoolA?.points, this.particlePoolB?.points].filter(Boolean)
+    const snapshots = objects.map((object: any) => ({
+      object,
+      visible: object.visible,
+      position: object.position.clone(),
+      scale: object.scale.clone(),
+      rotation: object.rotation.clone(),
+    }))
+    if (ring) {
+      ring.visible = true
+      ring.position.set(0, 0.04, -2)
+      ring.scale.setScalar(3.5)
+    }
+    if (this.laneMesh) {
+      this.laneMesh.visible = true
+      this.laneMesh.position.set(0, 0.05, -4)
+      this.laneMesh.scale.set(5, 1, 2)
+    }
+    if (this.coinDropGroup) {
+      this.coinDropGroup.visible = true
+      this.coinDropGroup.position.set(2, 0, -2)
+      this.coinDropGroup.scale.setScalar(1.4)
+    }
+    for (let index = 0; index < 8; index += 1) {
+      const step = index / 7
+      this.particlePoolA?.spawn(-1.6 + step * 1.2, 0.7 + step * 0.6, -3, 2.5, 0.25, -0.5, 0.8, 1)
+    }
+    for (let index = 0; index < 18; index += 1) {
+      const angle = (index / 18) * Math.PI * 2
+      this.particlePoolB?.spawn(Math.cos(angle) * 0.5, 0.5, -2.5 + Math.sin(angle) * 0.5, Math.cos(angle) * 1.3, 1.4, Math.sin(angle) * 1.3, 0.8, 2)
+    }
+    this.particlePoolA?.update(0)
+    this.particlePoolB?.update(0)
+    return (): void => {
+      for (const snapshot of snapshots) {
+        snapshot.object.visible = snapshot.visible
+        snapshot.object.position.copy(snapshot.position)
+        snapshot.object.scale.copy(snapshot.scale)
+        snapshot.object.rotation.copy(snapshot.rotation)
+      }
+      this.particlePoolA?.clear()
+      this.particlePoolB?.clear()
+    }
   }
 
   sync(bridge: SimBridge, nowMs: number): void {
@@ -1160,9 +1261,10 @@ export class WorldSync {
     }
 
     const sun: any = this.handle.sun
-    if (sun) {
-      const snappedX = Math.round(px)
-      const snappedZ = Math.round(pz)
+    if (sun && Number.isFinite(px) && Number.isFinite(pz)) {
+      snapShadowTarget(px, pz, this.shadowTarget)
+      const snappedX = this.shadowTarget[0] as number
+      const snappedZ = this.shadowTarget[1] as number
       try {
         if (sun.target) sun.target.position.set(snappedX, 0, snappedZ)
         sun.position.set(snappedX + 30, 45, snappedZ + 20)
@@ -1195,6 +1297,8 @@ export class WorldSync {
     if (this.disposed) return
     this.disposed = true
     const scene: any = this.handle?.scene
+    if (scene?.userData?.pdWarmupVfx?.prepare) delete scene.userData.pdWarmupVfx
+    if (scene?.userData?.pdNodeMaterialsReady) delete scene.userData.pdNodeMaterialsReady
     for (const root of this.roots) {
       try {
         if (root && root.parent && typeof root.parent.remove === 'function') root.parent.remove(root)
@@ -1243,14 +1347,14 @@ export class WorldSync {
       /* ignore */
     }
     this.softParticleTex = null
-    for (const canopyMat of this.canopyMaterials) {
+    for (const nodeMaterial of this.nodeMaterials) {
       try {
-        canopyMat?.dispose?.()
+        nodeMaterial?.dispose?.()
       } catch {
         /* ignore */
       }
     }
-    this.canopyMaterials.length = 0
+    this.nodeMaterials.length = 0
     for (const geo of this.proceduralGeometries) {
       try {
         geo?.dispose?.()
