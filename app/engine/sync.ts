@@ -27,12 +27,22 @@ type TreeShadowGroup = {
   indexArray: Uint32Array
 }
 
-type ProjectileSlot = {
-  group: any
-  children: Array<{ kind: number; node: any }>
+type ProjectileBatch = {
+  kind: number
+  mesh: any
+  localMatrix: any
+}
+
+type PickupBatch = {
+  kind: number
+  region: number
+  mesh: any
+  localMatrix: any
 }
 
 const MONKEY_CLIPS: string[] = ['idle', 'idle', 'alert', 'chase', 'melee', 'halt', 'distracted', 'stunned', 'lob']
+const PICKUP_BATCH_REGION_SIZE = 32
+const PICKUP_BATCH_REGION_COUNT = 8
 const PLAYER_CLIPS: string[] = ['idle', 'run', 'jump']
 const LANE_COLORS: number[] = [0xe83a30, 0xe87a30, 0xd94fd9, 0xe83a30, 0x8a4fe8, 0xe8a62e]
 const PROJECTILE_KINDS: number[] = [1, 4, 5, 6, 7]
@@ -371,14 +381,22 @@ export class WorldSync {
   private toolBlaster: any
   private toolMegaphone: any
   private monkeyRigs: MonkeyRig[] = []
-  private pickupGroups: any[] = []
+  private pickupBatches: PickupBatch[] = []
+  private pickupBatchesByRegion: PickupBatch[][][] = Array.from({ length: 5 }, () => Array.from({ length: PICKUP_BATCH_REGION_COUNT }, () => []))
+  private pickupCounts: Uint8Array[] = Array.from({ length: 5 }, () => new Uint8Array(PICKUP_BATCH_REGION_COUNT))
+  private pickupTransform: any = new THREE.Object3D()
+  private pickupMatrix: any = new THREE.Matrix4()
   private coinDropGroup: any
   private gateMesh: any
   private gateMaterial: any
   private ringMeshes: any[] = []
   private laneMesh: any
   private laneMaterial: any
-  private projectileSlots: ProjectileSlot[] = []
+  private projectileBatches: ProjectileBatch[] = []
+  private projectileBatchesByKind: ProjectileBatch[][] = Array.from({ length: 8 }, () => [])
+  private projectileCounts: Uint8Array = new Uint8Array(8)
+  private projectileTransform: any = new THREE.Object3D()
+  private projectileMatrix: any = new THREE.Matrix4()
   private blobInstances: any
   private blobTransform: any = new THREE.Object3D()
   private treeShadowGroups: TreeShadowGroup[] = []
@@ -476,23 +494,53 @@ export class WorldSync {
       this.monkeyRigs.push({ root, rig })
     }
 
-    for (let i = 0; i < 32; i += 1) {
-      const kind = expectedPickupKind(i)
-      if (kind === 0) {
-        this.pickupGroups.push(null)
-        continue
+    const pickupTemplates: Record<number, any> = {
+      1: assets.props?.snackCoin,
+      2: assets.props?.supplyCrate,
+      3: assets.props?.staminaMango,
+      4: assets.props?.courtCoconut,
+    }
+    for (const kind of [1, 2, 3, 4]) {
+      const template = pickupTemplates[kind]
+      if (!template) continue
+      template.updateMatrixWorld(true)
+      const inverseRoot = new THREE.Matrix4().copy(template.matrixWorld).invert()
+      const sources: Array<{ name: string; geometry: any; material: any; renderOrder: number; layerMask: number; localMatrix: any }> = []
+      template.traverse((source: any) => {
+        if (!source?.isMesh || !source.geometry || !source.material) return
+        sources.push({
+          name: source.name,
+          geometry: source.geometry,
+          material: source.material,
+          renderOrder: source.renderOrder,
+          layerMask: source.layers.mask,
+          localMatrix: new THREE.Matrix4().multiplyMatrices(inverseRoot, source.matrixWorld),
+        })
+      })
+      for (let region = 0; region < PICKUP_BATCH_REGION_COUNT; region += 1) {
+        for (const source of sources) {
+          const mesh: any = new THREE.InstancedMesh(source.geometry, source.material, 32)
+          mesh.name = `pickup-${kind}-${region}-${source.name}`
+          mesh.count = 0
+          mesh.visible = false
+          mesh.frustumCulled = true
+          mesh.castShadow = true
+          mesh.receiveShadow = true
+          mesh.renderOrder = source.renderOrder
+          mesh.layers.mask = source.layerMask
+          mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+          scene.add(mesh)
+          this.roots.push(mesh)
+          const batch: PickupBatch = {
+            kind,
+            region,
+            mesh,
+            localMatrix: source.localMatrix,
+          }
+          this.pickupBatches.push(batch)
+          this.pickupBatchesByRegion[kind]?.[region]?.push(batch)
+        }
       }
-      let template: any = null
-      if (kind === 1) template = assets.props?.snackCoin
-      else if (kind === 2) template = assets.props?.supplyCrate
-      else if (kind === 3) template = assets.props?.staminaMango
-      else template = assets.props?.courtCoconut
-      const node: any = cloneTemplate(template)
-      setCastReceive(node, true, true)
-      node.visible = false
-      scene.add(node)
-      this.roots.push(node)
-      this.pickupGroups.push(node)
     }
 
     this.coinDropGroup = new THREE.Group()
@@ -591,20 +639,33 @@ export class WorldSync {
       6: assets.props?.courtCoconut,
       7: assets.props?.trashBin,
     }
-    for (let slotIndex = 0; slotIndex < 12; slotIndex += 1) {
-      const group: any = new THREE.Group()
-      const children: Array<{ kind: number; node: any }> = []
-      for (const kind of PROJECTILE_KINDS) {
-        const node: any = cloneTemplate(projectileTemplates[kind])
-        setCastReceive(node, true, false)
-        node.visible = false
-        group.add(node)
-        children.push({ kind, node })
-      }
-      group.visible = false
-      scene.add(group)
-      this.roots.push(group)
-      this.projectileSlots.push({ group, children })
+    for (const kind of PROJECTILE_KINDS) {
+      const template = projectileTemplates[kind]
+      if (!template) continue
+      template.updateMatrixWorld(true)
+      const inverseRoot = new THREE.Matrix4().copy(template.matrixWorld).invert()
+      template.traverse((source: any) => {
+        if (!source?.isMesh || !source.geometry || !source.material) return
+        const mesh: any = new THREE.InstancedMesh(source.geometry, source.material, 12)
+        mesh.name = `projectile-${kind}-${source.name}`
+        mesh.count = 0
+        mesh.visible = false
+        mesh.frustumCulled = false
+        mesh.castShadow = true
+        mesh.receiveShadow = false
+        mesh.renderOrder = source.renderOrder
+        mesh.layers.mask = source.layers.mask
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        scene.add(mesh)
+        this.roots.push(mesh)
+        const batch: ProjectileBatch = {
+          kind,
+          mesh,
+          localMatrix: new THREE.Matrix4().multiplyMatrices(inverseRoot, source.matrixWorld),
+        }
+        this.projectileBatches.push(batch)
+        this.projectileBatchesByKind[kind]?.push(batch)
+      })
     }
 
     this.blobInstances = this.makeBlobInstances()
@@ -1167,14 +1228,12 @@ export class WorldSync {
     this.blobInstances.count = blobCount
     this.blobInstances.instanceMatrix.needsUpdate = true
 
+    for (const counts of this.pickupCounts) counts.fill(0)
     for (let i = 0; i < 32; i += 1) {
-      const node = this.pickupGroups[i]
-      if (!node) continue
       const base = i * 4
       const kindActive = Math.round(pickups[base + 3] as number)
       const expected = expectedPickupKind(i)
       const visible = kindActive !== 0 && kindActive === expected
-      node.visible = visible
       const prevPickupKindValue = this.prevPickupKind[i] as number
       if (visible) {
         this.prevPickupX[i] = pickups[base] as number
@@ -1193,10 +1252,32 @@ export class WorldSync {
       }
       this.prevPickupKind[i] = visible ? kindActive : 0
       if (!visible) continue
-      node.position.set(pickups[base] as number, pickups[base + 1] as number, pickups[base + 2] as number)
+      const region = Math.max(0, Math.min(PICKUP_BATCH_REGION_COUNT - 1, Math.floor((pickups[base] as number) / PICKUP_BATCH_REGION_SIZE)))
+      const batches = this.pickupBatchesByRegion[expected]?.[region]
+      const kindCounts = this.pickupCounts[expected]
+      const instanceIndex = kindCounts?.[region]
+      if (!batches || !kindCounts || instanceIndex === undefined || batches.length === 0) continue
+      this.pickupTransform.position.set(pickups[base] as number, pickups[base + 1] as number, pickups[base + 2] as number)
       if (expected === 1) {
-        node.rotation.set(0, nowMs * 0.002 + i, 0)
-        node.position.y = (pickups[base + 1] as number) + Math.sin(nowMs * 0.003 + i) * 0.05
+        this.pickupTransform.rotation.set(0, nowMs * 0.002 + i, 0)
+        this.pickupTransform.position.y = (pickups[base + 1] as number) + Math.sin(nowMs * 0.003 + i) * 0.05
+      } else {
+        this.pickupTransform.rotation.set(0, 0, 0)
+      }
+      this.pickupTransform.updateMatrix()
+      for (const batch of batches) {
+        this.pickupMatrix.multiplyMatrices(this.pickupTransform.matrix, batch.localMatrix)
+        batch.mesh.setMatrixAt(instanceIndex, this.pickupMatrix)
+      }
+      kindCounts[region] = instanceIndex + 1
+    }
+    for (const batch of this.pickupBatches) {
+      const count = this.pickupCounts[batch.kind]?.[batch.region] ?? 0
+      batch.mesh.count = count
+      batch.mesh.visible = count > 0
+      if (count > 0) {
+        batch.mesh.instanceMatrix.needsUpdate = true
+        batch.mesh.computeBoundingSphere()
       }
     }
 
@@ -1287,9 +1368,8 @@ export class WorldSync {
       }
     }
 
+    this.projectileCounts.fill(0)
     for (let i = 0; i < 12; i += 1) {
-      const entry = this.projectileSlots[i]
-      if (!entry) continue
       const base = slotAt(21 + i)
       const active = (transforms[base + 7] as number) > 0.5 || (transforms[base + 4] as number) > 0.5
       const kind = Math.round(transforms[base + 5] as number)
@@ -1317,13 +1397,24 @@ export class WorldSync {
         this.prevProjMoved[i] = 0
       }
       this.prevProjActive[i] = active ? 1 : 0
-      entry.group.visible = active
-      for (const child of entry.children) {
-        child.node.visible = active && child.kind === kind
-      }
       if (!active) continue
-      entry.group.position.set(transforms[base] as number, transforms[base + 1] as number, transforms[base + 2] as number)
-      entry.group.rotation.set(nowMs * 0.004 + i, nowMs * 0.005 + i, 0)
+      const batches = this.projectileBatchesByKind[kind]
+      const instanceIndex = this.projectileCounts[kind]
+      if (!batches || instanceIndex === undefined || batches.length === 0) continue
+      this.projectileTransform.position.set(transforms[base] as number, transforms[base + 1] as number, transforms[base + 2] as number)
+      this.projectileTransform.rotation.set(nowMs * 0.004 + i, nowMs * 0.005 + i, 0)
+      this.projectileTransform.updateMatrix()
+      for (const batch of batches) {
+        this.projectileMatrix.multiplyMatrices(this.projectileTransform.matrix, batch.localMatrix)
+        batch.mesh.setMatrixAt(instanceIndex, this.projectileMatrix)
+      }
+      this.projectileCounts[kind] = instanceIndex + 1
+    }
+    for (const batch of this.projectileBatches) {
+      const count = this.projectileCounts[batch.kind] ?? 0
+      batch.mesh.count = count
+      batch.mesh.visible = count > 0
+      if (count > 0) batch.mesh.instanceMatrix.needsUpdate = true
     }
 
     if ((playerAnim === 1 || skating) && playerAnim !== 2) {
@@ -1507,8 +1598,12 @@ export class WorldSync {
       }
     }
     this.monkeyRigs.length = 0
-    this.pickupGroups.length = 0
-    this.projectileSlots.length = 0
+    this.pickupBatches.length = 0
+    for (const regions of this.pickupBatchesByRegion) {
+      for (const batches of regions) batches.length = 0
+    }
+    this.projectileBatches.length = 0
+    for (const batches of this.projectileBatchesByKind) batches.length = 0
     this.ringMeshes.length = 0
     try {
       this.particlePoolA?.dispose()
