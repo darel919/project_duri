@@ -15,6 +15,7 @@ const MELEE_WINDUP: f32 = 0.35;
 const SEPARATION_RADIUS: f32 = 1.6;
 const LOSE_AGGRO_DISTANCE: f32 = 26.0;
 const ROAMER_HIBERNATE_DISTANCE: f32 = 70.0;
+const SAFE_ZONE_STANDOFF: f32 = 0.42;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MonkeyKind {
@@ -159,6 +160,8 @@ pub struct Monkey {
     pub position: [f32; 3],
     pub yaw: f32,
     patrol_anchor: [f32; 3],
+    patrol_target: [f32; 3],
+    hibernating: bool,
     state_timer: f32,
     attack_cooldown: f32,
     elevation_timer: f32,
@@ -195,6 +198,8 @@ impl Monkey {
             position,
             yaw: 0.0,
             patrol_anchor: position,
+            patrol_target: position,
+            hibernating: false,
             state_timer: 0.0,
             attack_cooldown: 0.0,
             elevation_timer: 0.0,
@@ -210,6 +215,7 @@ impl Monkey {
         self.state_timer = 0.0;
         self.elevation_timer = 0.0;
         self.distraction_eating = false;
+        self.patrol_target = self.patrol_anchor;
     }
 
     fn chase_speed(&self) -> f32 {
@@ -262,7 +268,9 @@ impl MonkeySystem {
         monkey.position = position;
         monkey.patrol_anchor = patrol_anchor;
         monkey.active = true;
+        monkey.hibernating = false;
         monkey.reset_idle();
+        monkey.patrol_target = patrol_bin(position);
         true
     }
 
@@ -275,7 +283,9 @@ impl MonkeySystem {
         monkey.position = position;
         monkey.patrol_anchor = position;
         monkey.active = true;
+        monkey.hibernating = false;
         monkey.reset_idle();
+        monkey.patrol_target = patrol_bin(position);
         true
     }
 
@@ -296,7 +306,9 @@ impl MonkeySystem {
             let monkey = &mut self.monkeys[HELPER_START + index];
             monkey.position = positions[index];
             monkey.patrol_anchor = positions[index];
+            monkey.patrol_target = patrol_bin(positions[index]);
             monkey.active = index < active_count;
+            monkey.hibernating = false;
             monkey.state = if monkey.active {
                 MonkeyState::Idle
             } else {
@@ -369,6 +381,40 @@ impl MonkeySystem {
         } else {
             0.0
         };
+        let mut rehomed = [false; ROAMER_COUNT];
+        for roamer_id in 0..ROAMER_COUNT {
+            let monkey = &mut self.monkeys[ROAMER_START + roamer_id];
+            let rehome = input.roamer_rehome_positions[roamer_id];
+            let rehome_near = horizontal_distance(rehome, input.player_position)
+                <= ROAMER_HIBERNATE_DISTANCE;
+            if monkey.hibernating {
+                if rehome_near {
+                    monkey.position = rehome;
+                    monkey.patrol_anchor = rehome;
+                    monkey.active = true;
+                    monkey.hibernating = false;
+                    monkey.reset_idle();
+                    monkey.patrol_target = patrol_bin(rehome);
+                    rehomed[roamer_id] = true;
+                }
+            } else if monkey.active
+                && horizontal_distance(monkey.position, input.player_position)
+                    > ROAMER_HIBERNATE_DISTANCE
+            {
+                if rehome_near {
+                    monkey.position = rehome;
+                    monkey.patrol_anchor = rehome;
+                    monkey.reset_idle();
+                    monkey.patrol_target = patrol_bin(rehome);
+                    rehomed[roamer_id] = true;
+                } else {
+                    monkey.active = false;
+                    monkey.hibernating = true;
+                    monkey.state = MonkeyState::Inactive;
+                    monkey.state_timer = 0.0;
+                }
+            }
+        }
         let snapshots = core::array::from_fn(|index| MonkeySample {
             position: self.monkeys[index].position,
             active: self.monkeys[index].active,
@@ -380,14 +426,7 @@ impl MonkeySystem {
                 continue;
             }
             output.active_count += 1;
-            if matches!(monkey.kind, MonkeyKind::Roamer)
-                && horizontal_distance(monkey.position, input.player_position)
-                    > ROAMER_HIBERNATE_DISTANCE
-            {
-                let roamer_id = slot - ROAMER_START;
-                monkey.position = input.roamer_rehome_positions[roamer_id];
-                monkey.patrol_anchor = monkey.position;
-                monkey.reset_idle();
+            if slot >= ROAMER_START && rehomed[slot - ROAMER_START] {
                 continue;
             }
             monkey.attack_cooldown = (monkey.attack_cooldown - dt).max(0.0);
@@ -432,24 +471,47 @@ fn step_monkey(
                 });
                 monkey.chatter_timer = 8.0 + (slot % 9) as f32;
             }
-            let detect_radius = if input.coins_carried > 50 {
-                GREED_DETECT_RADIUS
-            } else {
-                DETECT_RADIUS
-            };
-            if let Some(decoy) = input.decoy_position {
-                if horizontal_distance(monkey.position, decoy) <= 11.0 {
-                    start_distraction(monkey, decoy);
+            if !player_safe {
+                let detect_radius = if input.coins_carried > 50 {
+                    GREED_DETECT_RADIUS
+                } else {
+                    DETECT_RADIUS
+                };
+                if let Some(decoy) = input.decoy_position {
+                    if horizontal_distance(monkey.position, decoy) <= 11.0 {
+                        start_distraction(monkey, decoy);
+                        return;
+                    }
+                }
+                if player_distance <= detect_radius {
+                    face(monkey, input.player_position);
+                    monkey.state = MonkeyState::Alert;
+                    monkey.state_timer = 0.45;
                     return;
                 }
             }
-            if player_distance <= detect_radius {
-                face(monkey, input.player_position);
-                monkey.state = MonkeyState::Alert;
-                monkey.state_timer = 0.45;
-            } else if move_toward(
+            if monkey.state_timer > 0.0 {
+                monkey.state_timer = (monkey.state_timer - dt).max(0.0);
+                if monkey.state_timer > 0.0 {
+                    return;
+                }
+                monkey.patrol_target = if horizontal_distance(
+                    monkey.patrol_target,
+                    monkey.patrol_anchor,
+                ) <= 0.5
+                {
+                    patrol_bin(monkey.patrol_anchor)
+                } else {
+                    monkey.patrol_anchor
+                };
+            }
+            if horizontal_distance(monkey.position, monkey.patrol_target) <= 0.5 {
+                monkey.state_timer = 1.0;
+                return;
+            }
+            if move_toward(
                 monkey,
-                monkey.patrol_anchor,
+                monkey.patrol_target,
                 1.2,
                 dt,
                 slot,
@@ -461,6 +523,19 @@ fn step_monkey(
             }
         }
         MonkeyState::Alert => {
+            if player_safe {
+                enter_boundary_halt(monkey);
+                step_boundary_halt(
+                    monkey,
+                    slot,
+                    dt,
+                    true,
+                    safe_zone,
+                    snapshots,
+                    resolve_movement,
+                );
+                return;
+            }
             face(monkey, input.player_position);
             monkey.state_timer -= dt;
             if monkey.state_timer <= 0.0 {
@@ -470,7 +545,15 @@ fn step_monkey(
         MonkeyState::Chase => {
             if player_safe {
                 enter_boundary_halt(monkey);
-                pace_boundary(monkey, slot, dt, safe_zone, resolve_movement);
+                step_boundary_halt(
+                    monkey,
+                    slot,
+                    dt,
+                    true,
+                    safe_zone,
+                    snapshots,
+                    resolve_movement,
+                );
                 return;
             }
             if let Some(decoy) = input.decoy_position {
@@ -501,7 +584,7 @@ fn step_monkey(
                 monkey.reset_idle();
                 return;
             }
-            if player_distance <= MELEE_RANGE && monkey.attack_cooldown <= 0.0 {
+            if !elevated && player_distance <= MELEE_RANGE && monkey.attack_cooldown <= 0.0 {
                 face(monkey, input.player_position);
                 monkey.state = MonkeyState::Melee;
                 monkey.state_timer = MELEE_WINDUP;
@@ -538,15 +621,15 @@ fn step_monkey(
             }
         }
         MonkeyState::BoundaryHalt => {
-            if !player_safe {
-                monkey.state = MonkeyState::Chase;
-                return;
-            }
-            monkey.state_timer -= dt;
-            pace_boundary(monkey, slot, dt, safe_zone, resolve_movement);
-            if monkey.state_timer <= 0.0 {
-                monkey.reset_idle();
-            }
+            step_boundary_halt(
+                monkey,
+                slot,
+                dt,
+                player_safe,
+                safe_zone,
+                snapshots,
+                resolve_movement,
+            );
         }
         MonkeyState::Distracted => {
             if !monkey.distraction_eating {
@@ -585,6 +668,19 @@ fn step_monkey(
             }
         }
         MonkeyState::AntiCheeseLob => {
+            if player_safe {
+                enter_boundary_halt(monkey);
+                step_boundary_halt(
+                    monkey,
+                    slot,
+                    dt,
+                    true,
+                    safe_zone,
+                    snapshots,
+                    resolve_movement,
+                );
+                return;
+            }
             if !elevated_for_lob(monkey.position, input.player_position) {
                 monkey.state = MonkeyState::Chase;
                 monkey.elevation_timer = 0.0;
@@ -610,9 +706,87 @@ fn start_distraction(monkey: &mut Monkey, target: [f32; 3]) {
     monkey.state_timer = 0.0;
 }
 
+fn patrol_bin(anchor: [f32; 3]) -> [f32; 3] {
+    crate::world::BOUNTY_BINS
+        .into_iter()
+        .min_by(|&left, &right| {
+            horizontal_distance(left, anchor).total_cmp(&horizontal_distance(right, anchor))
+        })
+        .unwrap_or(anchor)
+}
+
 fn enter_boundary_halt(monkey: &mut Monkey) {
     monkey.state = MonkeyState::BoundaryHalt;
-    monkey.state_timer = 3.0;
+    monkey.state_timer = 0.0;
+}
+
+fn step_boundary_halt(
+    monkey: &mut Monkey,
+    slot: usize,
+    dt: f32,
+    player_safe: bool,
+    safe_zone: SafeZone2d,
+    snapshots: &[MonkeySample; MAX_MONKEYS],
+    resolve_movement: &mut impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],
+) {
+    if !player_safe {
+        monkey.state = MonkeyState::Chase;
+        monkey.state_timer = 0.0;
+        return;
+    }
+    let target = boundary_target(monkey.position, safe_zone);
+    if horizontal_distance(monkey.position, target) > 0.5 {
+        move_toward(
+            monkey,
+            target,
+            monkey.chase_speed(),
+            dt,
+            slot,
+            snapshots,
+            safe_zone,
+            resolve_movement,
+        );
+        return;
+    }
+    if monkey.state_timer == 0.0 {
+        monkey.state_timer = 3.0;
+    }
+    monkey.state_timer = (monkey.state_timer - dt).max(0.0);
+    pace_boundary(monkey, slot, dt, safe_zone, resolve_movement);
+    if monkey.state_timer == 0.0 {
+        monkey.reset_idle();
+    }
+}
+
+fn boundary_target(position: [f32; 3], zone: SafeZone2d) -> [f32; 3] {
+    let local = zone.local_position(position);
+    let candidates = [
+        zone.world_position(
+            -zone.hx - SAFE_ZONE_STANDOFF,
+            local[1].clamp(-zone.hz, zone.hz),
+        ),
+        zone.world_position(
+            zone.hx + SAFE_ZONE_STANDOFF,
+            local[1].clamp(-zone.hz, zone.hz),
+        ),
+        zone.world_position(
+            local[0].clamp(-zone.hx, zone.hx),
+            -zone.hz - SAFE_ZONE_STANDOFF,
+        ),
+        zone.world_position(
+            local[0].clamp(-zone.hx, zone.hx),
+            zone.hz + SAFE_ZONE_STANDOFF,
+        ),
+    ];
+    let [x, z] = candidates
+        .into_iter()
+        .min_by(|left, right| {
+            let left_distance = (position[0] - left[0]).hypot(position[2] - left[1]);
+            let right_distance = (position[0] - right[0]).hypot(position[2] - right[1]);
+            left_distance.total_cmp(&right_distance)
+        })
+        .unwrap_or([position[0], position[2]]);
+    [x, position[1], z]
 }
 
 fn move_toward(
@@ -779,9 +953,84 @@ mod tests {
         let mut state = input([0.0; 3]);
         state.roamer_rehome_positions[0] = [10.0, 0.0, 0.0];
         system.step(0.016, state, safe_zone());
-        assert_eq!(system.monkeys()[0].position, [100.0, 0.0, 0.0]);
+        assert!(horizontal_distance(system.monkeys()[0].position, state.player_position) > 70.0);
         assert_eq!(system.monkeys()[ROAMER_START].position, [10.0, 0.0, 0.0]);
         assert!(system.monkeys()[0].active);
+    }
+
+    #[test]
+    fn safe_zone_halt_moves_chasing_monkeys_to_the_lawn_edge() {
+        let mut system = MonkeySystem::new(3);
+        assert!(system.configure_roamer(0, [10.0, 0.0, 0.0]));
+        system.monkeys[ROAMER_START].state = MonkeyState::Chase;
+        let mut state = input([0.0; 3]);
+        state.player_in_safe_zone = true;
+        for _ in 0..50 {
+            system.step(0.05, state, safe_zone());
+        }
+        let monkey = system.monkeys()[ROAMER_START];
+        assert_eq!(monkey.state, MonkeyState::BoundaryHalt);
+        assert!((monkey.position[0] - 2.42).abs() < 0.5);
+        assert!(!safe_zone().contains(monkey.position));
+    }
+
+    #[test]
+    fn safe_zone_player_does_not_retrigger_idle_monkey_aggro() {
+        let mut system = MonkeySystem::new(3);
+        assert!(system.configure_roamer(0, [3.0, 0.0, 0.0]));
+        let mut state = input([0.0; 3]);
+        state.player_in_safe_zone = true;
+        system.step(0.05, state, safe_zone());
+        assert_eq!(system.monkeys()[ROAMER_START].state, MonkeyState::Idle);
+    }
+
+    #[test]
+    fn distant_roamers_hibernate_until_their_anchor_is_within_seventy_meters() {
+        let mut system = MonkeySystem::new(3);
+        assert!(system.configure_roamer(0, [100.0, 0.0, 0.0]));
+        let mut state = input([0.0; 3]);
+        state.roamer_rehome_positions[0] = [100.0, 0.0, 0.0];
+        system.step(0.05, state, safe_zone());
+        assert!(!system.monkeys()[ROAMER_START].active);
+        state.player_position = [40.0, 0.0, 0.0];
+        system.step(0.05, state, safe_zone());
+        assert!(system.monkeys()[ROAMER_START].active);
+        assert!(
+            horizontal_distance(system.monkeys()[ROAMER_START].position, state.player_position)
+                <= 70.0
+        );
+    }
+
+    #[test]
+    fn idle_roamers_walk_toward_their_nearest_trash_bin() {
+        let mut system = MonkeySystem::new(3);
+        let home = [25.0, 0.0, -15.0];
+        assert!(system.configure_roamer(0, home));
+        let state = input([25.0, 0.0, 20.0]);
+        for _ in 0..30 {
+            system.step(0.05, state, safe_zone());
+        }
+        assert!(horizontal_distance(system.monkeys()[ROAMER_START].position, home) > 1.0);
+    }
+
+    #[test]
+    fn idle_roamers_return_to_their_lawn_anchor_after_rummaging() {
+        let mut system = MonkeySystem::new(3);
+        let home = [25.0, 0.0, -15.0];
+        assert!(system.configure_roamer(0, home));
+        let state = input([25.0, 0.0, 20.0]);
+        let mut left_home = false;
+        let mut returned_home = false;
+        for _ in 0..200 {
+            system.step(0.05, state, safe_zone());
+            let gap = horizontal_distance(system.monkeys()[ROAMER_START].position, home);
+            left_home |= gap > 1.0;
+            if left_home && gap < 0.5 {
+                returned_home = true;
+                break;
+            }
+        }
+        assert!(left_home && returned_home);
     }
 
     #[test]

@@ -287,12 +287,19 @@ pub fn is_safe(position: [f32; 3]) -> bool {
 }
 
 pub fn is_in_court(position: [f32; 3]) -> bool {
+    court_contains(position, COURT_CENTER, COURT_YAW)
+}
+
+fn court_contains(position: [f32; 3], center: [f32; 3], yaw: f32) -> bool {
     if !position.iter().all(|value| value.is_finite()) {
         return false;
     }
-    let dx = position[0] - COURT_CENTER[0];
-    let dz = position[2] - COURT_CENTER[2];
-    dx.abs() <= 17.0 && dz.abs() <= 11.0
+    let dx = position[0] - center[0];
+    let dz = position[2] - center[2];
+    let (sin_y, cos_y) = yaw.sin_cos();
+    let local_x = cos_y * dx - sin_y * dz;
+    let local_z = sin_y * dx + cos_y * dz;
+    local_x.abs() <= 17.0 && local_z.abs() <= 11.0
 }
 
 pub fn safe_distance(position: [f32; 3]) -> f32 {
@@ -389,4 +396,17 @@ pub fn gate_transform(sealed: bool) -> [f32; 8] {
         0.0,
         u8::from(sealed) as f32,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn court_bounds_follow_the_rotated_court_frame() {
+        let center = [10.0, 0.0, 10.0];
+        let yaw = std::f32::consts::FRAC_PI_2;
+        assert!(court_contains([10.0, 4.0, 26.0], center, yaw));
+        assert!(!court_contains([26.0, 0.0, 10.0], center, yaw));
+    }
 }

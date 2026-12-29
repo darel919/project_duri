@@ -218,13 +218,9 @@ impl Sim {
     fn combat(&mut self, input: InputState, edges: u32, safe: bool) -> u32 {
         let ring = edges & 8 != 0 && self.context.id == 4 && self.bell_armed();
         let fire = self.select_and_fire(input.buttons, edges);
-        let target = if self.boss.sealed() {
-            Some(self.boss.position)
-        } else {
-            self.nearest_bounty(self.player.pos)
-        };
+        let target = self.boss.sealed().then_some(self.boss.position);
         if fire == 1 {
-            self.launch_shot(1, target);
+            self.launch_shot(1, self.aim_assist_target());
         }
         if edges & 8 != 0
             && self.context.id == 2
@@ -422,5 +418,16 @@ mod tests {
         assert_eq!(sim.economy.total, 25);
         assert!(sim.hud.hp > 60.0);
         assert_ne!(sim.hud.state_flags & 1, 0);
+    }
+
+    #[test]
+    fn banana_aim_assist_selects_a_nearby_active_roamer() {
+        let mut sim = Sim::new(9);
+        sim.player.camera_yaw = 0.0;
+        sim.monkeys = MonkeySystem::new(3);
+        assert!(sim.monkeys.configure_roamer(0, [2.0, 0.0, -8.0]));
+        sim.economy.upgrades |= 1 << 1;
+        sim.combat(InputState::default(), 4, false);
+        assert!(sim.shots[0].pos[0] > 0.0);
     }
 }

@@ -17,7 +17,7 @@ pub struct Player {
     pub tool: u8,
     cooldown: [f32; 4],
     motion_yaw: f32,
-    no_look: f32,
+    recenter_delay: f32,
     exhausted: f32,
     coyote: f32,
     jump_buffer: f32,
@@ -43,7 +43,7 @@ impl Default for Player {
             tool: 0,
             cooldown: [0.0; 4],
             motion_yaw: SPAWN_YAW,
-            no_look: 0.0,
+            recenter_delay: 0.0,
             exhausted: 0.0,
             coyote: 0.1,
             jump_buffer: 0.0,
@@ -92,11 +92,12 @@ impl Player {
         if edges & 2 != 0 && upgrades & 1 != 0 {
             self.skating = !self.skating;
         }
+        let look_active = finite(input.look_dx) != 0.0 || finite(input.look_dy) != 0.0;
         self.look(input.look_dx, input.look_dy);
         let x = finite(input.move_x).clamp(-1.0, 1.0);
         let z = finite(input.move_y).clamp(-1.0, 1.0);
         let strength = x.hypot(z).min(1.0);
-        self.move_horizontal(x, z, strength, upgrades);
+        self.move_horizontal(x, z, strength, upgrades, look_active);
         self.jump_buffer = if edges & 1 != 0 {
             0.1
         } else {
@@ -120,14 +121,16 @@ impl Player {
         let (dx, dy) = (finite(dx), finite(dy));
         self.camera_yaw = angle_delta(self.camera_yaw + dx, 0.0);
         self.pitch = (self.pitch + dy).clamp(-0.55, 0.95);
-        self.no_look = if dx == 0.0 && dy == 0.0 {
-            self.no_look + DT
-        } else {
-            0.0
-        };
     }
 
-    fn move_horizontal(&mut self, x: f32, z: f32, strength: f32, upgrades: u32) {
+    fn move_horizontal(
+        &mut self,
+        x: f32,
+        z: f32,
+        strength: f32,
+        upgrades: u32,
+        look_active: bool,
+    ) {
         let moving = strength > 0.01;
         let sprint = moving && self.stamina > 0.0 && (strength >= 0.85 || self.skating);
         let top = if sprint && self.skating {
@@ -139,7 +142,13 @@ impl Player {
         };
         self.speed = if moving { top * strength } else { 0.0 };
         if moving {
-            let target = self.camera_yaw - x.atan2(z);
+            self.recenter_delay = if look_active {
+                0.0
+            } else {
+                self.recenter_delay + DT
+            };
+            let direction_scale = x.hypot(z).max(1.0);
+            let target = self.camera_yaw - (x / direction_scale).atan2(z / direction_scale);
             let max_turn = DT * if self.skating { 4.2 } else { 11.0 };
             self.motion_yaw = if self.skating {
                 self.motion_yaw + angle_delta(target, self.motion_yaw).clamp(-max_turn, max_turn)
@@ -147,9 +156,12 @@ impl Player {
                 target
             };
             self.yaw += angle_delta(target, self.yaw).clamp(-max_turn, max_turn);
-            if self.no_look >= 1.2 {
+            if self.recenter_delay >= 1.2 {
                 self.camera_yaw += angle_delta(self.yaw, self.camera_yaw) * (2.4 * DT);
             }
+        }
+        if !moving {
+            self.recenter_delay = 0.0;
         }
         let upgraded = upgrades & 16 != 0;
         if sprint {
@@ -397,6 +409,20 @@ impl crate::Sim {
         fire
     }
 
+    pub(super) fn aim_assist_target(&self) -> Option<[f32; 3]> {
+        self.monkeys
+            .monkeys()
+            .iter()
+            .filter(|monkey| monkey.active)
+            .map(|monkey| monkey.position)
+            .chain(self.boss.sealed().then_some(self.boss.position))
+            .chain(crate::world::BOUNTY_BINS)
+            .filter(|&point| self.player.in_cone(point, 18.0))
+            .min_by(|&left, &right| {
+                distance(left, self.player.pos).total_cmp(&distance(right, self.player.pos))
+            })
+    }
+
     pub(super) fn launch_shot(&mut self, kind: u8, target: Option<[f32; 3]>) {
         let aim = target
             .filter(|&point| self.player.in_cone(point, 18.0))
@@ -430,6 +456,74 @@ impl crate::Sim {
                 .spill(self.player.pos, dead && self.boss.sealed());
         }
         dead
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagonal_input_stays_within_the_sprint_speed_cap() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                move_x: 1.0,
+                move_y: 1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - 6.8).abs() < 1e-5);
+    }
+
+    #[test]
+    fn stationary_time_does_not_start_camera_recentering() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                look_dx: 1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        let camera_yaw = player.camera_yaw;
+        for _ in 0..90 {
+            player.controls(InputState::default(), 0, 0);
+        }
+        player.controls(
+            InputState {
+                move_y: -1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.camera_yaw - camera_yaw).abs() < 1e-6);
+    }
+
+    #[test]
+    fn camera_recentering_starts_after_one_point_two_seconds_of_moving_without_look() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                look_dx: 1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        let camera_yaw = player.camera_yaw;
+        let input = InputState {
+            move_y: -1.0,
+            ..InputState::default()
+        };
+        for _ in 0..90 {
+            player.controls(input, 0, 0);
+        }
+        assert!((player.camera_yaw - camera_yaw).abs() > 0.01);
     }
 }
 
