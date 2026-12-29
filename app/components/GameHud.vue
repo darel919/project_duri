@@ -1,16 +1,21 @@
 <template>
-  <div id="pd-stick-zone"></div>
-  <div id="pd-look-zone"></div>
-  <div id="pd-stick-ring" class="pd-touch-only"></div>
-  <div id="pd-stick-nub" class="pd-touch-only"></div>
+  <div id="pd-stick-zone" aria-hidden="true"></div>
+  <div id="pd-look-zone" aria-hidden="true"></div>
+  <div id="pd-stick-ring" class="pd-touch-only" aria-hidden="true"></div>
+  <div id="pd-stick-nub" class="pd-touch-only" aria-hidden="true"></div>
 
   <div class="pd-top-strip">
     <div class="pd-top-left">
-      <span class="pd-pill">
+      <span class="pd-pill" :aria-label="strings.bankedCoins + ': ' + hud.banked">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-coin" /></svg>
         <span class="pd-tabular">{{ hud.banked }}</span>
       </span>
-      <span v-if="hud.carried > 0" class="pd-pill pd-pill-amber">
+      <span
+        v-if="hud.carried > 0"
+        class="pd-pill pd-pill-amber"
+        :class="{ 'pd-carried-pulse': carriedPulse }"
+        :aria-label="strings.carriedCoins + ': ' + hud.carried"
+      >
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-crate" /></svg>
         <span class="pd-tabular">{{ hud.carried }}</span>
       </span>
@@ -18,19 +23,33 @@
     <div class="pd-top-center">
       <div class="pd-bar-row">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-hp" /></svg>
-        <div class="pd-bar">
+        <div
+          class="pd-bar"
+          role="progressbar"
+          :aria-label="strings.health"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(hpPct)"
+        >
           <div class="pd-bar-fill pd-hp-fill" :style="{ width: hpPct + '%' }"></div>
         </div>
       </div>
       <div class="pd-bar-row">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-stamina" /></svg>
-        <div class="pd-bar">
+        <div
+          class="pd-bar"
+          role="progressbar"
+          :aria-label="strings.staminaLabel"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="Math.round(staminaPct)"
+        >
           <div class="pd-bar-fill pd-stamina-fill" :style="{ width: staminaPct + '%' }"></div>
         </div>
       </div>
     </div>
     <div class="pd-top-right">
-      <button type="button" class="pd-icon-btn" aria-label="Pause" @pointerdown="onPause">
+      <button type="button" class="pd-icon-btn" :aria-label="strings.pause" @pointerdown="onPause">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-pause" /></svg>
       </button>
     </div>
@@ -38,12 +57,24 @@
 
   <div v-if="bossActive" class="pd-boss-header">
     <div class="pd-boss-name">{{ strings.giantMacaque }}</div>
-    <div class="pd-bar pd-bar-boss">
+    <span class="pd-pill pd-shop-locked">{{ strings.shopLocked }}</span>
+    <div
+      class="pd-bar pd-bar-boss"
+      role="progressbar"
+      :aria-label="strings.giantMacaque + ' ' + strings.health"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-valuenow="Math.round(bossPct)"
+    >
       <div class="pd-bar-fill pd-boss-fill" :style="{ width: bossPct + '%' }"></div>
     </div>
   </div>
 
-  <div v-if="hud.bossPhase === 11 || hud.bossPhase === 12" class="pd-pill pd-retreat pd-tabular">
+  <div
+    v-if="hud.bossPhase === 11 || hud.bossPhase === 12"
+    class="pd-pill pd-retreat pd-tabular"
+    :aria-label="strings.gateOpen + ', ' + meta.retreatSec + strings.seconds + ', ' + strings.cafeUnlocked"
+  >
     {{ strings.gateOpen }} - {{ meta.retreatSec }}{{ strings.seconds }} · {{ strings.cafeUnlocked }}
   </div>
 
@@ -52,13 +83,23 @@
   </div>
 
   <div class="pd-compass-stack">
-    <span v-if="showPrimaryCompass" class="pd-pill pd-compass pd-compass-cafe">
+    <span
+      v-if="showPrimaryCompass"
+      class="pd-pill pd-compass pd-compass-cafe"
+      :class="{ 'pd-compass-return': hud.carried > 0 }"
+      :aria-label="strings.cafe + ': ' + Math.round(hud.compassDist) + strings.meters"
+    >
       <span class="pd-compass-chevron" :style="{ transform: 'rotate(' + compassDeg + 'deg)' }">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-chevron" /></svg>
       </span>
       <span class="pd-tabular">{{ Math.round(hud.compassDist) }}{{ strings.meters }} {{ strings.cafe }}</span>
     </span>
-    <span v-if="showSecondary" class="pd-pill pd-compass" :class="secondaryClass">
+    <span
+      v-if="showSecondary"
+      class="pd-pill pd-compass"
+      :class="secondaryClass"
+      :aria-label="secondaryLabel + ': ' + Math.round(meta.secCompassDist) + strings.meters"
+    >
       <span class="pd-compass-chevron" :style="{ transform: 'rotate(' + secDeg + 'deg)' }">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-chevron" /></svg>
       </span>
@@ -67,7 +108,7 @@
         <template v-if="meta.secondaryId === 3"> · {{ dropTimerCeil }}{{ strings.seconds }}</template>
       </span>
     </span>
-    <span v-if="(hud.stateFlags & 128) !== 0" class="pd-warn-dot" aria-label="Warning">!</span>
+    <span v-if="(hud.stateFlags & 128) !== 0" class="pd-warn-dot" :aria-label="strings.warning">!</span>
   </div>
 
   <button
@@ -135,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import type { Strings } from '../utils/strings'
 
 export type HudView = {
@@ -174,6 +215,26 @@ const props = defineProps<{
   showHints: boolean
   staminaMax: number
 }>()
+
+const carriedPulse = ref(false)
+let carriedPulseTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () => props.hud.carried,
+  (value, previous) => {
+    if (value <= previous || value <= 0) return
+    carriedPulse.value = true
+    if (carriedPulseTimer) clearTimeout(carriedPulseTimer)
+    carriedPulseTimer = setTimeout(() => {
+      carriedPulse.value = false
+      carriedPulseTimer = null
+    }, 600)
+  },
+)
+
+onUnmounted(() => {
+  if (carriedPulseTimer) clearTimeout(carriedPulseTimer)
+})
 
 const emit = defineEmits<{
   (e: 'button', bit: number, down: boolean): void

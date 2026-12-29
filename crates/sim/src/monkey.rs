@@ -44,18 +44,47 @@ pub enum MonkeyStun {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SafeZone2d {
-    pub min_x: f32,
-    pub max_x: f32,
-    pub min_z: f32,
-    pub max_z: f32,
+    pub cx: f32,
+    pub cz: f32,
+    pub hx: f32,
+    pub hz: f32,
+    pub cos_y: f32,
+    pub sin_y: f32,
 }
 
 impl SafeZone2d {
     pub fn contains(self, position: [f32; 3]) -> bool {
-        position[0] >= self.min_x
-            && position[0] <= self.max_x
-            && position[2] >= self.min_z
-            && position[2] <= self.max_z
+        let local = self.local_position(position);
+        local[0].abs() <= self.hx && local[1].abs() <= self.hz
+    }
+
+    fn local_position(self, position: [f32; 3]) -> [f32; 2] {
+        let dx = position[0] - self.cx;
+        let dz = position[2] - self.cz;
+        [
+            self.cos_y * dx - self.sin_y * dz,
+            self.sin_y * dx + self.cos_y * dz,
+        ]
+    }
+
+    fn world_position(self, local_x: f32, local_z: f32) -> [f32; 2] {
+        [
+            self.cx + local_x * self.cos_y + local_z * self.sin_y,
+            self.cz - local_x * self.sin_y + local_z * self.cos_y,
+        ]
+    }
+}
+
+impl From<crate::world::Obb2d> for SafeZone2d {
+    fn from(zone: crate::world::Obb2d) -> Self {
+        Self {
+            cx: zone.cx,
+            cz: zone.cz,
+            hx: zone.hx,
+            hz: zone.hz,
+            cos_y: zone.cos_y,
+            sin_y: zone.sin_y,
+        }
     }
 }
 
@@ -642,13 +671,12 @@ fn pace_boundary(
     zone: SafeZone2d,
     resolve_movement: &mut impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],
 ) {
-    let x = monkey.position[0];
-    let z = monkey.position[2];
+    let local = zone.local_position(monkey.position);
     let edges = [
-        (x - zone.min_x).abs(),
-        (x - zone.max_x).abs(),
-        (z - zone.min_z).abs(),
-        (z - zone.max_z).abs(),
+        (local[0] + zone.hx).abs(),
+        (local[0] - zone.hx).abs(),
+        (local[1] + zone.hz).abs(),
+        (local[1] - zone.hz).abs(),
     ];
     let edge = edges
         .iter()
@@ -658,17 +686,19 @@ fn pace_boundary(
         .unwrap_or(slot % 4);
     let step = 1.2 * dt * monkey.pace_direction;
     let (axis, minimum, maximum) = if edge < 2 {
-        (2, zone.min_z, zone.max_z)
+        (1, -zone.hz, zone.hz)
     } else {
-        (0, zone.min_x, zone.max_x)
+        (0, -zone.hx, zone.hx)
     };
-    let next = monkey.position[axis] + step;
+    let next = local[axis] + step;
     if next < minimum || next > maximum {
         monkey.pace_direction = -monkey.pace_direction;
         return;
     }
-    let mut desired = monkey.position;
-    desired[axis] = next;
+    let mut target = local;
+    target[axis] = next;
+    let [x, z] = zone.world_position(target[0], target[1]);
+    let desired = [x, monkey.position[1], z];
     let resolved = resolve_movement(monkey.position, desired);
     if zone.contains(resolved) && !zone.contains(monkey.position) {
         return;
@@ -711,10 +741,12 @@ mod tests {
 
     fn safe_zone() -> SafeZone2d {
         SafeZone2d {
-            min_x: -2.0,
-            max_x: 2.0,
-            min_z: -2.0,
-            max_z: 2.0,
+            cx: 0.0,
+            cz: 0.0,
+            hx: 2.0,
+            hz: 2.0,
+            cos_y: 1.0,
+            sin_y: 0.0,
         }
     }
 
@@ -807,12 +839,7 @@ impl Sim {
                 decoy_position: decoy.map(|shot| shot.pos),
                 roamer_rehome_positions: ROAMER_ANCHORS,
             },
-            SafeZone2d {
-                min_x: -3.0,
-                max_x: 3.0,
-                min_z: -2.0,
-                max_z: 2.0,
-            },
+            SafeZone2d::from(world::CAFE_SAFE_ZONE),
             |start, target| {
                 let resolved = world::move_monkey(start, target, sealed);
                 if world::is_safe(resolved) {

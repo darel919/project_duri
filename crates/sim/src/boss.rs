@@ -1022,8 +1022,14 @@ impl Sim {
                     self.monkeys.configure_helpers(helper_positions(), count)
                 }
                 BossEvent::ChestBeatInterrupted => self.arena_attacks.telegraph = None,
-                BossEvent::Defeated { coin_reward, .. } => {
+                BossEvent::Defeated {
+                    coin_reward,
+                    free_skate,
+                } => {
                     self.economy.reward(coin_reward);
+                    if free_skate {
+                        self.economy.upgrades |= 1;
+                    }
                     flags |= SAVE_DIRTY;
                 }
             }

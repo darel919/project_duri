@@ -13,7 +13,10 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
   let rafId = 0
   let isRunning = false
   let lastTs = 0
-  const frameDts: number[] = []
+  const frameDts = new Float64Array(60)
+  let frameIndex = 0
+  let frameCount = 0
+  let frameSum = 0
   let lowTime = 0
   let currentDpr = 1.5
   try {
@@ -46,19 +49,27 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
     cb.sync(ts)
     cb.render()
 
-    frameDts.push(rawSec)
-    if (frameDts.length > 60) frameDts.shift()
-
     let mode: 'auto' | 'low' = 'auto'
     try {
       mode = cb.graphicsMode()
     } catch {
       mode = 'auto'
     }
-    if (mode === 'auto' && frameDts.length >= 60) {
-      let sum = 0
-      for (const value of frameDts) sum += value
-      const avg = sum / frameDts.length
+    if (mode === 'low') {
+      frameIndex = 0
+      frameCount = 0
+      frameSum = 0
+      lowTime = 0
+      return
+    }
+
+    if (frameCount === frameDts.length) frameSum -= frameDts[frameIndex]!
+    frameDts[frameIndex] = rawSec
+    frameSum += rawSec
+    frameIndex = (frameIndex + 1) % frameDts.length
+    frameCount = Math.min(frameCount + 1, frameDts.length)
+    if (frameCount === frameDts.length) {
+      const avg = frameSum / frameCount
       const fps = avg > 0 ? 1 / avg : 60
       const accDt = Math.min(rawSec, 0.1)
       if (fps < 45) lowTime += accDt
@@ -100,6 +111,9 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
       isRunning = true
       lastTs = 0
       lowTime = 0
+      frameIndex = 0
+      frameCount = 0
+      frameSum = 0
       rafId = requestAnimationFrame(frame)
     },
     stop(): void {

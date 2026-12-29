@@ -36,6 +36,7 @@ export class GameAudio {
   private ctx: any = null
   private master: any = null
   private enabled = true
+  private encoded = new Map<number, ArrayBuffer>()
   private buffers: Array<any | null> = [null, null, null, null, null, null, null, null]
   private counts: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 
@@ -94,12 +95,16 @@ export class GameAudio {
     const ctx = this.ensureContext()
     if (!ctx) return
     try {
-      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
         const result = ctx.resume()
         if (result && typeof result.catch === 'function') result.catch(() => undefined)
       }
     } catch {
       /* ignore */
+    }
+    for (const [index, bytes] of this.encoded) {
+      this.encoded.delete(index)
+      void this.decode(ctx, index, bytes)
     }
   }
 
@@ -117,25 +122,28 @@ export class GameAudio {
   }
 
   async loadAll(baseUrl: string = '/'): Promise<void> {
-    const ctx = this.ensureContext()
     const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
     const jobs = SFX_NAMES.map(async (name: string, index: number) => {
-      const id = index + 1
-      if (!ctx) {
-        this.buffers[index] = null
-        return
-      }
       try {
         const response = await fetch(`${base}assets/block1/sfx/${name}.m4a`)
         if (!response.ok) throw new Error(`SFX ${response.status}`)
         const raw = await response.arrayBuffer()
-        const decoded = await ctx.decodeAudioData(raw)
-        this.buffers[index] = decoded
+        if (this.ctx) await this.decode(this.ctx, index, raw)
+        else this.encoded.set(index, raw)
       } catch {
-        this.buffers[index] = this.makeSynthBuffer(id)
+        this.buffers[index] = null
       }
     })
     await Promise.all(jobs)
+  }
+
+  private async decode(ctx: AudioContext, index: number, raw: ArrayBuffer): Promise<void> {
+    try {
+      const buffer = await ctx.decodeAudioData(raw)
+      if (this.ctx === ctx) this.buffers[index] = buffer
+    } catch {
+      if (this.ctx === ctx) this.buffers[index] = this.makeSynthBuffer(index + 1)
+    }
   }
 
   setListener(x: number, y: number, z: number, yaw: number): void {
@@ -226,6 +234,7 @@ export class GameAudio {
   }
 
   dispose(): void {
+    this.encoded.clear()
     try {
       this.master?.disconnect?.()
     } catch {

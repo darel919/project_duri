@@ -15,15 +15,14 @@ impl Context {
         let next = next.map_or(0, |i| (i + 1) as u8);
         if self.id != 0 {
             let index = usize::from(self.id - 1);
-            if let Some(distance) = distances[index] {
-                if distance <= radii[index].1 {
-                    self.outside = 0.0;
-                } else {
-                    self.outside += STEP_DT;
-                }
-                if next <= self.id && self.outside < 0.15 - f32::EPSILON {
-                    return;
-                }
+            let distance = distances[index].unwrap_or(f32::INFINITY);
+            if distance <= radii[index].1 {
+                self.outside = 0.0;
+            } else {
+                self.outside += STEP_DT;
+            }
+            if next <= self.id && self.outside < 0.15 - f32::EPSILON {
+                return;
             }
         }
         self.id = next;
