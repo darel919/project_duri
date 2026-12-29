@@ -2,16 +2,16 @@
 
 Outputs:
 - public/assets/block1/block1.glb : static world, glTF Y-up, 1 unit = 1 m.
-  Plain uncompressed GLB (Meshopt and KTX2 tooling is not available here;
-  the M4 compression pass in docs/ASSET_FOLLOWUPS.md section 3 covers it).
-  Embedded procedural PNG PBR textures (albedo + ORM + normal), with split
-  cafe and court lightmaps using TEXCOORD_1.
+  Deterministic source GLB with embedded procedural PNG PBR textures (albedo,
+  ORM, and normal) plus split cafe and court lightmaps using TEXCOORD_1.
+  Run tools/assets/run_m4_pipeline.ps1 after generation for runtime compression.
 - public/assets/block1/env_afternoon.hdr : 512x256 Radiance HDR equirect.
 - public/assets/block1/cafe_lightmap.png : 1024x1024 cafe lightmap.
 - public/assets/block1/court_lightmap.png : 512x512 court lightmap.
 
-Geometry mirrors crates/sim/src/world.rs collision (same centers, sizes,
-yaws). The court gate is deliberately NOT baked in: sync.ts builds the
+This procedure-built layout mirrors crates/sim/src/world.rs collision (same
+centers, sizes, and yaws); it is not survey-derived or photo-validated against
+the real site. The court gate is deliberately NOT baked in: sync.ts builds the
 sliding gate from TransformSlots[16]; the world only leaves the gap in
 the west fence and adds frame posts. All transforms are baked into
 vertices (zero per-frame cost, single scene root node "block1").

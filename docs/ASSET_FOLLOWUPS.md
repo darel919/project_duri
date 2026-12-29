@@ -18,16 +18,50 @@ Tracks deferred or quota-blocked asset items from the Block 1 asset pass. The pr
 
 ## 2. World / Map Assets
 
-The procedural world pass includes a static GLB, embedded PBR materials, split UV2 maps, and a procedural afternoon HDRI. The world generator remains aligned to the locked PRD/simulation constants.
+The procedural world pass includes a static GLB, embedded PBR materials, split UV2 maps, and a procedural afternoon HDRI. The generator mirrors the locked PRD/simulation constants; that alignment is not evidence that the geometry or appearance matches the real site.
 
 - `public/assets/block1/block1.glb` (procedural static Block 1 world with `TEXCOORD_1` on `cafe_shell` and `basketball_court`)
 - `public/assets/block1/cafe_lightmap.png` (`1024x1024`, procedural diffuse/AO approximation)
 - `public/assets/block1/court_lightmap.png` (`512x512`, procedural diffuse/AO approximation)
+- `public/assets/block1/cafe_lightmap.ktx2` and `court_lightmap.ktx2` (generated UASTC sRGB runtime lightmaps)
 - `public/assets/block1/env_afternoon.hdr` (procedural `512x256` Radiance sky; not a captured Riau HDRI)
-- **Engine handoff:** Apply the cafe and court PNGs as Three.js `lightMap` textures to their same-named GLB nodes. glTF `TEXCOORD_1` is the UV1 attribute used by the light-map shader.
-- **Site verification remains open:** The procedural geometry does not consume OSM or aerial traces. OSM way [887556859](https://www.openstreetmap.org/way/887556859) maps a basketball pitch whose polygon center is about 10 m from the PRD `COURT_CENTER`; do not move the locked geometry without a site check. Verify the court anchor, cafe footprint, street route, and elevation before claiming site accuracy.
+- **Engine handoff:** Apply `cafe_lightmap.ktx2` and `court_lightmap.ktx2` as Three.js `lightMap` textures to their same-named GLB nodes. The PNGs remain source assets. glTF `TEXCOORD_1` is the UV1 attribute used by the light-map shader.
+- **Strict owner acceptance gate: not yet met.** The present Block 1 world is a procedural approximation. It is not accepted as a 1:1 photorealistic copy of Rock'an Cafe, the court, or the connecting street. Matching simulation constants, fitting a bounding box, producing lightmaps, and passing the compression validator do not prove real-site accuracy. Keep this gate blocking until every evidence and review item below passes.
+- **Site verification remains open:** The procedural geometry does not consume OSM or aerial traces. OSM way [887556859](https://www.openstreetmap.org/way/887556859) maps a basketball pitch whose polygon center is about 10 m from the PRD `COURT_CENTER`; this is a cross-check only, not survey truth. Do not move the locked geometry without a site check.
 
-## 3. Optional Future Asset Upgrades
+### Required site evidence and acceptance
 
-- **M4 Compression Pass:** Once `gltfpack` and `toktx` are available, transcode `.glb` meshes with Meshopt and textures to KTX2 (`UASTC` for hero/normals/ORM/lightmaps, `ETC1S` for albedos) per PRD §13.1.
-- **Higher-Detail Art / Audio Swaps (Optional):** Any procedural `.glb` model or synthesized `.m4a` SFX can be replaced later with Blender-sculpted meshes or recorded masters as long as filenames, `1.0 unit = 1.0 m` Y-up scale, animation clip names, and capsule heights in `public/assets/block1/manifest.json` stay unchanged.
+Collect the evidence bundle under `docs/evidence/block1-site/` before calling the world 1:1 or photorealistic:
+
+- `source-register.md`: exact dataset or capture identifier, owner, URL, retrieval/capture date, coverage, resolution/scale, coordinate reference system, license/permission text, required attribution, and SHA-256 for every imported source. The PRD origin and Plus Code-derived offsets are design anchors to verify, not independent survey measurements.
+- `control-points.csv`: the cafe seating origin `(1.251290, 101.203248)` and all eight PRD §6.2 reference codes (`6PH37623+G79`, `7623+J77`, `7623+PQC`, `7622+7J4`, `66X3+MM7`, `7633+JVX`, `7622+92V`, `66W3+73C`); include independently measured WGS84 coordinates, horizontal accuracy, elevation, vertical datum, method, timestamp, and computed local `(x, y, z)`. Run `tools/geo_to_local.py` in `f64` for conversion.
+- `site-footprints.geojson` plus `trace-report.md`: cafe shell/veranda/pillars/counter, court apron and playing lines, hoops, fence/gate, road edges/centerline, curbs, and relevant bungalow footprints traced from licensed vector or georeferenced imagery and tied to the control points.
+- `elevation-survey.csv` (or licensed elevation raster with metadata): measured ground and breakline elevations across the cafe-to-court corridor, with source accuracy and vertical datum. A flat `y=0` baseline is acceptable only when measured relief is below the PRD `0.5 m` threshold; otherwise the exported terrain and ground-height data must preserve measured grades and steps.
+- `capture/`: original on-site reference photos from documented camera positions covering cafe elevations/facade, veranda, court surface/lines/hoops/fence/gate, street, curbs, and visible materials. Include capture date, camera/position notes, permission for capture and game use where required, and an explicit reuse grant or license for every photo or reconstruction input. Do not use unlicensed map tiles or third-party imagery as textures or tracing references.
+- `acceptance-report.md`: measured residuals for each control and traced feature; the source, comparison view, and reviewer for each visual acceptance item; unresolved deviations; and a pass/fail result for scale, horizontal geometry, elevation, and visual fidelity separately.
+
+Use only source data whose specific dataset terms allow the intended tracing, adaptation, and distribution. OpenStreetMap vector data is available under ODbL and requires attribution; document its use and applicable share-alike obligations in the source register and `ASSET_LICENSES.md` ([OSM copyright and licence](https://www.openstreetmap.org/copyright/en?locale=en-GB)). Ina-Geoportal is a catalog/distribution route, not blanket permission: inspect the chosen dataset's access and use constraints and obtain written permission where required ([Ina-Geoportal](https://tanahair.indonesia.go.id/portal-web/), [BIG geospatial data standards handbook](https://tanahair.indonesia.go.id/portal-web/static/Standar%20Data%20Geospasial%20Handbook.pdf)). If suitable licensed aerial coverage is unavailable, use an authorized site survey and original capture rather than an unlicensed map screenshot.
+
+Acceptance is conjunctive; one category cannot stand in for another:
+
+1. **Scale and location:** preserve exactly `1.0 unit = 1.0 m`, no corridor compression, the locked WGS84 origin, and the PRD axis convention. Verify surveyed controls against the PRD §6.3 limits: hero landmarks within `±0.5 m`, roads/curbs/residential footprints within `±1.5 m`, and global landmark tie-in within `±2.0 m`. Report measured scale on known baselines and all residuals; do not treat anchor constants alone as measurements.
+2. **Geometry:** verify the traced cafe and court footprints, court markings, hoops, fence/gate, street route, curbs, and visible housing against the licensed/site evidence. Record fit residuals against the PRD tolerances and resolve every out-of-tolerance feature.
+3. **Elevations:** verify ground, court, curb, building, fence, and roof heights against the documented vertical reference and PRD §6.3 relief rule. No assumed flat terrain where the measured relief is `0.5 m` or greater.
+4. **Visual fidelity:** compare the exported cafe and court against the original, authorized site captures from matched viewpoints. Review silhouette, roof/veranda/pillars, facade and ground materials/colors, court surfacing/markings, hoops, fence, and gate. A human owner review must record pass/fail; procedural textures, generic props, or a photorealistic render style do not satisfy this item by themselves. Keep protected trademarks or access codes out of public output unless separately authorized.
+
+Until this gate passes, describe `block1.glb`, its generated textures/lightmaps, and `env_afternoon.hdr` as procedural approximations only. The M4 compression validator verifies container/texture encoding, geometry payload integrity, named lightmap UVs, and download budget; it does not verify scale against a survey, site geometry, elevations, or visual resemblance.
+
+## 3. M4 Meshopt and KTX2 Compression
+
+- `tools/assets/run_m4_pipeline.ps1` provisions the official meshoptimizer `gltfpack` 1.3 and Khronos KTX-Software 4.4.2 binaries under the user temp directory. It verifies release and extracted-binary SHA-256 values without changing system PATH.
+- Run `powershell -ExecutionPolicy Bypass -File tools/assets/run_m4_pipeline.ps1` to compress the current generated GLBs and validate the outputs.
+- Run `powershell -ExecutionPolicy Bypass -File tools/assets/run_m4_pipeline.ps1 -BuildWorld` to regenerate the procedural source world, compress all Block 1 GLBs, and validate the result.
+- Run `powershell -ExecutionPolicy Bypass -File tools/assets/run_m4_pipeline.ps1 -ValidateOnly` to re-run validation with the pinned tools.
+- All Block 1 GLBs use `EXT_meshopt_compression` and `KHR_texture_basisu`. Named nodes, materials, and animations are retained. The compression pass does not simplify geometry and keeps source vertex attributes, including the world lightmap UV set.
+- Albedo images use ETC1S, normal and ORM images use UASTC, and the named `stucco_cafe_albedo` image uses UASTC for cafe detail. Split lightmaps use UASTC with Zstandard supercompression and sRGB transfer metadata.
+- Source lightmap PNGs stay in place for deterministic regeneration. The manifest's runtime `file` and `compressed_file` paths point to KTX2; `source_file` and `source_bytes` preserve the PNG source mapping. Re-running compression restores this contract after a source-world rebuild.
+- The validator checks GLB extensions, texture payload types and color classes, Meshopt-decoded triangle and skin data, named lightmap-node UVs, runtime KTX2 lightmap dimensions and transfer metadata, source PNG mappings, and the initial-download budget.
+
+## 4. Optional Future Asset Upgrades
+
+- **Higher-Detail Art / Audio Swaps:** Any procedural `.glb` model or synthesized `.m4a` SFX can be replaced later with Blender-sculpted meshes or recorded masters as long as filenames, `1.0 unit = 1.0 m` Y-up scale, animation clip names, and capsule heights in `public/assets/block1/manifest.json` stay unchanged.
