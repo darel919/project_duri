@@ -41,7 +41,12 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 
 ## 4. Non-Negotiable Architecture & Performance Invariants
 
-When a subagent finishes an implementation package, the coordinating agent reviews the diff, runs the relevant checks, and promptly commits and pushes that package to the active PR branch. Keep each commit scoped to the completed package and run an integration check after all packages land on the branch.
+Every delegated task requires two reviews before the parent accepts it:
+
+1. **Subagent self-review.** Before handing off, inspect the actual changes or deliverable against the task requirements, run relevant checks, and report the results and any gaps.
+2. **Independent parent review.** Inspect the actual changes or deliverable against the original request and independently verify the relevant behavior. Resolve findings and recheck the corrected work before accepting it.
+
+After both reviews pass, the parent promptly commits and pushes each completed implementation package to the active PR branch. Keep commits scoped to their packages and run an integration check after all packages land on the branch.
 
 1. **Zero-Copy ABI Lock (`1,780 B` total):** Never change `#[repr(C)]` struct field offsets or sizes in `crates/sim/src/types.rs` without updating `app/engine/bridge.ts` in the same commit. Always check/rebuild views if WASM memory detaches.
 2. **No Per-Frame Vue Reactivity:** Never put per-frame transforms, timers, or touch deltas into Vue `ref` / `reactive` state. Poll `HudDelta`/`MetaDelta` at `5–10 Hz`; move stick DOM via `translate3d`.
