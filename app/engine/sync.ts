@@ -27,6 +27,29 @@ type TreeShadowGroup = {
   indexArray: Uint32Array
 }
 
+type FoliageLodRange = {
+  batch: FoliageLodBatch
+  start: number
+  count: number
+}
+
+type FoliageLodBatch = {
+  id: string
+  tier: 'high' | 'billboard'
+  mesh: any
+  indexAttribute: any
+  sourceIndices: Uint16Array | Uint32Array
+  outputIndices: Uint16Array | Uint32Array
+  selectedRanges: FoliageLodRange[]
+}
+
+type FoliageLodInstance = {
+  x: number
+  z: number
+  high: FoliageLodRange[]
+  billboard: FoliageLodRange[]
+}
+
 type ProjectileBatch = {
   kind: number
   mesh: any
@@ -400,6 +423,12 @@ export class WorldSync {
   private blobInstances: any
   private blobTransform: any = new THREE.Object3D()
   private treeShadowGroups: TreeShadowGroup[] = []
+  private foliageLodBatches: FoliageLodBatch[] = []
+  private foliageLodInstances: FoliageLodInstance[] = []
+  private foliageLodElapsed = 0
+  private foliageLodMode: RendererHandle['graphicsMode'] | null = null
+  private foliageAutoDistance = 35
+  private foliageLowDistance = 22
   private lastTreeShadowX = Number.NaN
   private lastTreeShadowZ = Number.NaN
   private particlePoolA: ParticlePool | null = null
@@ -454,6 +483,7 @@ export class WorldSync {
       scene.add(world)
       this.roots.push(world)
       if (assets.world) {
+        this.configureFoliageLod(world)
         const shadowCasters = this.makeWorldShadowCasters(world)
         if (shadowCasters) {
           scene.add(shadowCasters)
@@ -703,6 +733,100 @@ export class WorldSync {
     return node
   }
 
+  private configureFoliageLod(world: any): void {
+    const trees = world?.getObjectByName?.('trees')
+    const data = trees?.userData?.foliageLod
+    if (!trees || !Array.isArray(data?.batches) || !Array.isArray(data?.instances)) return
+    const autoDistance = Number(data.autoDistance)
+    const lowDistance = Number(data.lowDistance)
+    if (Number.isFinite(autoDistance) && autoDistance > 0) this.foliageAutoDistance = autoDistance
+    if (Number.isFinite(lowDistance) && lowDistance > 0) this.foliageLowDistance = lowDistance
+    const batches = new Map<string, FoliageLodBatch>()
+    for (const definition of data.batches) {
+      if (definition?.tier !== 'high' && definition?.tier !== 'billboard') continue
+      const name = String(definition.node ?? '')
+      const mesh = name.length > 0 ? trees.getObjectByName?.(name) : null
+      const indexAttribute = mesh?.geometry?.getIndex?.()
+      const originalIndices = indexAttribute?.array
+      if (!(originalIndices instanceof Uint16Array) && !(originalIndices instanceof Uint32Array)) continue
+      const sourceIndices = originalIndices.slice() as Uint16Array | Uint32Array
+      const outputIndices = sourceIndices.slice() as Uint16Array | Uint32Array
+      indexAttribute.array = outputIndices
+      indexAttribute.setUsage(THREE.DynamicDrawUsage)
+      indexAttribute.needsUpdate = true
+      const batch: FoliageLodBatch = {
+        id: String(definition.id ?? ''),
+        tier: definition.tier,
+        mesh,
+        indexAttribute,
+        sourceIndices,
+        outputIndices,
+        selectedRanges: [],
+      }
+      if (batch.id.length === 0) continue
+      if (batch.tier === 'billboard') {
+        mesh.geometry.setDrawRange(0, 0)
+        mesh.visible = false
+      }
+      batches.set(batch.id, batch)
+    }
+    const instances: FoliageLodInstance[] = []
+    for (const item of data.instances) {
+      if (!Array.isArray(item?.position) || item.position.length !== 2 || !item.ranges) continue
+      const x = Number(item.position[0])
+      const z = Number(item.position[1])
+      if (!Number.isFinite(x) || !Number.isFinite(z)) continue
+      const instance: FoliageLodInstance = { x, z, high: [], billboard: [] }
+      for (const [id, batch] of batches) {
+        const value = item.ranges[id]
+        if (!Array.isArray(value) || value.length !== 2) continue
+        const start = Math.floor(Number(value[0]))
+        const count = Math.floor(Number(value[1]))
+        if (!Number.isFinite(start) || !Number.isFinite(count) || start < 0 || count < 0) continue
+        if (start + count > batch.sourceIndices.length || count === 0) continue
+        const range = { batch, start, count }
+        if (batch.tier === 'high') instance.high.push(range)
+        else instance.billboard.push(range)
+      }
+      if (instance.high.length > 0 && instance.billboard.length > 0) instances.push(instance)
+    }
+    this.foliageLodBatches = Array.from(batches.values())
+    this.foliageLodInstances = instances
+  }
+
+  private updateFoliageLod(dt: number): void {
+    this.foliageLodElapsed += dt
+    const mode = this.handle.graphicsMode
+    if (mode === this.foliageLodMode && this.foliageLodElapsed < 0.2) return
+    this.foliageLodElapsed = 0
+    this.foliageLodMode = mode
+    const camera: any = this.handle.camera
+    if (!camera || this.foliageLodInstances.length === 0 || this.foliageLodBatches.length === 0) return
+    const distance = mode === 'low' ? this.foliageLowDistance : this.foliageAutoDistance
+    const distanceSquared = distance * distance
+    const x = camera.position.x as number
+    const z = camera.position.z as number
+    for (const batch of this.foliageLodBatches) batch.selectedRanges.length = 0
+    for (const instance of this.foliageLodInstances) {
+      const dx = instance.x - x
+      const dz = instance.z - z
+      const ranges = dx * dx + dz * dz <= distanceSquared ? instance.high : instance.billboard
+      for (const range of ranges) range.batch.selectedRanges.push(range)
+    }
+    for (const batch of this.foliageLodBatches) {
+      let outputOffset = 0
+      for (const range of batch.selectedRanges) {
+        for (let index = 0; index < range.count; index += 1) {
+          batch.outputIndices[outputOffset + index] = batch.sourceIndices[range.start + index] as number
+        }
+        outputOffset += range.count
+      }
+      batch.indexAttribute.needsUpdate = true
+      batch.mesh.geometry.setDrawRange(0, outputOffset)
+      batch.mesh.visible = outputOffset > 0
+    }
+  }
+
   private makeWorldShadowCasters(world: any): any {
     if (!world || typeof world.traverse !== 'function') return null
     try {
@@ -715,9 +839,21 @@ export class WorldSync {
     const positionsBySide = new Map<number, number[]>()
     const indexPosition = new THREE.Vector3()
     if (trees && typeof trees.traverse === 'function') {
-      trees.traverse((node: any) => {
-        if (node?.isMesh) treeMeshes.add(node)
-      })
+      const foliageData = trees.userData?.foliageLod
+      if (Array.isArray(foliageData?.batches)) {
+        for (const batch of foliageData.batches) {
+          if (batch?.tier !== 'high') continue
+          const node = trees.getObjectByName?.(String(batch.node ?? ''))
+          if (!node || typeof node.traverse !== 'function') continue
+          node.traverse((child: any) => {
+            if (child?.isMesh) treeMeshes.add(child)
+          })
+        }
+      } else {
+        trees.traverse((node: any) => {
+          if (node?.isMesh) treeMeshes.add(node)
+        })
+      }
     }
     world.traverse((node: any) => {
       if (!node?.isMesh) return
@@ -1531,6 +1667,8 @@ export class WorldSync {
         }
       }
     }
+
+    this.updateFoliageLod(dt)
 
     const sun: any = this.handle.sun
     if (sun && Number.isFinite(px) && Number.isFinite(pz)) {

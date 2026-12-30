@@ -75,6 +75,8 @@ OSM_ROAD_WIDTHS = {
     "service": 3.2,
     "footway": 1.6,
 }
+FOLIAGE_AUTO_DISTANCE = 35.0
+FOLIAGE_LOW_DISTANCE = 22.0
 
 # World constants mirrored from crates/sim/src/world.rs (1 unit = 1 m).
 CAFE_CX, CAFE_CZ = -8.5, -27.4
@@ -117,6 +119,13 @@ class RoadSegment:
     width_m: float
     start_xz: tuple[float, float]
     end_xz: tuple[float, float]
+
+
+@dataclass(slots=True)
+class FoliagePlacement:
+    position: tuple[float, float]
+    high_parts: dict[str, MeshData]
+    billboard: MeshData
 
 
 def lin(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -879,13 +888,67 @@ def inside_obb_expanded(x, z, cx, cz, hx, hz, cos_y, sin_y, expand):
     return abs(local_x) < hx + expand and abs(local_z) < hz + expand
 
 
+def make_foliage_billboard(x: float, z: float, trunk_h: float, lean_x: float, lean_z: float, scale: float, variant: str) -> MeshData:
+    center_x = x + lean_x * 1.4
+    center_z = z + lean_z * 1.4
+    center_y = trunk_h + 1.0
+    outline = [
+        (-0.40 * scale, -0.72 * scale),
+        (-0.82 * scale, -0.57 * scale),
+        (-1.20 * scale, -0.28 * scale),
+        (-1.42 * scale, 0.02 * scale),
+        (-1.22 * scale, 0.34 * scale),
+        (-0.91 * scale, 0.56 * scale),
+        (-0.48 * scale, 0.69 * scale),
+        (0.0, 0.75 * scale),
+        (0.48 * scale, 0.69 * scale),
+        (0.91 * scale, 0.56 * scale),
+        (1.22 * scale, 0.34 * scale),
+        (1.42 * scale, 0.02 * scale),
+        (1.20 * scale, -0.28 * scale),
+        (0.82 * scale, -0.57 * scale),
+    ]
+    base_color = np.asarray(lin((0.17, 0.38, 0.18) if variant == "canopy_a" else (0.26, 0.49, 0.22)), dtype=np.float32)
+    cards: list[MeshData] = []
+    orientation = math.radians(13.0 if variant == "canopy_a" else 31.0)
+    for plane in range(3):
+        angle = orientation + plane * math.tau / 6.0
+        cosine = math.cos(angle)
+        sine = math.sin(angle)
+        positions = [[center_x, center_y, center_z]]
+        positions.extend(
+            [center_x + side * cosine, center_y + height, center_z + side * sine]
+            for side, height in outline
+        )
+        normal = [-sine, 0.0, cosine]
+        normals = [normal] * len(positions)
+        uvs = [[0.5, 0.5]]
+        uvs.extend([(side / (2.84 * scale) + 0.5, height / (1.47 * scale) + 0.5) for side, height in outline])
+        indices = []
+        for edge in range(len(outline)):
+            indices.extend((0, edge + 1, (edge + 1) % len(outline) + 1))
+        colors = [base_color * np.float32(0.78)]
+        colors.extend(
+            base_color * np.float32(0.88 + 0.12 * (index % 4) / 3.0)
+            for index in range(len(outline))
+        )
+        cards.append(
+            MeshData(
+                positions=np.asarray(positions, dtype=np.float32),
+                normals=np.asarray(normals, dtype=np.float32),
+                uvs=np.asarray(uvs, dtype=np.float32),
+                indices=np.asarray(indices, dtype=np.uint32),
+                material="foliage_lod",
+                colors=np.asarray(colors, dtype=np.float32),
+            )
+        )
+    return merge_meshes(cards, material="foliage_lod")
+
+
 def build_trees(road_segments: tuple[RoadSegment, ...]):
     rng = np.random.default_rng(42)
     accepted: list[tuple[float, float]] = []
-    trunks: list[MeshData] = []
-    canopy_a: list[MeshData] = []
-    canopy_b: list[MeshData] = []
-    spheres: list[tuple[float, float, float, float]] = []
+    placements: list[FoliagePlacement] = []
     attempts = 0
     while len(accepted) < 180 and attempts < 30000:
         attempts += 1
@@ -916,27 +979,96 @@ def build_trees(road_segments: tuple[RoadSegment, ...]):
         trunk_h = float(rng.uniform(2.1, 3.1))
         lean_x = float(rng.uniform(-0.35, 0.35))
         lean_z = float(rng.uniform(-0.35, 0.35))
-        trunks.append(
-            make_cylinder_between((x, 0.0, z), (x + lean_x, trunk_h, z + lean_z), 0.19, 0.11, sectors=6, material="trunk")
-        )
-        canopy = canopy_a if float(rng.random()) < 0.5 else canopy_b
-        canopy_mat = "canopy_a" if canopy is canopy_a else "canopy_b"
+        canopy_mat = "canopy_a" if float(rng.random()) < 0.5 else "canopy_b"
         s = float(rng.uniform(1.5, 2.2))
         blobs = [
             (s, s * 0.72, s * 0.92, x + lean_x * 1.4, trunk_h + 1.0, z + lean_z * 1.4),
             (s * 0.62, s * 0.5, s * 0.58, x + lean_x + float(rng.uniform(-1.15, 1.15)), trunk_h + 0.55, z + lean_z + float(rng.uniform(-1.15, 1.15))),
             (s * 0.55, s * 0.45, s * 0.52, x + lean_x + float(rng.uniform(-1.3, 1.3)), trunk_h + 1.35, z + lean_z + float(rng.uniform(-1.3, 1.3))),
         ]
-        for rx, ry, rz, cx, cy, cz in blobs:
-            canopy.append(make_ellipsoid(rx, ry, rz, rings=6, sectors=9, center=(cx, cy, cz), material=canopy_mat))
-        mx, my, mz = blobs[0][3], blobs[0][4], blobs[0][5]
-        spheres.append((float(mx), float(my), float(mz), float(blobs[0][0])))
-    parts = [
-        merge_meshes(trunks, material="trunk"),
-        merge_meshes(canopy_a, material="canopy_a"),
-        merge_meshes(canopy_b, material="canopy_b"),
-    ]
-    return parts, len(accepted), attempts, spheres
+        tree_canopy_parts = [
+            make_ellipsoid(rx, ry, rz, rings=6, sectors=9, center=(cx, cy, cz), material=canopy_mat)
+            for rx, ry, rz, cx, cy, cz in blobs
+        ]
+        high_trunk = make_cylinder_between(
+            (x, 0.0, z),
+            (x + lean_x, trunk_h, z + lean_z),
+            0.19,
+            0.11,
+            sectors=6,
+            material="trunk",
+        )
+        high_canopy = merge_meshes(tree_canopy_parts, material=canopy_mat)
+        billboard_trunk = make_cylinder_between(
+            (x, 0.0, z),
+            (x + lean_x, trunk_h, z + lean_z),
+            0.19,
+            0.11,
+            sectors=6,
+            material="foliage_lod",
+        )
+        billboard_trunk.colors = np.tile(
+            np.asarray(lin((0.24, 0.15, 0.08)), dtype=np.float32),
+            (len(billboard_trunk.positions), 1),
+        )
+        billboard = merge_meshes(
+            [billboard_trunk, make_foliage_billboard(x, z, trunk_h, lean_x, lean_z, s, canopy_mat)],
+            material="foliage_lod",
+        )
+        placements.append(
+            FoliagePlacement(
+                position=(x, z),
+                high_parts={"trunk": high_trunk, canopy_mat: high_canopy},
+                billboard=billboard,
+            )
+        )
+    return placements, len(accepted), attempts
+
+
+def foliage_distance_squared(x: float, z: float, placement: FoliagePlacement) -> float:
+    dx = placement.position[0] - x
+    dz = placement.position[1] - z
+    return dx * dx + dz * dz
+
+
+def summarize_foliage_lod(placements: list[FoliagePlacement]) -> dict:
+    total_high_triangles = sum(sum(len(part.indices) // 3 for part in tree.high_parts.values()) for tree in placements)
+    total_billboard_triangles = sum(len(tree.billboard.indices) // 3 for tree in placements)
+    sample_points = {
+        "spawn": (0.0, 0.0),
+        "street_midpoint": (63.6, -28.9),
+        "court": (COURT_CX, COURT_CZ),
+    }
+    presets = {"auto": FOLIAGE_AUTO_DISTANCE, "low": FOLIAGE_LOW_DISTANCE}
+    samples = {}
+    for preset, distance in presets.items():
+        preset_samples = {}
+        for name, (x, z) in sample_points.items():
+            near_trees = [tree for tree in placements if foliage_distance_squared(x, z, tree) <= distance * distance]
+            far_trees = [tree for tree in placements if foliage_distance_squared(x, z, tree) > distance * distance]
+            near_triangles = sum(sum(len(part.indices) // 3 for part in tree.high_parts.values()) for tree in near_trees)
+            far_triangles = sum(len(tree.billboard.indices) // 3 for tree in far_trees)
+            selected_triangles = near_triangles + far_triangles
+            high_draws = len({material for tree in near_trees for material in tree.high_parts})
+            far_draws = int(bool(far_trees))
+            preset_samples[name] = {
+                "near_detail_trees": len(near_trees),
+                "billboard_trees": len(far_trees),
+                "foliage_draw_calls_before_frustum_culling": high_draws + far_draws,
+                "triangles_before_frustum_culling": selected_triangles,
+                "triangle_reduction_percent": round(100.0 * (1.0 - selected_triangles / max(total_high_triangles, 1)), 1),
+            }
+        samples[preset] = preset_samples
+    return {
+        "distance_measure": "horizontal camera distance to each tree origin",
+        "auto_distance_m": FOLIAGE_AUTO_DISTANCE,
+        "low_distance_m": FOLIAGE_LOW_DISTANCE,
+        "tree_count": len(placements),
+        "high_detail_triangles": total_high_triangles,
+        "billboard_triangles": total_billboard_triangles,
+        "billboard_triangle_reduction_percent": round(100.0 * (1.0 - total_billboard_triangles / max(total_high_triangles, 1)), 1),
+        "samples": samples,
+    }
 
 
 def smoothstep(a, b, x):
@@ -1202,6 +1334,7 @@ def register_materials(builder: GlbBuilder, textures: dict) -> None:
     builder.add_material(tex_mat("trunk", (0.33, 0.23, 0.15), *textures["bark"], roughness=0.9))
     builder.add_material(tex_mat("canopy_a", (0.17, 0.38, 0.18), *textures["canopy_a"], roughness=0.95))
     builder.add_material(tex_mat("canopy_b", (0.26, 0.49, 0.22), *textures["canopy_b"], roughness=0.95))
+    builder.add_material(flat_mat("foliage_lod", (1.0, 1.0, 1.0), roughness=0.95, double=True))
     for i, (_bx, _bz, rgb) in enumerate(BUNGALOWS):
         builder.add_material(tex_mat(f"stucco_bung{i}", rgb, *textures["stucco"], roughness=0.88))
     specs = [
@@ -1263,8 +1396,66 @@ def main() -> None:
     add_group("corridor_boundary", build_boundary())
     add_group("bungalows", build_bungalows())
     add_group("roadside_props", build_roadside_props())
-    tree_parts, tree_count, tree_attempts, _ = build_trees(road_segments)
-    add_group("trees", tree_parts)
+    foliage_instances, tree_count, tree_attempts = build_trees(road_segments)
+    high_parts_by_material: dict[str, list[MeshData]] = {"trunk": [], "canopy_a": [], "canopy_b": []}
+    high_offsets = {material: 0 for material in high_parts_by_material}
+    billboard_parts: list[MeshData] = []
+    billboard_offset = 0
+    instance_metadata = []
+    for foliage_instance in foliage_instances:
+        ranges = {}
+        for material in high_parts_by_material:
+            part = foliage_instance.high_parts.get(material)
+            start = high_offsets[material]
+            count = len(part.indices) if part is not None else 0
+            if part is not None:
+                high_parts_by_material[material].append(part)
+                high_offsets[material] += count
+            ranges[material] = [start, count]
+        billboard_start = billboard_offset
+        billboard_count = len(foliage_instance.billboard.indices)
+        billboard_parts.append(foliage_instance.billboard)
+        billboard_offset += billboard_count
+        ranges["billboard"] = [billboard_start, billboard_count]
+        instance_metadata.append(
+            {
+                "position": [float(value) for value in foliage_instance.position],
+                "ranges": ranges,
+            }
+        )
+    tree_node_ids = []
+    batch_metadata = []
+    for material, parts in high_parts_by_material.items():
+        if not parts:
+            continue
+        node_name = f"trees_high_{material}"
+        high_node_id = builder.add_static_mesh(node_name, [merge_meshes(parts, material=material)])
+        tree_node_ids.append(high_node_id)
+        batch_metadata.append({"id": material, "node": node_name, "tier": "high"})
+    billboard_node_name = "trees_billboard"
+    billboard_node_id = builder.add_static_mesh(
+        billboard_node_name,
+        [merge_meshes(billboard_parts, material="foliage_lod")],
+    )
+    tree_node_ids.append(billboard_node_id)
+    batch_metadata.append({"id": "billboard", "node": billboard_node_name, "tier": "billboard"})
+    tree_root_id = len(builder._nodes)
+    builder._nodes.append(
+        {
+            "name": "trees",
+            "children": tree_node_ids,
+            "extras": {
+                "foliageLod": {
+                    "autoDistance": FOLIAGE_AUTO_DISTANCE,
+                    "lowDistance": FOLIAGE_LOW_DISTANCE,
+                    "batches": batch_metadata,
+                    "instances": instance_metadata,
+                }
+            },
+        }
+    )
+    node_ids.append(tree_root_id)
+    foliage_lod_stats = summarize_foliage_lod(foliage_instances)
     root_idx = len(builder._nodes)
     builder._nodes.append({"name": "block1", "children": node_ids})
     builder._scene_nodes = [root_idx]
@@ -1289,6 +1480,7 @@ def main() -> None:
         },
         "trees": tree_count,
         "tree_attempts": tree_attempts,
+        "foliage_lod": foliage_lod_stats,
         "osm_site_roads": {
             "segment_count": len(road_segments),
             "duplicate_segments_removed": duplicate_road_segments,
