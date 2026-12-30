@@ -12,7 +12,7 @@ from geo_to_local import wgs84_to_local_xz
 
 
 SOURCE_PATH = REPO_ROOT / "tools" / "data" / "block1-geospatial-reference.geojson"
-OUTPUT_PATH = REPO_ROOT / "crates" / "sim" / "src" / "campsite_route.rs"
+OUTPUT_PATH = REPO_ROOT / "crates" / "sim" / "src" / "campsite_route_geometry.rs"
 CAFE_TO_GATE3_ROUTE_FEATURE_ID = "cafe-to-gate-3-osm-pedestrian-route"
 GATE3_TO_COURT_APPROACH_FEATURE_ID = "gate-3-to-merapi-court-osm-pedestrian-approach"
 CAFE_ORIGIN_FEATURE_ID = "cafe-seating-origin"
@@ -236,7 +236,16 @@ def render_module(
             max(first[1], second[1]) + padding,
         )
         lines.append(f"    [{', '.join(rust_number(value) for value in bounds)}],")
-    lines.extend(["];", ""])
+    lines.extend(
+        [
+            "];",
+            "",
+            f"pub(crate) const GATE3_ROUTE_SEGMENT_COUNT: usize = {len(first_points) - 1};",
+            f"pub(crate) const TOTAL_ROUTE_SEGMENT_COUNT: usize = "
+            f"{len(first_points) + len(second_points) - 2};",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
