@@ -96,6 +96,8 @@ import type { SaveState } from '../engine/save'
 import { createRenderer } from '../engine/renderer'
 import { loadBlock1Assets } from '../engine/assets'
 import { WorldSync } from '../engine/sync'
+import { createSpatialWorldHandle } from '../engine/spatial-world'
+import type { SpatialWorldHandle } from '../engine/spatial-world'
 import { createPointerController } from '../engine/pointer'
 import { createLoop } from '../engine/loop'
 import { GameAudio } from '../engine/audio'
@@ -161,6 +163,7 @@ const staminaMax = computed(() => ((meta.upgradesMask & 16) !== 0 ? 150 : 100))
 let bridge: SimBridge | null = null
 let rendererHandle: any = null
 let syncHandle: any = null
+let spatialWorldHandle: SpatialWorldHandle | null = null
 let audioHandle: any = null
 let pointerHandle: any = null
 let loopHandle: any = null
@@ -557,6 +560,7 @@ async function boot(): Promise<void> {
     }
 
     syncHandle = new WorldSync(rendererHandle, assets)
+    spatialWorldHandle = createSpatialWorldHandle(rendererHandle.scene)
 
     audioHandle = new GameAudio()
     try {
@@ -591,6 +595,7 @@ async function boot(): Promise<void> {
         try {
           const transforms = bridge.transforms
           if (!transforms || transforms.length < 14) return
+          spatialWorldHandle?.update(transforms[0] ?? 0, transforms[2] ?? 0, now)
           audioHandle?.setListenerTransform?.(
             transforms[8] ?? 0,
             transforms[9] ?? 0,
@@ -714,6 +719,8 @@ onUnmounted(() => {
   window.removeEventListener('pagehide', flushPendingSaveWrite)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   if (rotateQuery) rotateQuery.removeEventListener('change', applyRotate)
+  spatialWorldHandle?.dispose()
+  spatialWorldHandle = null
   try {
     syncHandle?.dispose?.()
   } catch {
