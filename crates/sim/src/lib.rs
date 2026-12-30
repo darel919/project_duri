@@ -177,6 +177,7 @@ impl Sim {
         if safe {
             self.player.hp = (self.player.hp + 25.0 * STEP_DT).min(100.0);
             if self.economy.bank(true) {
+                self.monkeys.release_opening_chase();
                 self.audio.emit(2, self.player.pos);
                 dirty |= SAVE_DIRTY;
             }
@@ -271,6 +272,9 @@ impl Sim {
         self.economy.bounties = bounties.min(3);
         self.player.select(0, self.economy.upgrades);
         self.monkeys = spawn_monkeys(self.seed, self.economy.bounties);
+        if self.economy.total > 0 || self.economy.bounties > 0 {
+            self.monkeys.release_opening_chase();
+        }
         self.boss = Boss::new(COURT_CENTER);
         if boss_done != 0 {
             self.boss.restore_defeated();
@@ -406,6 +410,19 @@ mod tests {
         panic!("opening route should alert a monkey");
     }
 
+    fn place_player_near_opening_pursuers(sim: &mut Sim) {
+        sim.player.pos = [21.5, 0.0, -10.5];
+        assert!((15.0..=40.0).contains(&world::safe_distance(sim.player.pos)));
+    }
+
+    fn opening_alert_count(sim: &Sim) -> usize {
+        sim.monkeys
+            .monkeys()
+            .iter()
+            .filter(|monkey| monkey.state == MonkeyState::Alert)
+            .count()
+    }
+
     #[test]
     fn fixed_steps_consume_look_once_and_pause_does_not_advance() {
         let mut sim = Sim::new(1);
@@ -436,6 +453,43 @@ mod tests {
         assert_eq!(sim.economy.total, 25);
         assert!(sim.hud.hp > 60.0);
         assert_ne!(sim.hud.state_flags & 1, 0);
+    }
+
+    #[test]
+    fn first_bank_releases_opening_chase_limiter() {
+        let mut sim = Sim::new(1);
+        sim.economy.carried = 10;
+        assert_eq!(sim.frame(STEP_DT) & SAVE_DIRTY, SAVE_DIRTY);
+        assert_eq!(sim.economy.banked, 10);
+
+        place_player_near_opening_pursuers(&mut sim);
+        sim.frame(STEP_DT);
+        assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn loading_save_with_lifetime_bank_releases_opening_chase_limiter() {
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 1, 0, 0, 0);
+        assert_eq!(sim.economy.total, 1);
+
+        place_player_near_opening_pursuers(&mut sim);
+        sim.frame(STEP_DT);
+        assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn loading_save_with_bounty_progress_releases_opening_chase_limiter() {
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 0, 0, 1, 0);
+        assert_eq!(sim.economy.bounties, 1);
+        assert!(sim
+            .monkeys
+            .configure_bounty(1, [21.5, 0.0, -10.5], [21.5, 0.0, -10.5]));
+
+        place_player_near_opening_pursuers(&mut sim);
+        sim.frame(STEP_DT);
+        assert_eq!(opening_alert_count(&sim), 2);
     }
 
     #[test]

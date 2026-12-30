@@ -22,7 +22,7 @@ const SAFE_ZONE_STANDOFF: f32 = 0.42;
 #[derive(Clone, Copy)]
 enum OpeningChase {
     WaitingForDistance,
-    FirstRoamerOnly,
+    Only(usize),
     Unrestricted,
 }
 
@@ -245,6 +245,7 @@ pub struct MonkeySystem {
     monkeys: [Monkey; MAX_MONKEYS],
     bounties_cleared: u8,
     opening_chase_released: bool,
+    opening_chase_slot: Option<usize>,
 }
 
 impl MonkeySystem {
@@ -254,7 +255,12 @@ impl MonkeySystem {
             monkeys: core::array::from_fn(|slot| Monkey::new(slot, bounties_cleared)),
             bounties_cleared,
             opening_chase_released: false,
+            opening_chase_slot: None,
         }
+    }
+
+    pub fn release_opening_chase(&mut self) {
+        self.opening_chase_released = true;
     }
 
     pub fn monkeys(&self) -> &[Monkey; MAX_MONKEYS] {
@@ -441,21 +447,49 @@ impl MonkeySystem {
         } else if player_distance_from_safe_zone < FTUE_CHASE_DISTANCE_MIN {
             OpeningChase::WaitingForDistance
         } else {
-            let starter = self.monkeys[ROAMER_START];
             let detect_radius = if input.coins_carried > 50 {
                 GREED_DETECT_RADIUS
             } else {
                 DETECT_RADIUS
             };
-            if !input.player_in_safe_zone
-                && !safe_zone.contains(input.player_position)
-                && starter.active
-                && starter.state == MonkeyState::Idle
-                && horizontal_distance(starter.position, input.player_position) <= detect_radius
-            {
-                OpeningChase::FirstRoamerOnly
+            if !input.player_in_safe_zone && !safe_zone.contains(input.player_position) {
+                let eligible = |monkey: &Monkey| {
+                    monkey.active
+                        && monkey.state == MonkeyState::Idle
+                        && horizontal_distance(monkey.position, input.player_position)
+                            <= detect_radius
+                };
+                let opening_chase_slot = self.opening_chase_slot.or_else(|| {
+                    let roamer = self
+                        .monkeys
+                        .iter()
+                        .enumerate()
+                        .skip(ROAMER_START)
+                        .find(|(_, monkey)| {
+                            eligible(monkey) && matches!(monkey.kind, MonkeyKind::Roamer)
+                        })
+                        .map(|(slot, _)| slot);
+                    roamer.or_else(|| {
+                        self.monkeys
+                            .iter()
+                            .enumerate()
+                            .take(BOUNTY_COUNT)
+                            .find(|(_, monkey)| {
+                                eligible(monkey) && matches!(monkey.kind, MonkeyKind::Bounty { .. })
+                            })
+                            .map(|(slot, _)| slot)
+                    })
+                });
+                if self.opening_chase_slot.is_none() {
+                    self.opening_chase_slot = opening_chase_slot;
+                }
+                if let Some(slot) = opening_chase_slot {
+                    OpeningChase::Only(slot)
+                } else {
+                    OpeningChase::WaitingForDistance
+                }
             } else {
-                OpeningChase::Unrestricted
+                OpeningChase::WaitingForDistance
             }
         };
         let mut output = MonkeyStepOutput::new();
@@ -484,11 +518,7 @@ impl MonkeySystem {
                 output.anti_cheese_warn = true;
             }
         }
-        if player_distance_from_safe_zone > FTUE_CHASE_DISTANCE_MAX
-            || self.monkeys.iter().any(|monkey| {
-                !matches!(monkey.state, MonkeyState::Idle | MonkeyState::Inactive)
-            })
-        {
+        if player_distance_from_safe_zone > FTUE_CHASE_DISTANCE_MAX {
             self.opening_chase_released = true;
         }
         output
@@ -535,7 +565,7 @@ fn step_monkey(
                 }
                 let can_start_chase = match opening_chase {
                     OpeningChase::WaitingForDistance => false,
-                    OpeningChase::FirstRoamerOnly => slot == ROAMER_START,
+                    OpeningChase::Only(selected_slot) => slot == selected_slot,
                     OpeningChase::Unrestricted => true,
                 };
                 if player_distance <= detect_radius && can_start_chase {
@@ -1107,23 +1137,27 @@ mod tests {
     }
 
     #[test]
-    fn opening_chase_restriction_releases_after_the_first_alert() {
+    fn opening_chase_restriction_keeps_other_monkeys_idle_after_first_alert() {
         let mut system = MonkeySystem::new(0);
+        assert!(system.configure_bounty(0, [20.0, 0.0, 2.0], [20.0, 0.0, 2.0]));
         assert!(system.configure_roamer(0, [20.0, 0.0, 0.0]));
         assert!(system.configure_roamer(1, [20.0, 0.0, 4.0]));
         let state = input([18.0, 0.0, 0.0]);
 
         system.step(0.05, state, safe_zone());
+        assert_eq!(system.monkeys()[0].state, MonkeyState::Idle);
         assert_eq!(system.monkeys()[ROAMER_START].state, MonkeyState::Alert);
         assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Idle);
 
         system.step(0.05, state, safe_zone());
+        assert_eq!(system.monkeys()[0].state, MonkeyState::Idle);
         assert_eq!(system.monkeys()[ROAMER_START].state, MonkeyState::Alert);
-        assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Alert);
+        assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Idle);
+        assert!(!system.opening_chase_released);
     }
 
     #[test]
-    fn opening_chase_does_not_wait_for_an_out_of_range_starter() {
+    fn opening_chase_uses_the_next_available_roamer_when_the_starter_is_out_of_range() {
         let mut system = MonkeySystem::new(0);
         assert!(system.configure_roamer(0, [40.0, 0.0, 0.0]));
         assert!(system.configure_roamer(1, [18.0, 0.0, 3.0]));
@@ -1133,21 +1167,41 @@ mod tests {
 
         assert_eq!(system.monkeys()[ROAMER_START].state, MonkeyState::Idle);
         assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Alert);
-        assert!(system.opening_chase_released);
+        assert!(!system.opening_chase_released);
+    }
+
+    #[test]
+    fn opening_chase_uses_a_bounty_when_no_roamer_is_nearby() {
+        let mut system = MonkeySystem::new(0);
+        assert!(system.configure_bounty(0, [18.0, 0.0, 2.0], [18.0, 0.0, 2.0]));
+        let state = input([18.0, 0.0, 0.0]);
+
+        system.step(0.05, state, safe_zone());
+        assert_eq!(system.monkeys()[0].state, MonkeyState::Alert);
+        assert!(system.monkeys()[ROAMER_START..]
+            .iter()
+            .all(|monkey| monkey.state == MonkeyState::Inactive));
+        assert!(!system.opening_chase_released);
+        assert!(system.clear_bounty(0));
+        assert!(!system.opening_chase_released);
     }
 
     #[test]
     fn opening_chase_restriction_releases_beyond_the_ftue_distance() {
         let mut system = MonkeySystem::new(0);
+        assert!(system.configure_bounty(0, [45.0, 0.0, 2.0], [45.0, 0.0, 2.0]));
         assert!(system.configure_roamer(0, [45.0, 0.0, 0.0]));
         assert!(system.configure_roamer(1, [45.0, 0.0, 3.0]));
         let state = input([45.0, 0.0, 0.0]);
 
         system.step(0.05, state, safe_zone());
 
+        assert_eq!(system.monkeys()[0].state, MonkeyState::Alert);
         assert_eq!(system.monkeys()[ROAMER_START].state, MonkeyState::Alert);
         assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Alert);
         assert!(system.opening_chase_released);
+        assert!(system.clear_bounty(0));
+        assert!(!system.monkeys()[0].active);
     }
 
     #[test]
