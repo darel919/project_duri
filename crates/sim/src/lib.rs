@@ -388,6 +388,24 @@ pub extern "C" fn sim_sfx_write_idx() -> u32 {
 mod tests {
     use super::*;
 
+    fn opening_alert() -> (Sim, usize, f32) {
+        let mut sim = Sim::new(1);
+        sim.input.move_y = 1.0;
+        for _ in 0..600 {
+            sim.frame(STEP_DT);
+            if let Some(slot) = sim
+                .monkeys
+                .monkeys()
+                .iter()
+                .position(|monkey| monkey.state == MonkeyState::Alert)
+            {
+                let cafe_distance = world::safe_distance(sim.player.pos);
+                return (sim, slot, cafe_distance);
+            }
+        }
+        panic!("opening route should alert a monkey");
+    }
+
     #[test]
     fn fixed_steps_consume_look_once_and_pause_does_not_advance() {
         let mut sim = Sim::new(1);
@@ -445,6 +463,38 @@ mod tests {
         }
         assert_eq!((sim.economy.carried, sim.economy.banked), (0, 10));
         assert!(world::is_safe(sim.player.pos));
+    }
+
+    #[test]
+    fn opening_route_starts_one_chase_in_the_ftue_distance() {
+        let (sim, _, cafe_distance) = opening_alert();
+        assert!((15.0..=40.0).contains(&cafe_distance));
+        assert_eq!(
+            sim.monkeys
+                .monkeys()
+                .iter()
+                .filter(|monkey| monkey.state == MonkeyState::Alert)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn opening_alert_emits_directional_chatter_and_last_045_seconds() {
+        let (mut sim, slot, _) = opening_alert();
+        let monkey = sim.monkeys.monkeys()[slot];
+        assert!(sim.audio.ring.events.iter().any(|event| {
+            event.event_id == 3 && [event.x, event.y, event.z] == monkey.position
+        }));
+
+        let mut alert_steps = 0;
+        while sim.monkeys.monkeys()[slot].state == MonkeyState::Alert {
+            sim.frame(STEP_DT);
+            alert_steps += 1;
+            assert!(alert_steps <= 30, "alert should transition into chase");
+        }
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::Chase);
+        assert!((alert_steps as f32 * STEP_DT - 0.45).abs() <= STEP_DT);
     }
 
     #[test]
