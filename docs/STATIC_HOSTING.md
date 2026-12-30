@@ -66,3 +66,54 @@ $mutableHeaders | Select-String 'Content-Type|Cache-Control|Content-Encoding|Cro
 ```
 
 Expect the WASM response to have `Content-Type: application/wasm` and `Cache-Control: no-cache`; both fingerprinted Nuxt URL forms should have `public, max-age=31536000, immutable`. The two icon URLs, Nuxt build metadata, manifest, and mutable asset should have `Cache-Control: no-cache`. Brotli and gzip requests should return the matching `Content-Encoding`. Neither response should include COOP or COEP. Stop the local server with `Ctrl+C` when finished.
+
+## Vercel preview
+
+`vercel.json` installs with `bun install --frozen-lockfile`, builds with `bun run generate`, and publishes `.output/public`. The generate script does not compile Rust; Vercel serves the committed `public/wasm/project_duri_sim.wasm` copied into the static output.
+
+After changing `crates/sim`, rebuild and include the generated WASM in the same PR:
+
+```powershell
+bun run build:wasm
+python tools/assets/validate_assets.py
+git diff -- crates/sim public/wasm/project_duri_sim.wasm public/assets/block1/manifest.json
+git add crates/sim public/wasm/project_duri_sim.wasm public/assets/block1/manifest.json
+git commit -m "Update simulation WASM"
+```
+
+`build:wasm` builds the release artifact for `wasm32-unknown-unknown`, runs `tools/assets/finalize_wasm.mjs`, and checks the 300 KB gzip budget. Install the Rust WASM target first; `wasm-opt` is used when available and the script falls back to the release artifact when it is missing. Then run the existing asset validator to regenerate `public/assets/block1/manifest.json` with the new WASM byte count. Confirm the generated binary and manifest are part of the PR before relying on its preview.
+
+After the PR preview is ready, set its origin and inspect the responses for mutable assets. Copy a fingerprinted `/_nuxt/` asset URL from the actual preview HTML, since its generated name can differ from a local build:
+
+```powershell
+$preview = '<PR preview origin>'
+$fingerprintedAssetPath = '<exact /_nuxt/...js or /_nuxt/...css path from the preview HTML>'
+$paths = @(
+  '/wasm/project_duri_sim.wasm',
+  '/assets/block1/monkey.glb',
+  '/manifest.webmanifest',
+  '/'
+)
+foreach ($path in $paths) {
+  curl.exe --fail --silent --show-error --head "$preview$path"
+  if ($LASTEXITCODE -ne 0) { throw "Preview request failed: $path" }
+}
+curl.exe --fail --silent --show-error --head "$preview$fingerprintedAssetPath"
+if ($LASTEXITCODE -ne 0) { throw "Preview request failed: $fingerprintedAssetPath" }
+
+$campsiteManifest = Join-Path $env:TEMP 'project-duri-campsite-manifest.json'
+curl.exe --fail --silent --show-error "$preview/assets/district/campsite/spatial-chunks.v1.json" --output $campsiteManifest
+if ($LASTEXITCODE -ne 0) { throw 'Campsite manifest request failed.' }
+$campsite = Get-Content -Raw $campsiteManifest | ConvertFrom-Json
+if ($campsite.version -ne 1 -or $campsite.chunks.Count -eq 0) { throw 'Campsite manifest is invalid or has no chunks.' }
+$chunkPath = $campsite.chunks[0].url
+curl.exe --fail --silent --show-error --head "$preview$chunkPath"
+if ($LASTEXITCODE -ne 0) { throw "Campsite chunk request failed: $chunkPath" }
+
+$previewWasm = Join-Path $env:TEMP 'project-duri-preview.wasm'
+curl.exe --fail --silent --show-error "$preview/wasm/project_duri_sim.wasm" --output $previewWasm
+if ($LASTEXITCODE -ne 0) { throw 'Preview WASM download failed.' }
+Get-FileHash -Algorithm SHA256 public/wasm/project_duri_sim.wasm, $previewWasm
+```
+
+Expect the WASM response to use `Content-Type: application/wasm` and `Cache-Control: no-cache`; the root, manifest, and `/assets/block1/*` should also be `no-cache`. The fingerprinted `/_nuxt/` file should have `public, max-age=31536000, immutable`. Matching SHA256 hashes confirm the preview serves the committed WASM bytes. The campsite smoke check confirms the preview manifest is valid, lists chunks, and references a chunk that is available. Local Caddy checks above only describe local Caddy behavior; verify these headers and assets against the actual Vercel PR preview before treating them as live deployment evidence.
