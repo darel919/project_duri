@@ -634,6 +634,36 @@ mod tests {
         }
         assert!((player.camera_yaw - camera_yaw).abs() > 0.01);
     }
+
+    #[test]
+    fn camera_stays_above_ground_through_jump_landing_and_arm_shortening() {
+        let mut player = Player::default();
+        player.camera_yaw = 0.0;
+        player.look(0.0, -1.0);
+        player.arm = 7.2;
+
+        for [x, z] in [
+            [0.0, 0.0],
+            [crate::world::COURT_CENTER[0], crate::world::COURT_CENTER[2]],
+        ] {
+            for height in [0.0, 0.75, 1.5, 0.75, 0.0] {
+                player.pos = [x, height, z];
+                let (pivot, direction, desired) = player.camera_geometry(true);
+                let hit = crate::world::camera_hit(pivot, direction, desired, true);
+                let camera = player.camera_slot(true, hit, true);
+
+                assert!(
+                    camera[1] >= crate::world::CAMERA_GROUND_CLEARANCE - 1e-4,
+                    "camera dropped below ground clearance at position {:?}: y={}",
+                    player.pos,
+                    camera[1]
+                );
+            }
+        }
+
+        let camera = player.camera_slot(true, Some(1.5), true);
+        assert!(camera[1] >= crate::world::CAMERA_GROUND_CLEARANCE - 1e-4);
+    }
 }
 
 pub struct ShotHits {

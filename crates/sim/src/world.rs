@@ -1,5 +1,8 @@
 use crate::collision;
 
+pub const GROUND_HEIGHT: f32 = 0.0;
+pub const CAMERA_GROUND_CLEARANCE: f32 = 0.35;
+
 pub const ORIGIN_LAT: f64 = 1.251290;
 pub const ORIGIN_LON: f64 = 101.203248;
 pub const M_PER_DEG_LAT: f64 = 110574.8053;
@@ -352,7 +355,8 @@ pub fn move_player(position: [f32; 3], delta: [f32; 3], sealed: bool) -> ([f32; 
         sealed,
     );
     let requested_y = position[1] + delta[1];
-    let grounded = delta[1] <= 0.0 && (moved[1] <= 0.0001 || moved[1] > requested_y + 0.0001);
+    let grounded =
+        delta[1] <= 0.0 && (moved[1] <= GROUND_HEIGHT + 0.0001 || moved[1] > requested_y + 0.0001);
     (moved, grounded)
 }
 
@@ -388,7 +392,7 @@ fn move_actor(
     }
     [
         moved[0].clamp(-30.0 + radius, 160.0 - radius),
-        moved[1].max(0.0),
+        moved[1].max(GROUND_HEIGHT),
         moved[2].clamp(-90.0 + radius, 30.0 - radius),
     ]
 }
@@ -400,6 +404,22 @@ pub fn camera_hit(
     _sealed: bool,
 ) -> Option<f32> {
     collision::camera_hit(origin, unit_dir, desired, &PROPS, &SOLIDS)
+        .into_iter()
+        .chain(ground_camera_hit(origin, unit_dir, desired))
+        .min_by(f32::total_cmp)
+}
+
+fn ground_camera_hit(origin: [f32; 3], direction: [f32; 3], max_t: f32) -> Option<f32> {
+    if !origin[1].is_finite()
+        || !direction[1].is_finite()
+        || !max_t.is_finite()
+        || max_t < 0.0
+        || direction[1] >= 0.0
+    {
+        return None;
+    }
+    let distance = (GROUND_HEIGHT + CAMERA_GROUND_CLEARANCE - origin[1]) / direction[1];
+    (distance.is_finite() && distance >= 0.0 && distance <= max_t).then_some(distance)
 }
 
 pub fn gate_transform(sealed: bool) -> [f32; 8] {
