@@ -268,15 +268,19 @@ impl Sim {
         &mut self,
         banked: u32,
         total_banked: u32,
-        upgrades: u32,
+        packed_upgrades: u32,
         bounties: u8,
         boss_done: u8,
     ) {
         self.economy.banked = banked;
         self.economy.total = total_banked.max(banked);
-        self.economy.upgrades = upgrades & 63;
+        self.economy.upgrades = packed_upgrades & 63;
         self.economy.bounties = bounties.min(3);
-        self.route_progress = RouteProgress::default();
+        self.route_progress =
+            RouteProgress::from_packed_cursor((packed_upgrades >> 6) as u16).unwrap_or_default();
+        if let Some([x, z]) = self.route_progress.resume_position() {
+            self.player.pos = [x, 0.0, z];
+        }
         self.player.select(0, self.economy.upgrades);
         self.monkeys = spawn_monkeys(self.seed, self.economy.bounties);
         if self.economy.total > 0 || self.economy.bounties > 0 {
@@ -349,19 +353,24 @@ pub extern "C" fn sim_buy_upgrade(bit: u8) -> u8 {
 pub extern "C" fn sim_apply_save(
     banked: u32,
     total_banked: u32,
-    upgrades: u32,
+    packed_upgrades: u32,
     bounties: u8,
     boss_done: u8,
 ) {
     SIM.with(|sim| {
         sim.borrow_mut()
-            .apply_save(banked, total_banked, upgrades, bounties, boss_done)
+            .apply_save(banked, total_banked, packed_upgrades, bounties, boss_done)
     });
 }
 
 #[no_mangle]
 pub extern "C" fn sim_get_coins_total_banked() -> u32 {
     SIM.with(|sim| sim.borrow().economy.total)
+}
+
+#[no_mangle]
+pub extern "C" fn sim_get_route_cursor() -> u32 {
+    SIM.with(|sim| sim.borrow().route_progress.to_packed_cursor() as u32)
 }
 
 #[no_mangle]
@@ -483,6 +492,47 @@ mod tests {
         place_player_near_opening_pursuers(&mut sim);
         sim.frame(STEP_DT);
         assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn loading_save_resumes_route_position_without_unlocking_the_court_early() {
+        let segment = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS[0];
+        let resume_position = [
+            (segment[0] + segment[2]) * 0.5,
+            0.0,
+            (segment[1] + segment[3]) * 0.5,
+        ];
+        let mut route_progress = RouteProgress::default();
+        route_progress.advance(resume_position);
+        assert_ne!(route_progress.to_packed_cursor() & 0xff, 0);
+        let packed_upgrades = (route_progress.to_packed_cursor() as u32) << 6;
+
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 300, packed_upgrades, 0, 0);
+
+        assert_eq!(
+            sim.route_progress.to_packed_cursor(),
+            route_progress.to_packed_cursor()
+        );
+        let restored_position = sim.player.pos;
+        assert!((restored_position[0] - resume_position[0]).abs() < 0.03);
+        assert!((restored_position[2] - resume_position[2]).abs() < 0.03);
+        assert_eq!(
+            sim.route_progress.stage(),
+            crate::campsite_route::RouteStage::Gate3
+        );
+        assert!(!sim.bell_armed());
+    }
+
+    #[test]
+    fn reset_save_clears_route_cursor() {
+        sim_init(1);
+        sim_apply_save(0, 0, (1_u32 << 8 | 128) << 6, 0, 0);
+        assert_ne!(sim_get_route_cursor(), 0);
+
+        sim_reset_save();
+
+        assert_eq!(sim_get_route_cursor(), 0);
     }
 
     #[test]

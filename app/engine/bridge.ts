@@ -1,4 +1,4 @@
-import type { SaveState } from './save'
+import { ROUTE_SEGMENT_COUNT, type RouteCursor, type SaveState } from './save'
 
 const inputBytes = 24
 const hudBytes = 36
@@ -15,6 +15,7 @@ type SimExports = {
   sim_buy_upgrade(bit: number): number
   sim_apply_save(banked: number, totalBanked: number, upgradesMask: number, bounties: number, bossDefeated: number): void
   sim_get_coins_total_banked(): number
+  sim_get_route_cursor?(): number
   sim_reset_save(): void
   sim_input_ptr(): number
   sim_hud_ptr(): number
@@ -48,6 +49,7 @@ export type SimBridge = {
   buyUpgrade(bit: number): number
   applySave(save: SaveState): void
   getTotalBanked(): number
+  getRouteCursor(): RouteCursor | null
   resetSave(): void
   drainSfx(cb: (event: SfxEvent) => void): void
 }
@@ -63,6 +65,14 @@ function buildViews(exports: SimExports): Views {
     pickups: new Float32Array(buffer, exports.sim_pickups_ptr(), pickupFloats),
     sfx: new DataView(buffer, exports.sim_sfx_ptr(), sfxEvents * sfxEventBytes),
   }
+}
+
+function decodeRouteCursor(packed: number): RouteCursor | null {
+  if (!Number.isInteger(packed) || packed < 0 || packed > 0xffff) return null
+  const segmentIndex = packed >>> 8
+  const fraction = packed & 0xff
+  if (segmentIndex > ROUTE_SEGMENT_COUNT || (segmentIndex === ROUTE_SEGMENT_COUNT && fraction !== 0)) return null
+  return { segmentIndex, fraction }
 }
 
 export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<SimBridge> {
@@ -120,11 +130,17 @@ export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<
       return bought
     },
     applySave(save) {
-      exports.sim_apply_save(save.coinsBanked >>> 0, save.coinsTotalBanked >>> 0, save.upgradesMask >>> 0, save.bountiesCleared & 0xff, save.bossDefeated ? 1 : 0)
+      const routeCursor = save.routeCursor
+      const packedCursor = (routeCursor.segmentIndex << 8) | routeCursor.fraction
+      const packedUpgrades = ((packedCursor << 6) | (save.upgradesMask & 63)) >>> 0
+      exports.sim_apply_save(save.coinsBanked >>> 0, save.coinsTotalBanked >>> 0, packedUpgrades, save.bountiesCleared & 0xff, save.bossDefeated ? 1 : 0)
       ensureViews()
     },
     getTotalBanked() {
       return exports.sim_get_coins_total_banked() >>> 0
+    },
+    getRouteCursor() {
+      return exports.sim_get_route_cursor ? decodeRouteCursor(exports.sim_get_route_cursor() >>> 0) : null
     },
     resetSave() {
       exports.sim_reset_save()

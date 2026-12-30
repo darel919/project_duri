@@ -256,6 +256,7 @@ function cancelPendingSaveWrite(): void {
 
 function persistSave(): void {
   if (!bridge) return
+  const routeCursor = bridge.getRouteCursor()
   saveState.value = {
     ...saveState.value,
     coinsBanked: hud.banked >>> 0,
@@ -263,6 +264,7 @@ function persistSave(): void {
     upgradesMask: meta.upgradesMask >>> 0,
     bountiesCleared: meta.bountiesCleared,
     bossDefeated: saveState.value.bossDefeated || hud.bossPhase === 99,
+    routeCursor: routeCursor ?? saveState.value.routeCursor,
   }
   queueSaveWrite(saveState.value)
 }
@@ -296,6 +298,15 @@ function pollHud(): void {
   meta.bossWindupRatio = metaView.getFloat32(12, true)
   meta.secCompassRad = metaView.getFloat32(16, true)
   meta.secCompassDist = metaView.getFloat32(20, true)
+
+  const routeCursor = bridge.getRouteCursor()
+  if (routeCursor && (
+    routeCursor.segmentIndex !== saveState.value.routeCursor.segmentIndex
+    || routeCursor.fraction !== saveState.value.routeCursor.fraction
+  )) {
+    saveState.value = { ...saveState.value, routeCursor }
+    queueSaveWrite(saveState.value)
+  }
 
   if (hud.bossPhase === 99 && !saveState.value.bossDefeated && !victoryDismissed.value) {
     victory.value = true
