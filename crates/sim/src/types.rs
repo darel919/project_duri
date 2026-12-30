@@ -88,7 +88,7 @@ fn abi_layout() {
     assert_eq!(offset_of!(SfxEvent, z), 12);
 }
 
-use crate::{coconut_supply, world, Sim};
+use crate::{boss::BossPhase, campsite_route::RouteStage, coconut_supply, world, Sim};
 
 impl Sim {
     pub(super) fn publish(&mut self, tick: bool) {
@@ -268,8 +268,27 @@ impl Sim {
         if self.economy.drop.remaining > 0.0 {
             return (3, Some(self.economy.drop.pos));
         }
-        if self.bell_armed() {
-            return (2, Some(world::BOSS_BELL));
+        if !self.boss.sealed() && self.boss.phase != BossPhase::Defeated {
+            if self.bell_armed() {
+                return (2, Some(world::BOSS_BELL));
+            }
+            match self.route_progress.stage() {
+                RouteStage::Gate3 => {
+                    let target = self
+                        .route_progress
+                        .next_target(self.player.pos)
+                        .map(|[x, z]| [x, 0.0, z]);
+                    return (4, target);
+                }
+                RouteStage::MerapiCourt => {
+                    let target = self
+                        .route_progress
+                        .next_target(self.player.pos)
+                        .map(|[x, z]| [x, 0.0, z]);
+                    return (5, target);
+                }
+                RouteStage::Complete => return (5, Some(world::BOSS_BELL)),
+            }
         }
         if let Some(target) = self.drone_target {
             return (1, Some(target));

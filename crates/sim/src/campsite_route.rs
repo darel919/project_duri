@@ -1,4 +1,3 @@
-#[cfg(test)]
 pub(crate) const CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE: [[f32; 2]; 95] = [
     [3.673, 2.211],
     [6.678, -2.875],
@@ -96,7 +95,6 @@ pub(crate) const CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE: [[f32; 2]; 95] = [
     [-1060.178, -1227.270],
     [-1065.409, -1228.486],
 ];
-#[cfg(test)]
 pub(crate) const CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE: [[f32; 2]; 88] = [
     [-1065.409, -1228.486],
     [-1060.178, -1227.270],
@@ -554,3 +552,93 @@ pub(crate) const CAMPSITE_ROUTE_SEGMENT_BOUNDS: [[f32; 4]; 181] = [
     [148.903, -124.969, 161.716, -70.638],
     [145.899, -74.658, 152.923, -52.503],
 ];
+
+pub(crate) const GATE3_ROUTE_SEGMENT_COUNT: usize =
+    CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE.len() - 1;
+pub(crate) const TOTAL_ROUTE_SEGMENT_COUNT: usize = CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE
+    .len()
+    + CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE.len()
+    - 2;
+const ROUTE_TRACKING_RADIUS: f32 = CAMPSITE_ROUTE_HALF_WIDTH_M - crate::collision::PLAYER_RADIUS;
+
+const _: () = assert!(CAMPSITE_ROUTE_SEGMENTS.len() == TOTAL_ROUTE_SEGMENT_COUNT);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RouteStage {
+    Gate3,
+    MerapiCourt,
+    Complete,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct RouteProgress {
+    segment_index: usize,
+    segment_fraction: f32,
+}
+
+impl RouteProgress {
+    pub(crate) fn advance(&mut self, position: [f32; 3]) {
+        while let Some(segment) = CAMPSITE_ROUTE_SEGMENTS.get(self.segment_index) {
+            let projection = projection_fraction(position[0], position[2], *segment);
+            let fraction = projection.max(self.segment_fraction);
+            let closest = point_on_segment(*segment, fraction);
+            let dx = position[0] - closest[0];
+            let dz = position[2] - closest[1];
+            if dx * dx + dz * dz > ROUTE_TRACKING_RADIUS * ROUTE_TRACKING_RADIUS {
+                break;
+            }
+            self.segment_fraction = fraction;
+            if fraction < 1.0 - 0.00001 {
+                break;
+            }
+            self.segment_index += 1;
+            self.segment_fraction = 0.0;
+        }
+    }
+
+    pub(crate) fn stage(self) -> RouteStage {
+        if self.segment_index < GATE3_ROUTE_SEGMENT_COUNT {
+            RouteStage::Gate3
+        } else if self.segment_index < TOTAL_ROUTE_SEGMENT_COUNT {
+            RouteStage::MerapiCourt
+        } else {
+            RouteStage::Complete
+        }
+    }
+
+    pub(crate) fn court_approach_reached(self) -> bool {
+        self.segment_index >= TOTAL_ROUTE_SEGMENT_COUNT
+    }
+
+    pub(crate) fn next_target(self, position: [f32; 3]) -> Option<[f32; 2]> {
+        let segment = *CAMPSITE_ROUTE_SEGMENTS.get(self.segment_index)?;
+        let projection = projection_fraction(position[0], position[2], segment);
+        let fraction = projection.max(self.segment_fraction);
+        let target = point_on_segment(segment, fraction);
+        let dx = position[0] - target[0];
+        let dz = position[2] - target[1];
+        if dx * dx + dz * dz <= ROUTE_TRACKING_RADIUS * ROUTE_TRACKING_RADIUS {
+            Some([segment[2], segment[3]])
+        } else {
+            Some(target)
+        }
+    }
+}
+
+fn projection_fraction(x: f32, z: f32, segment: [f32; 4]) -> f32 {
+    let dx = segment[2] - segment[0];
+    let dz = segment[3] - segment[1];
+    let length_sq = dx * dx + dz * dz;
+    if length_sq <= f32::EPSILON {
+        0.0
+    } else {
+        (((x - segment[0]) * dx + (z - segment[1]) * dz) / length_sq).clamp(0.0, 1.0)
+    }
+}
+
+fn point_on_segment(segment: [f32; 4], fraction: f32) -> [f32; 2] {
+    [
+        segment[0] + (segment[2] - segment[0]) * fraction,
+        segment[1] + (segment[3] - segment[1]) * fraction,
+    ]
+}

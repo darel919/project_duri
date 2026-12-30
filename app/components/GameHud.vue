@@ -308,9 +308,13 @@ const objective = computed<ObjectiveView | null>(() => {
 
   const action = props.hud.carried > 0
     ? props.strings.returnToCafeBank
-    : props.hud.totalBanked === 0 && props.meta.bountiesCleared === 0
-      ? props.strings.collectAndBank
-      : props.strings.bankMoreOrTag
+    : props.meta.secondaryId === 4
+      ? props.strings.followRouteToGate3
+      : props.meta.secondaryId === 5
+        ? props.strings.followRouteToCourt
+        : props.hud.totalBanked === 0 && props.meta.bountiesCleared === 0
+          ? props.strings.collectAndBank
+          : props.strings.bankMoreOrTag
 
   return {
     kind: 'locked',
@@ -385,12 +389,16 @@ const contextLabel = computed(() => {
 const secondaryLabel = computed(() => {
   if (props.meta.secondaryId === 1) return props.strings.drone
   if (props.meta.secondaryId === 3) return props.strings.drop
+  if (props.meta.secondaryId === 4) return props.strings.gate3
+  if (props.meta.secondaryId === 5) return props.strings.merapiCourt
   return props.strings.court
 })
 
 const secondaryClass = computed(() => {
   if (props.meta.secondaryId === 3) return 'pd-compass-drop'
-  if (props.meta.secondaryId === 2) return 'pd-compass-court'
+  if (props.meta.secondaryId === 2 || props.meta.secondaryId === 4 || props.meta.secondaryId === 5) {
+    return 'pd-compass-court'
+  }
   return 'pd-compass-drone'
 })
 

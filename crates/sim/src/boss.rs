@@ -54,7 +54,14 @@ pub struct BossInput {
     pub bell_interact: bool,
     pub coins_total_banked: u32,
     pub bounties_cleared: u8,
+    pub route_complete: bool,
     pub player_attack: Option<BossPlayerAttack>,
+}
+
+impl BossInput {
+    fn bell_armed(self) -> bool {
+        self.route_complete && (self.coins_total_banked >= 300 || self.bounties_cleared >= 3)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,13 +199,11 @@ impl Boss {
             0.0
         };
         let mut output = self.output(input);
-        if self.phase == BossPhase::Idle
-            && input.bell_interact
-            && (input.coins_total_banked >= 300 || input.bounties_cleared >= 3)
-        {
+        if self.phase == BossPhase::Idle && input.bell_interact && input.bell_armed() {
             self.begin_wave(BossPhase::WaveOne, &mut output);
         } else if matches!(self.phase, BossPhase::RetreatOne | BossPhase::RetreatTwo)
             && input.bell_interact
+            && input.route_complete
         {
             self.begin_next_wave(&mut output);
         }
@@ -240,7 +245,7 @@ impl Boss {
             ),
             visible: self.visible,
             defeat_timer: self.defeat_timer,
-            bell_armed: input.coins_total_banked >= 300 || input.bounties_cleared >= 3,
+            bell_armed: input.bell_armed(),
             retreat_seconds: self.retreat_timer.ceil().clamp(0.0, 60.0) as u8,
             windup_ratio: self.windup_ratio(),
             events: [None; BOSS_EVENT_CAPACITY],
@@ -672,7 +677,7 @@ impl Boss {
         );
         output.visible = self.visible;
         output.defeat_timer = self.defeat_timer;
-        output.bell_armed = input.coins_total_banked >= 300 || input.bounties_cleared >= 3;
+        output.bell_armed = input.bell_armed();
         output.retreat_seconds = self.retreat_timer.ceil().clamp(0.0, 60.0) as u8;
         output.windup_ratio = self.windup_ratio();
     }
@@ -706,6 +711,7 @@ mod tests {
             bell_interact: false,
             coins_total_banked: 0,
             bounties_cleared: 0,
+            route_complete: true,
             player_attack: None,
         }
     }
@@ -736,6 +742,31 @@ mod tests {
             .iter()
             .flatten()
             .any(|event| { matches!(event, BossEvent::HelpersRequested { count: 3 }) }));
+    }
+
+    #[test]
+    fn first_wave_cannot_start_before_the_route_checkpoint() {
+        let mut boss = Boss::new([0.0; 3]);
+        let mut state = input();
+        state.coins_total_banked = 300;
+        state.bell_interact = true;
+        state.route_complete = false;
+        let output = boss.step(0.05, state);
+
+        assert_eq!(output.phase, BossPhase::Idle);
+        assert!(!output.bell_armed);
+    }
+
+    #[test]
+    fn bounty_threshold_still_unlocks_after_route_completion() {
+        let mut boss = Boss::new([0.0; 3]);
+        let mut state = input();
+        state.bounties_cleared = 3;
+        state.bell_interact = true;
+        let output = boss.step(0.05, state);
+
+        assert_eq!(output.phase, BossPhase::WaveOne);
+        assert!(output.bell_armed);
     }
 
     #[test]
@@ -1099,6 +1130,7 @@ impl Sim {
         coconut: bool,
         safe: bool,
     ) -> u32 {
+        let ring = ring && self.bell_armed();
         if ring && !world::is_in_court(self.player.pos) {
             self.player.pos = world::COURT_ENTRY;
             self.player.velocity_y = 0.0;
@@ -1125,6 +1157,7 @@ impl Sim {
                 bell_interact: ring,
                 coins_total_banked: self.economy.total,
                 bounties_cleared: self.economy.bounties,
+                route_complete: self.route_progress.court_approach_reached(),
                 player_attack: attack,
             },
         );

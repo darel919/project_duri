@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use audio::Audio;
 use boss::{Boss, BossPhase};
 use cafe::Context;
+use campsite_route::RouteProgress;
 use economy::Economy;
 use monkey::{spawn_monkeys, MonkeyKind, MonkeyState, MonkeySystem};
 use player::{Player, Shot};
@@ -51,6 +52,7 @@ struct Sim {
     shots: [Shot; 12],
     arena_attacks: boss::ArenaAttacks,
     coconut_cooldown: f32,
+    route_progress: RouteProgress,
 }
 
 thread_local! {
@@ -83,6 +85,7 @@ impl Sim {
             shots: [Shot::default(); 12],
             arena_attacks: boss::ArenaAttacks::default(),
             coconut_cooldown: 0.0,
+            route_progress: RouteProgress::default(),
         }
     }
 
@@ -133,6 +136,7 @@ impl Sim {
             self.boss.phase,
             BossPhase::Idle | BossPhase::RetreatOne | BossPhase::RetreatTwo
         ) && (self.economy.total >= 300 || self.economy.bounties >= 3)
+            && self.route_progress.court_approach_reached()
     }
 
     fn update_context(&mut self, safe: bool) {
@@ -170,6 +174,7 @@ impl Sim {
             edges |= 1;
         }
         self.move_player(input, edges);
+        self.route_progress.advance(self.player.pos);
         let safe = world::is_safe(self.player.pos);
         self.update_context(safe);
         let interact = edges & 8 != 0;
@@ -271,6 +276,7 @@ impl Sim {
         self.economy.total = total_banked.max(banked);
         self.economy.upgrades = upgrades & 63;
         self.economy.bounties = bounties.min(3);
+        self.route_progress = RouteProgress::default();
         self.player.select(0, self.economy.upgrades);
         self.monkeys = spawn_monkeys(self.seed, self.economy.bounties);
         if self.economy.total > 0 || self.economy.bounties > 0 {
@@ -480,6 +486,16 @@ mod tests {
     }
 
     #[test]
+    fn loaded_lifetime_bank_keeps_gate3_checkpoint_requirement() {
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 300, 0, 0, 0);
+
+        assert_eq!(sim.economy.total, 300);
+        assert!(!sim.bell_armed());
+        assert_eq!(sim.meta.secondary_compass_id, 4);
+    }
+
+    #[test]
     fn loading_save_with_bounty_progress_releases_opening_chase_limiter() {
         let mut sim = Sim::new(1);
         sim.apply_save(0, 0, 0, 1, 0);
@@ -491,6 +507,21 @@ mod tests {
         place_player_near_opening_pursuers(&mut sim);
         sim.frame(STEP_DT);
         assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn court_bell_cannot_start_first_wave_before_route_checkpoint() {
+        let mut sim = Sim::new(1);
+        sim.economy.total = 300;
+        sim.player.pos = BOSS_BELL;
+        sim.publish(false);
+
+        assert!(!sim.bell_armed());
+        assert_eq!(sim.meta.secondary_compass_id, 4);
+        let position = sim.player.pos;
+        sim.step_boss(true, 0, false, false, false);
+        assert_eq!(sim.boss.phase, BossPhase::Idle);
+        assert_eq!(sim.player.pos, position);
     }
 
     #[test]

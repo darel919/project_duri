@@ -593,6 +593,12 @@ mod tests {
         )
         .sqrt();
         assert!(join_distance <= 0.05);
+        let mut route_progress = crate::campsite_route::RouteProgress::default();
+        route_progress.advance(BOSS_BELL);
+        assert_eq!(
+            route_progress.stage(),
+            crate::campsite_route::RouteStage::Gate3
+        );
         let mut position = SPAWN_POS;
         for (route_index, (centerline, expected_length, expected_points, tolerance)) in
             routes.iter().enumerate()
@@ -625,7 +631,15 @@ mod tests {
                         "route traversal stopped on leg {route_index}, point {index}, step {step}"
                     );
                     position = moved;
+                    route_progress.advance(position);
                 }
+            }
+            if route_index == 0 {
+                assert!(!route_progress.court_approach_reached());
+                assert_eq!(
+                    route_progress.stage(),
+                    crate::campsite_route::RouteStage::MerapiCourt
+                );
             }
         }
 
@@ -634,6 +648,87 @@ mod tests {
             .unwrap();
         assert!((position[0] - destination[0]).abs() <= 0.01);
         assert!((position[2] - destination[1]).abs() <= 0.01);
+        assert!(route_progress.court_approach_reached());
+        assert_eq!(
+            route_progress.stage(),
+            crate::campsite_route::RouteStage::Complete
+        );
+    }
+
+    #[test]
+    fn existing_legacy_ground_connects_mapped_approach_to_boss_bell() {
+        use std::collections::VecDeque;
+
+        let approach = crate::campsite_route::CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE
+            .last()
+            .unwrap();
+        let start = [approach[0], 0.0, approach[1]];
+        let step = 0.5;
+        let min_x = -30.0 + collision::PLAYER_RADIUS;
+        let max_x = 160.0 - collision::PLAYER_RADIUS;
+        let min_z = -90.0 + collision::PLAYER_RADIUS;
+        let max_z = 30.0 - collision::PLAYER_RADIUS;
+        let zero_x = ((start[0] - min_x) / step).ceil() as usize;
+        let zero_z = ((start[2] - min_z) / step).ceil() as usize;
+        let width = zero_x + ((max_x - start[0]) / step).floor() as usize + 1;
+        let height = zero_z + ((max_z - start[2]) / step).floor() as usize + 1;
+        let position_at = |index: usize| {
+            let x = index % width;
+            let z = index / width;
+            [
+                start[0] + (x as isize - zero_x as isize) as f32 * step,
+                0.0,
+                start[2] + (z as isize - zero_z as isize) as f32 * step,
+            ]
+        };
+        let start_index = zero_z * width + zero_x;
+        let mut visited = vec![false; width * height];
+        let mut queue = VecDeque::from([start_index]);
+        visited[start_index] = true;
+        let mut reached = false;
+
+        while let Some(index) = queue.pop_front() {
+            let position = position_at(index);
+            if horizontal_distance_sq(position[0], position[2], BOSS_BELL[0], BOSS_BELL[2]) <= 1.0 {
+                reached = true;
+                break;
+            }
+            let x = index % width;
+            let z = index / width;
+            for dx in -1isize..=1 {
+                for dz in -1isize..=1 {
+                    if dx == 0 && dz == 0 {
+                        continue;
+                    }
+                    let next_x = x as isize + dx;
+                    let next_z = z as isize + dz;
+                    if next_x < 0
+                        || next_z < 0
+                        || next_x >= width as isize
+                        || next_z >= height as isize
+                    {
+                        continue;
+                    }
+                    let next_index = next_z as usize * width + next_x as usize;
+                    if visited[next_index] {
+                        continue;
+                    }
+                    let target = position_at(next_index);
+                    let (moved, _) = move_player(
+                        position,
+                        [target[0] - position[0], 0.0, target[2] - position[2]],
+                        false,
+                    );
+                    if horizontal_distance_sq(moved[0], moved[2], target[0], target[2]) > 0.0001 {
+                        continue;
+                    }
+                    visited[next_index] = true;
+                    queue.push_back(next_index);
+                }
+            }
+        }
+
+        assert!(reached);
     }
 
     #[test]
