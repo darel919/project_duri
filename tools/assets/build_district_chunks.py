@@ -44,6 +44,12 @@ ROAD_WIDTHS_METERS = {
 ROAD_DEFAULT_WIDTH_METERS = 5.0
 ROAD_MATERIAL = "route_asphalt"
 ROAD_TRIANGLE_AREA_EPSILON = 1e-8
+ROUTE_FEATURE_IDS = (
+    "cafe-to-gate-3-osm-pedestrian-route",
+    "gate-3-to-merapi-court-osm-pedestrian-approach",
+)
+GATE_FEATURE_ID = "gate-3-entrance-reference"
+ROUTE_RETRACE_TOLERANCE_METERS = 0.05
 
 TOOLS_DATA_PATH = REPO_ROOT / "tools" / "data"
 sys.path.insert(0, str(TOOLS_DATA_PATH))
@@ -302,7 +308,7 @@ def read_block1_bounds() -> Rect:
     return block1
 
 
-def patch_glb_metadata(path: Path, route_properties: dict) -> None:
+def patch_glb_metadata(path: Path, source_metadata: dict) -> None:
     contents = path.read_bytes()
     if len(contents) < 28:
         raise ValueError(f"GLB is too small: {path.name}")
@@ -321,14 +327,7 @@ def patch_glb_metadata(path: Path, route_properties: dict) -> None:
         raise ValueError(f"invalid GLB binary chunk: {path.name}")
     document = json.loads(contents[json_start:json_end].decode("utf-8"))
     document["asset"]["copyright"] = "OpenStreetMap contributors; ODbL-1.0"
-    document["asset"]["extras"] = {
-        "coordinateFrame": COORDINATE_FRAME,
-        "originWgs84": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
-        "routeGeometry": "FOSSGIS routed-foot service using OpenStreetMap data; not Google Maps route geometry",
-        "routeDistanceMeters": float(route_properties["router_distance_m"]),
-        "routeDurationSeconds": float(route_properties["router_duration_s"]),
-        "roadWidthsEstimatedFromHighwayClass": True,
-    }
+    document["asset"]["extras"] = source_metadata
     json_chunk = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     json_chunk += b" " * ((-len(json_chunk)) % 4)
     binary_chunk = contents[bin_start:bin_end]
@@ -396,16 +395,30 @@ def validate_manifest(manifest: dict) -> None:
         raise ValueError("generated spatial manifest exceeds its JSON size budget")
 
 
-def source_features(document: dict) -> tuple[dict, dict, list[dict]]:
+def source_features(document: dict) -> tuple[list[dict], dict, list[dict]]:
     indexed = {feature.get("id"): feature for feature in document.get("features", [])}
-    route = indexed.get("cafe-to-gate-3-osm-pedestrian-route")
-    if not isinstance(route, dict) or route.get("geometry", {}).get("type") != "LineString":
-        raise ValueError("source has no validated cafe-to-Gate 3 route LineString")
-    gate = indexed.get("gate-3-entrance-reference")
+    routes = [indexed.get(feature_id) for feature_id in ROUTE_FEATURE_IDS]
+    if any(not isinstance(route, dict) or route.get("geometry", {}).get("type") != "LineString" for route in routes):
+        raise ValueError("source has no complete Cafe-Gate 3 and Gate 3-court route pair")
+    gate = indexed.get(GATE_FEATURE_ID)
     if not isinstance(gate, dict):
         raise ValueError("source has no Gate 3 map reference")
-    route_properties = route.get("properties", {})
-    route_way_ids = {int(value) for value in route_properties.get("osm_way_ids_in_route_order", [])}
+    route_properties = [route.get("properties", {}) for route in routes]
+    approach_properties = route_properties[1]
+    if approach_properties.get("start_feature_id") != GATE_FEATURE_ID:
+        raise ValueError("court approach does not start at the Gate 3 reference")
+    court_reference_id = approach_properties.get("target_reference_feature_id")
+    if not isinstance(court_reference_id, str) or court_reference_id not in indexed:
+        raise ValueError("court approach references a missing court coordinate")
+    court_osm_feature_id = approach_properties.get("court_osm_feature_id")
+    court_feature = indexed.get(court_osm_feature_id)
+    if not isinstance(court_feature, dict) or court_feature.get("properties", {}).get("role") != "osm_basketball_pitch_footprint":
+        raise ValueError("court approach references a missing OpenStreetMap basketball pitch")
+    route_way_ids = {
+        int(value)
+        for properties in route_properties
+        for value in properties.get("osm_way_ids_in_route_order", [])
+    }
     roads = [
         feature
         for feature in document.get("features", [])
@@ -415,20 +428,130 @@ def source_features(document: dict) -> tuple[dict, dict, list[dict]]:
     road_ids = {int(feature["properties"]["osm_id"]) for feature in roads}
     if not route_way_ids or not route_way_ids.issubset(road_ids):
         raise ValueError("source route references missing OSM road centerlines")
-    points = [local_point(coordinate) for coordinate in route["geometry"].get("coordinates", [])]
-    if len(points) < 2:
+    route_points = [
+        [local_point(coordinate) for coordinate in route["geometry"].get("coordinates", [])]
+        for route in routes
+    ]
+    if any(len(points) < 2 for points in route_points):
         raise ValueError("source route contains fewer than two coordinates")
-    return route, gate, roads
+    gate_point = local_point(gate["geometry"]["coordinates"])
+    if math.dist(route_points[0][-1], route_points[1][0]) > ROUTE_RETRACE_TOLERANCE_METERS:
+        raise ValueError("source route legs do not meet at Gate 3")
+    if math.dist(route_points[0][-1], gate_point) > 10.0 or math.dist(route_points[1][0], gate_point) > 10.0:
+        raise ValueError("source route legs do not meet the Gate 3 reference")
+    return routes, gate, roads
+
+
+def retraced_prefix_point_count(reference_route: list[Point2], route: list[Point2]) -> int:
+    reverse_reference = list(reversed(reference_route))
+    count = 0
+    for point, reference_point in zip(route, reverse_reference):
+        if math.dist(point, reference_point) > ROUTE_RETRACE_TOLERANCE_METERS:
+            break
+        count += 1
+    return count
+
+
+def route_source_metadata(
+    routes: list[dict],
+    route_points: list[list[Point2]],
+    gate: dict,
+    route_geometry_length_meters: float,
+    retraced_distance_meters: float,
+) -> dict:
+    route_evidence = []
+    for route, points in zip(routes, route_points):
+        properties = route["properties"]
+        route_evidence.append({
+            "featureId": route["id"],
+            "source": properties.get("source"),
+            "license": properties.get("license"),
+            "profile": properties.get("profile"),
+            "distanceMeters": float(properties["router_distance_m"]),
+            "durationSeconds": float(properties["router_duration_s"]),
+            "geometryLengthMeters": round(line_length(points), 3),
+            "maximumCenterlineOffsetMeters": float(properties["max_route_to_osm_centerline_m"]),
+            "osmWayIds": [int(value) for value in properties["osm_way_ids_in_route_order"]],
+            "roadSnapshotTimestamp": properties.get("osm_road_snapshot_timestamp"),
+            "retrievedAtUtc": properties.get("retrieved_at_utc"),
+            "startLocationWgs84": properties.get("router_start_location"),
+            "endLocationWgs84": properties.get("router_end_location"),
+            "startFeatureId": properties.get("start_feature_id"),
+            "targetReferenceFeatureId": properties.get("target_reference_feature_id"),
+            "screenshotDistanceMeters": properties.get("screenshot_distance_m"),
+            "screenshotDurationMinutes": properties.get("screenshot_duration_min"),
+            "screenshotRouteLabel": properties.get("screenshot_route_label"),
+            "screenshotReference": properties.get("screenshot_reference"),
+        })
+    gate_properties = gate.get("properties", {})
+    gate_coordinates = gate.get("geometry", {}).get("coordinates", [])
+    approach_properties = routes[1]["properties"]
+    approach_coordinates = routes[1]["geometry"]["coordinates"]
+    return {
+        "coordinateFrame": COORDINATE_FRAME,
+        "originWgs84": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
+        "routeGeometry": "FOSSGIS routed-foot service using OpenStreetMap data; not Google Maps route geometry",
+        "routeEvidence": route_evidence,
+        "walkingReferenceDistanceMeters": round(sum(item["distanceMeters"] for item in route_evidence), 3),
+        "uniqueRoadCorridorGeometryLengthMeters": round(route_geometry_length_meters, 3),
+        "reverseRouteOverlapMeters": round(retraced_distance_meters, 3),
+        "roadWidthsEstimatedFromHighwayClass": True,
+        "gateReference": {
+            "featureId": gate["id"],
+            "name": gate_properties.get("name"),
+            "source": gate_properties.get("source"),
+            "status": gate_properties.get("status"),
+            "shortPlusCode": gate_properties.get("short_plus_code"),
+            "fullPlusCode": gate_properties.get("full_plus_code"),
+            "referenceFullPlusCode": gate_properties.get("reference_full_plus_code"),
+            "coordinatesWgs84": gate_coordinates,
+        },
+        "courtApproach": {
+            "featureId": routes[1]["id"],
+            "destinationSemantics": approach_properties.get("destination_semantics"),
+            "entryStatus": approach_properties.get("court_entry_status"),
+            "targetReferenceFeatureId": approach_properties.get("target_reference_feature_id"),
+            "courtOsmFeatureId": approach_properties.get("court_osm_feature_id"),
+            "endpointOsmWayId": approach_properties.get("router_end_osm_way_id"),
+            "endpointSnapDistanceMeters": approach_properties.get("router_end_snap_m"),
+            "endpointWgs84": approach_coordinates[-1],
+            "accessSearchRadiusMeters": approach_properties.get("court_access_search_radius_m"),
+            "accessSnapshotTimestamp": approach_properties.get("court_access_osm_snapshot_timestamp"),
+            "entranceOsmIds": approach_properties.get("court_access_entrance_ids", []),
+            "barrierOsmIds": approach_properties.get("court_access_barrier_ids", []),
+        },
+    }
 
 
 def build(args: argparse.Namespace) -> dict:
     source = read_json(SOURCE_PATH)
     validation = validate_collection(source)
-    route, gate, roads = source_features(source)
-    route_properties = route["properties"]
-    route_points = [local_point(coordinate) for coordinate in route["geometry"]["coordinates"]]
-    widths, road_classes, maximum_width_classification_offset = route_widths(route_points, roads)
-    triangles = route_triangles(route_points, widths)
+    routes, gate, roads = source_features(source)
+    route_points = [
+        [local_point(coordinate) for coordinate in route["geometry"]["coordinates"]]
+        for route in routes
+    ]
+    retraced_point_count = retraced_prefix_point_count(route_points[0], route_points[1])
+    retraced_distance = line_length(route_points[1][:retraced_point_count])
+    approach_start_index = max(retraced_point_count - 1, 0)
+    unique_approach_points = route_points[1][approach_start_index:]
+    if len(unique_approach_points) < 2:
+        raise ValueError("court approach has no unique road geometry beyond the Cafe-Gate 3 route")
+    corridor_paths = [route_points[0], unique_approach_points]
+    route_geometry_length = sum(line_length(points) for points in corridor_paths)
+    triangles: list[tuple[Point2, Point2, Point2]] = []
+    road_classes: dict[str, int] = {}
+    maximum_width_classification_offset = 0.0
+    for points in corridor_paths:
+        widths, segment_classes, maximum_offset = route_widths(points, roads)
+        triangles.extend(route_triangles(points, widths))
+        maximum_width_classification_offset = max(maximum_width_classification_offset, maximum_offset)
+        for highway, count in segment_classes.items():
+            road_classes[highway] = road_classes.get(highway, 0) + count
+    route_properties = routes[0]["properties"]
+    approach_properties = routes[1]["properties"]
+    route_lengths = [line_length(points) for points in route_points]
+    source_metadata = route_source_metadata(routes, route_points, gate, route_geometry_length, retraced_distance)
     legacy_block1 = read_block1_bounds()
     block1 = (
         legacy_block1[0] - BLOCK1_EXCLUSION_MARGIN_METERS,
@@ -455,7 +578,7 @@ def build(args: argparse.Namespace) -> dict:
         builder.add_static_mesh("osm_route_road_surface", [mesh])
         output_path = chunk_dir / f"{identifier}.glb"
         stats = builder.write(output_path)
-        patch_glb_metadata(output_path, route_properties)
+        patch_glb_metadata(output_path, source_metadata)
         asset_bytes = output_path.stat().st_size
         resident_bytes = math.ceil(asset_bytes * RESIDENT_MULTIPLIER + RESIDENT_OVERHEAD_BYTES)
         bounds = mesh_bounds(mesh)
@@ -500,20 +623,32 @@ def build(args: argparse.Namespace) -> dict:
     max_resident_set_bytes = sum(item["residentBytes"] for item in largest_resident_chunks)
     if max_resident_triangles > MAX_VISIBLE_TRIANGLES:
         raise ValueError("largest resident chunk set exceeds the visible triangle budget")
-    route_lengths = line_length(route_points)
     report = {
         "manifest": str(manifest_path),
         "source": {
             "file": str(SOURCE_PATH),
             "routeSource": route_properties.get("source"),
             "routeDistanceMeters": float(route_properties["router_distance_m"]),
-            "routeGeometryLengthMeters": round(route_lengths, 3),
+            "routeGeometryLengthMeters": round(route_lengths[0], 3),
             "routeDurationMinutes": round(float(route_properties["router_duration_s"]) / 60.0, 3),
-            "routePointCount": len(route_points),
+            "routePointCount": len(route_points[0]),
             "routeWayCount": len(route_properties["osm_way_ids_in_route_order"]),
             "routeMaximumCenterlineOffsetMeters": float(route_properties["max_route_to_osm_centerline_m"]),
+            "approachSource": approach_properties.get("source"),
+            "approachDistanceMeters": float(approach_properties["router_distance_m"]),
+            "approachGeometryLengthMeters": round(route_lengths[1], 3),
+            "approachDurationMinutes": round(float(approach_properties["router_duration_s"]) / 60.0, 3),
+            "approachPointCount": len(route_points[1]),
+            "approachWayCount": len(approach_properties["osm_way_ids_in_route_order"]),
+            "approachMaximumCenterlineOffsetMeters": float(approach_properties["max_route_to_osm_centerline_m"]),
+            "combinedWalkingReferenceDistanceMeters": source_metadata["walkingReferenceDistanceMeters"],
+            "reverseRouteOverlapMeters": source_metadata["reverseRouteOverlapMeters"],
+            "uniqueRoadCorridorGeometryLengthMeters": source_metadata["uniqueRoadCorridorGeometryLengthMeters"],
             "routeIsGoogleMapsGeometry": False,
             "gateReferenceStatus": gate.get("properties", {}).get("status"),
+            "gateReferenceCoordinatesWgs84": gate.get("geometry", {}).get("coordinates"),
+            "courtEntryStatus": approach_properties.get("court_entry_status"),
+            "courtApproachEndpointWgs84": routes[1]["geometry"]["coordinates"][-1],
             "horizontalAccuracy": "not stated by OSM or Plus Code source",
             "validator": validation,
         },

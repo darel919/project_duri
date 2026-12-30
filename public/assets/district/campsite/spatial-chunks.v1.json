@@ -15,8 +15,8 @@
         "maxX": -1023.99,
         "maxZ": -1219.1988623046875
       },
-      "assetBytes": 2552,
-      "residentBytes": 272352
+      "assetBytes": 5384,
+      "residentBytes": 283680
     },
     {
       "id": "campsite_xm004_zm005",
@@ -27,8 +27,8 @@
         "maxX": -767.99,
         "maxZ": -1153.554453125
       },
-      "assetBytes": 3864,
-      "residentBytes": 277600
+      "assetBytes": 6692,
+      "residentBytes": 288912
     },
     {
       "id": "campsite_xm003_zm005",
@@ -39,8 +39,8 @@
         "maxX": -511.99,
         "maxZ": -1086.3023779296875
       },
-      "assetBytes": 2436,
-      "residentBytes": 271888
+      "assetBytes": 5264,
+      "residentBytes": 283200
     },
     {
       "id": "campsite_xm002_zm005",
@@ -51,8 +51,8 @@
         "maxX": -255.99,
         "maxZ": -1023.99
       },
-      "assetBytes": 2316,
-      "residentBytes": 271408
+      "assetBytes": 5148,
+      "residentBytes": 282736
     },
     {
       "id": "campsite_xm002_zm004",
@@ -63,8 +63,8 @@
         "maxX": -255.99,
         "maxZ": -1018.1607153320313
       },
-      "assetBytes": 1924,
-      "residentBytes": 269840
+      "assetBytes": 4752,
+      "residentBytes": 281152
     },
     {
       "id": "campsite_xm001_zm005",
@@ -75,8 +75,8 @@
         "maxX": -254.56565307617188,
         "maxZ": -1023.99
       },
-      "assetBytes": 1712,
-      "residentBytes": 268992
+      "assetBytes": 4540,
+      "residentBytes": 280304
     },
     {
       "id": "campsite_xm001_zm004",
@@ -87,8 +87,8 @@
         "maxX": 0.01,
         "maxZ": -767.99
       },
-      "assetBytes": 4964,
-      "residentBytes": 282000
+      "assetBytes": 7796,
+      "residentBytes": 293328
     },
     {
       "id": "campsite_xm001_zm003",
@@ -99,8 +99,8 @@
         "maxX": -15.962954750061035,
         "maxZ": -511.99
       },
-      "assetBytes": 5504,
-      "residentBytes": 284160
+      "assetBytes": 8336,
+      "residentBytes": 295488
     },
     {
       "id": "campsite_xm001_zm002",
@@ -111,8 +111,8 @@
         "maxX": 0.01,
         "maxZ": -485.32831787109376
       },
-      "assetBytes": 2020,
-      "residentBytes": 270224
+      "assetBytes": 4852,
+      "residentBytes": 281552
     },
     {
       "id": "campsite_xm001_zm001",
@@ -123,8 +123,8 @@
         "maxX": -30.146999588012694,
         "maxZ": 0.01
       },
-      "assetBytes": 2240,
-      "residentBytes": 271104
+      "assetBytes": 5072,
+      "residentBytes": 282432
     },
     {
       "id": "campsite_xm001_zp000",
@@ -135,8 +135,8 @@
         "maxX": 0.01,
         "maxZ": 47.59095932006836
       },
-      "assetBytes": 4060,
-      "residentBytes": 278384
+      "assetBytes": 6892,
+      "residentBytes": 289712
     },
     {
       "id": "campsite_xp000_zm004",
@@ -147,8 +147,8 @@
         "maxX": 71.62302947998047,
         "maxZ": -847.7500708007813
       },
-      "assetBytes": 4076,
-      "residentBytes": 278448
+      "assetBytes": 6908,
+      "residentBytes": 289776
     },
     {
       "id": "campsite_xp000_zm002",
@@ -159,8 +159,8 @@
         "maxX": 171.1175439453125,
         "maxZ": -255.99
       },
-      "assetBytes": 5092,
-      "residentBytes": 282512
+      "assetBytes": 8232,
+      "residentBytes": 295072
     },
     {
       "id": "campsite_xp000_zm001",
@@ -168,11 +168,11 @@
       "bounds": {
         "minX": 57.672632446289064,
         "minZ": -256.01,
-        "maxX": 129.06436706542968,
+        "maxX": 188.11231018066405,
         "maxZ": -90.15000366210937
       },
-      "assetBytes": 3468,
-      "residentBytes": 276016
+      "assetBytes": 11816,
+      "residentBytes": 309408
     },
     {
       "id": "campsite_xp000_zp000",
@@ -183,8 +183,8 @@
         "maxX": 4.247396240234375,
         "maxZ": 35.43332077026367
       },
-      "assetBytes": 1924,
-      "residentBytes": 269840
+      "assetBytes": 4756,
+      "residentBytes": 281168
     }
   ]
 }
