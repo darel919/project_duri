@@ -46,7 +46,31 @@ type Ktx2WorkerLease = {
   state: Ktx2WorkerState
 }
 
+type AssetLoadTask = () => Promise<void>
+
+const MAX_CONCURRENT_ASSET_LOADS = 3
+
 const ktx2WorkerLeases = new WeakMap<object, Ktx2WorkerLease>()
+
+async function runBoundedAssetLoads(tasks: readonly AssetLoadTask[]): Promise<void> {
+  let nextTask = 0
+  const failures: unknown[] = []
+  const workerCount = Math.min(MAX_CONCURRENT_ASSET_LOADS, tasks.length)
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextTask < tasks.length) {
+      const task = tasks[nextTask]
+      nextTask += 1
+      if (!task) return
+      try {
+        await task()
+      } catch (error) {
+        failures.push(error)
+      }
+    }
+  })
+  await Promise.all(workers)
+  if (failures.length > 0) throw failures[0]
+}
 
 function setKtx2WorkerState(renderer: any, state: Ktx2WorkerState): void {
   try {
@@ -429,29 +453,48 @@ export async function loadBlock1Assets(
     report(label, Math.round((done / total) * 100))
   }
 
-  let playerValue: any = null
-  try {
-    playerValue = await loadGltfScene(gltfLoader, `${BASE}/player.glb`, true, false)
-  } catch {
-    playerValue = fallbackCharacter(0x3f6fb5, 1.75)
+  const tasks: AssetLoadTask[] = []
+  const schedule = <T>(
+    label: string,
+    load: () => Promise<T>,
+    fallback: () => T,
+    apply: (value: T) => void,
+  ): void => {
+    tasks.push(async () => {
+      let value: T
+      try {
+        value = await load()
+      } catch {
+        value = fallback()
+      }
+      apply(value)
+      tick(label)
+    })
   }
-  tick('player.glb')
+
+  let playerValue: any = null
+  schedule(
+    'player.glb',
+    () => loadGltfScene(gltfLoader, `${BASE}/player.glb`, true, false),
+    () => fallbackCharacter(0x3f6fb5, 1.75),
+    (value) => { playerValue = value },
+  )
 
   let monkeyValue: any = null
-  try {
-    monkeyValue = await loadGltfScene(gltfLoader, `${BASE}/monkey.glb`, true, false)
-  } catch {
-    monkeyValue = fallbackCharacter(0x8a6a48, 1.15)
-  }
-  tick('monkey.glb')
+  schedule(
+    'monkey.glb',
+    () => loadGltfScene(gltfLoader, `${BASE}/monkey.glb`, true, false),
+    () => fallbackCharacter(0x8a6a48, 1.15),
+    (value) => { monkeyValue = value },
+  )
 
   let bossValue: any = null
-  try {
-    bossValue = await loadGltfScene(gltfLoader, `${BASE}/boss_monkey.glb`, true, false)
-  } catch {
-    bossValue = fallbackCharacter(0x6e3b32, 3.6)
-  }
-  tick('boss_monkey.glb')
+  schedule(
+    'boss_monkey.glb',
+    () => loadGltfScene(gltfLoader, `${BASE}/boss_monkey.glb`, true, false),
+    () => fallbackCharacter(0x6e3b32, 3.6),
+    (value) => { bossValue = value },
+  )
 
   const propSpecs: Array<{ key: string; file: string; fallback: () => any }> = [
     { key: 'snackCoin', file: 'snack_coin.glb', fallback: () => fallbackSphere(0xd9a62e, 0.24) },
@@ -469,82 +512,87 @@ export async function loadBlock1Assets(
 
   const propsRecord: Record<string, any> = {}
   for (const spec of propSpecs) {
-    try {
-      propsRecord[spec.key] = await loadGltfScene(gltfLoader, `${BASE}/props/${spec.file}`, true, true)
-    } catch {
-      propsRecord[spec.key] = spec.fallback()
-    }
-    tick(spec.file)
+    schedule(
+      spec.file,
+      () => loadGltfScene(gltfLoader, `${BASE}/props/${spec.file}`, true, true),
+      spec.fallback,
+      (value) => { propsRecord[spec.key] = value },
+    )
   }
 
   let blobTex: any = null
-  try {
-    blobTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/blob_shadow.png`)
-  } catch {
-    blobTex = null
-  }
-  tick('blob_shadow.png')
+  schedule(
+    'blob_shadow.png',
+    () => loadTexture(texLoader, ktx2Loader, `${BASE}/tex/blob_shadow.png`),
+    () => null,
+    (value) => { blobTex = value },
+  )
 
   let ringTex: any = null
-  try {
-    ringTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/telegraph_ring.png`)
-  } catch {
-    ringTex = null
-  }
-  tick('telegraph_ring.png')
+  schedule(
+    'telegraph_ring.png',
+    () => loadTexture(texLoader, ktx2Loader, `${BASE}/tex/telegraph_ring.png`),
+    () => null,
+    (value) => { ringTex = value },
+  )
 
   let laneTex: any = null
-  try {
-    laneTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/telegraph_lane.png`)
-  } catch {
-    laneTex = null
-  }
-  tick('telegraph_lane.png')
+  schedule(
+    'telegraph_lane.png',
+    () => loadTexture(texLoader, ktx2Loader, `${BASE}/tex/telegraph_lane.png`),
+    () => null,
+    (value) => { laneTex = value },
+  )
 
   let beaconTex: any = null
-  try {
-    beaconTex = await loadTexture(texLoader, ktx2Loader, `${BASE}/tex/coin_beacon.png`)
-  } catch {
-    beaconTex = null
-  }
-  tick('coin_beacon.png')
+  schedule(
+    'coin_beacon.png',
+    () => loadTexture(texLoader, ktx2Loader, `${BASE}/tex/coin_beacon.png`),
+    () => null,
+    (value) => { beaconTex = value },
+  )
 
   let envTex: any = null
-  try {
-    envTex = await hdrLoader.loadAsync(`${BASE}/env_afternoon.hdr`)
-    try {
-      envTex.mapping = THREE.EquirectangularReflectionMapping
-    } catch {
-      /* ignore */
-    }
-  } catch {
-    envTex = null
-  }
-  tick('env_afternoon.hdr')
+  schedule(
+    'env_afternoon.hdr',
+    async () => {
+      const texture = await hdrLoader.loadAsync(`${BASE}/env_afternoon.hdr`)
+      try {
+        texture.mapping = THREE.EquirectangularReflectionMapping
+      } catch {
+        void 0
+      }
+      return texture
+    },
+    () => null,
+    (value) => { envTex = value },
+  )
 
   let cafeLightmap: any = null
-  try {
-    cafeLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/cafe_lightmap.ktx2`)
-  } catch {
-    cafeLightmap = null
-  }
-  tick('cafe_lightmap.ktx2')
+  schedule(
+    'cafe_lightmap.ktx2',
+    () => loadLightmap(texLoader, ktx2Loader, `${BASE}/cafe_lightmap.ktx2`),
+    () => null,
+    (value) => { cafeLightmap = value },
+  )
 
   let courtLightmap: any = null
-  try {
-    courtLightmap = await loadLightmap(texLoader, ktx2Loader, `${BASE}/court_lightmap.ktx2`)
-  } catch {
-    courtLightmap = null
-  }
-  tick('court_lightmap.ktx2')
+  schedule(
+    'court_lightmap.ktx2',
+    () => loadLightmap(texLoader, ktx2Loader, `${BASE}/court_lightmap.ktx2`),
+    () => null,
+    (value) => { courtLightmap = value },
+  )
 
   let world: any = null
-  try {
-    world = await loadGltfScene(gltfLoader, `${BASE}/block1.glb`, false, true)
-  } catch {
-    world = null
-  }
-  tick('block1.glb')
+  schedule(
+    'block1.glb',
+    () => loadGltfScene(gltfLoader, `${BASE}/block1.glb`, false, true),
+    () => null,
+    (value) => { world = value },
+  )
+
+  await runBoundedAssetLoads(tasks)
 
   if (world) {
     tuneWorldMaterials(world)
