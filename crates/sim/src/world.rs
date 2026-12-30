@@ -406,15 +406,17 @@ fn constrain_to_ground_footprint(x: f32, z: f32, radius: f32) -> [f32; 2] {
     let mut nearest_distance_sq = horizontal_distance_sq(x, z, nearest[0], nearest[1]);
     let half_width = (crate::campsite_route::CAMPSITE_ROUTE_HALF_WIDTH_M - radius).max(0.0);
 
-    for (index, segment) in crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE
-        .windows(2)
+    for (index, segment) in crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS
+        .iter()
         .enumerate()
     {
         let bounds = crate::campsite_route::CAMPSITE_ROUTE_SEGMENT_BOUNDS[index];
         if distance_to_bounds_sq(x, z, bounds) >= nearest_distance_sq {
             continue;
         }
-        let closest = closest_point_in_route_segment(x, z, segment[0], segment[1], half_width);
+        let first = [segment[0], segment[1]];
+        let second = [segment[2], segment[3]];
+        let closest = closest_point_in_route_segment(x, z, first, second, half_width);
         let distance_sq = horizontal_distance_sq(x, z, closest[0], closest[1]);
         if distance_sq < nearest_distance_sq {
             nearest = closest;
@@ -434,21 +436,19 @@ fn within_campsite_route(x: f32, z: f32, radius: f32) -> bool {
         return false;
     }
     let half_width_sq = half_width * half_width;
-    for (index, segment) in crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE
-        .windows(2)
+    for (index, segment) in crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS
+        .iter()
         .enumerate()
     {
         let bounds = crate::campsite_route::CAMPSITE_ROUTE_SEGMENT_BOUNDS[index];
         if x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] {
             continue;
         }
-        let first = segment[0];
-        let second = segment[1];
-        let dx = second[0] - first[0];
-        let dz = second[1] - first[1];
+        let dx = segment[2] - segment[0];
+        let dz = segment[3] - segment[1];
         let length_sq = dx * dx + dz * dz;
-        let relative_x = x - first[0];
-        let relative_z = z - first[1];
+        let relative_x = x - segment[0];
+        let relative_z = z - segment[1];
         let projection = (relative_x * dx + relative_z * dz) / length_sq;
         if !(0.0..=1.0).contains(&projection) {
             continue;
@@ -568,44 +568,68 @@ mod tests {
     }
 
     #[test]
-    fn player_can_walk_the_measured_campsite_route_to_gate3_waypoint() {
-        let route_length: f32 = crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE
-            .windows(2)
-            .map(|segment| {
-                let dx = segment[1][0] - segment[0][0];
-                let dz = segment[1][1] - segment[0][1];
-                dx.hypot(dz)
-            })
-            .sum();
-        assert_eq!(crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE.len(), 95);
-        assert!((route_length - 2_629.8).abs() < 0.1);
-
+    fn player_can_walk_cafe_gate3_waypoint_and_court_road_approach() {
+        let routes: [(&[[f32; 2]], f32, usize, f32); 2] = [
+            (
+                &crate::campsite_route::CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE,
+                2_629.8,
+                95,
+                0.1,
+            ),
+            (
+                &crate::campsite_route::CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE,
+                2_389.06,
+                88,
+                0.1,
+            ),
+        ];
+        let first_route_end = routes[0].0.last().unwrap();
+        let second_route_start = routes[1].0.first().unwrap();
+        let join_distance = horizontal_distance_sq(
+            first_route_end[0],
+            first_route_end[1],
+            second_route_start[0],
+            second_route_start[1],
+        )
+        .sqrt();
+        assert!(join_distance <= 0.05);
         let mut position = SPAWN_POS;
-        for (index, target) in crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE
-            .iter()
-            .enumerate()
+        for (route_index, (centerline, expected_length, expected_points, tolerance)) in
+            routes.iter().enumerate()
         {
-            let start_x = position[0];
-            let start_z = position[2];
-            let delta_x = target[0] - start_x;
-            let delta_z = target[1] - start_z;
-            let distance = delta_x.hypot(delta_z);
-            let steps = (distance / 0.5).ceil().max(1.0) as usize;
-            for step in 1..=steps {
-                let progress = step as f32 / steps as f32;
-                let target_x = start_x + delta_x * progress;
-                let target_z = start_z + delta_z * progress;
-                let delta = [target_x - position[0], 0.0, target_z - position[2]];
-                let (moved, _) = move_player(position, delta, false);
-                assert!(
-                    (moved[0] - target_x).abs() <= 0.01 && (moved[2] - target_z).abs() <= 0.01,
-                    "route traversal stopped at route point {index}, step {step}"
-                );
-                position = moved;
+            assert_eq!(centerline.len(), *expected_points);
+            let route_length: f32 = centerline
+                .windows(2)
+                .map(|segment| {
+                    let dx = segment[1][0] - segment[0][0];
+                    let dz = segment[1][1] - segment[0][1];
+                    dx.hypot(dz)
+                })
+                .sum();
+            assert!((route_length - expected_length).abs() < *tolerance);
+            for (index, target) in centerline.iter().enumerate() {
+                let start_x = position[0];
+                let start_z = position[2];
+                let delta_x = target[0] - start_x;
+                let delta_z = target[1] - start_z;
+                let distance = delta_x.hypot(delta_z);
+                let steps = (distance / 0.5).ceil().max(1.0) as usize;
+                for step in 1..=steps {
+                    let progress = step as f32 / steps as f32;
+                    let target_x = start_x + delta_x * progress;
+                    let target_z = start_z + delta_z * progress;
+                    let delta = [target_x - position[0], 0.0, target_z - position[2]];
+                    let (moved, _) = move_player(position, delta, false);
+                    assert!(
+                        (moved[0] - target_x).abs() <= 0.01 && (moved[2] - target_z).abs() <= 0.01,
+                        "route traversal stopped on leg {route_index}, point {index}, step {step}"
+                    );
+                    position = moved;
+                }
             }
         }
 
-        let destination = crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE
+        let destination = crate::campsite_route::CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE
             .last()
             .unwrap();
         assert!((position[0] - destination[0]).abs() <= 0.01);
@@ -614,8 +638,8 @@ mod tests {
 
     #[test]
     fn player_is_clamped_to_campsite_road_width_outside_block1() {
-        let first = crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE[6];
-        let second = crate::campsite_route::CAMPSITE_ROUTE_CENTERLINE[7];
+        let first = crate::campsite_route::CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE[6];
+        let second = crate::campsite_route::CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE[7];
         let dx = second[0] - first[0];
         let dz = second[1] - first[1];
         let length = dx.hypot(dz);
