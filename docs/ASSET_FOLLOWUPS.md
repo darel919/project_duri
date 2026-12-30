@@ -20,6 +20,12 @@ Tracks deferred or quota-blocked asset items from the Block 1 asset pass. The pr
 
 The procedural world pass includes a static GLB, embedded PBR materials, split UV2 maps, and a procedural afternoon HDRI. The generator mirrors the locked PRD/simulation constants; that alignment is not evidence that the geometry or appearance matches the real site.
 
+The playable GLB now includes OSM road centerlines clipped to the existing corridor bounds. Their displayed widths remain estimates. The existing direct cafe-to-court gameplay road remains in place, and the OSM pitch, building surfaces, and comparison markers stay out of the production world to avoid shifting or duplicating locked landmarks.
+
+The cafe shell includes original generic event-hall interior geometry guided by qualitative cues in the cited Cakap Riau article photo. The photo is not bundled or traced. Interior dimensions and placement are estimates.
+
+The latest M4 regeneration and validation report 60,776 world triangles and an 8,931,989-byte total manifest package (`8.52 MB`), within the `80,000` generator triangle check and `<15 MB` mobile download budget. Lightmap source PNGs remain `1024x1024` and `512x512`; both runtime KTX2 files preserve valid UV1 bindings on `cafe_shell` and `basketball_court`.
+
 - `public/assets/block1/block1.glb` (procedural static Block 1 world with `TEXCOORD_1` on `cafe_shell` and `basketball_court`)
 - `public/assets/block1/cafe_lightmap.png` (`1024x1024`, procedural diffuse/AO approximation)
 - `public/assets/block1/court_lightmap.png` (`512x512`, procedural diffuse/AO approximation)
@@ -27,7 +33,7 @@ The procedural world pass includes a static GLB, embedded PBR materials, split U
 - `public/assets/block1/env_afternoon.hdr` (procedural `512x256` Radiance sky; not a captured Riau HDRI)
 - **Engine handoff:** Apply `cafe_lightmap.ktx2` and `court_lightmap.ktx2` as Three.js `lightMap` textures to their same-named GLB nodes. The PNGs remain source assets. glTF `TEXCOORD_1` is the UV1 attribute used by the light-map shader.
 - **Strict owner acceptance gate: not yet met.** The present Block 1 world is a procedural approximation. It is not accepted as a 1:1 photorealistic copy of Rock'an Cafe, the court, or the connecting street. Matching simulation constants, fitting a bounding box, producing lightmaps, and passing the compression validator do not prove real-site accuracy. Keep this gate blocking until every evidence and review item below passes.
-- **Site verification remains open:** The procedural geometry does not consume OSM or aerial traces. OSM way [887556859](https://www.openstreetmap.org/way/887556859) maps a basketball pitch whose polygon center is about 10 m from the PRD `COURT_CENTER`; this is a cross-check only, not survey truth. Do not move the locked geometry without a site check.
+- **Site verification remains open:** OSM roads provide contributor-mapped context, not survey truth. OSM way [887556859](https://www.openstreetmap.org/way/887556859) maps a basketball pitch whose polygon center is about 10 m from the PRD `COURT_CENTER`; it remains a cross-check only and is not rendered as a second pitch. Do not move the locked geometry without a site check.
 
 ### Required site evidence and acceptance
 

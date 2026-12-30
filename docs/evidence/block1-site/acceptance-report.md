@@ -4,20 +4,28 @@ Date: 2026-12-30
 
 ## Result
 
-**FAIL / NOT ACCEPTED as a verified 1:1 site world.** The OSM extract and isolated GLB are useful candidate evidence. They do not meet the PRD site-accuracy gate and are not integrated with the simulation.
+**FAIL / NOT ACCEPTED as a verified 1:1 site world.** OSM road centerlines and qualitative cafe interior cues now contribute visible geometry to the playable static GLB. They do not meet the PRD site-accuracy gate. The simulation, collision data, and locked anchors remain unchanged.
 
 | Acceptance area | Status | Evidence and remaining gap |
 | --- | --- | --- |
 | Coordinate scale and origin | Incomplete | The candidate uses the PRD WGS84-to-local constants, with `1.0 m/unit`, fixed origin `(1.251290, 101.203248)`, and the required `+X` east, `-Z` north axes. No surveyed baseline or independently measured control exists to verify real-world scale. |
 | Horizontal geometry | Incomplete | OSM cafe way `173664276` is 26.41 m from the locked spawn point to its nearest footprint edge; the PRD cafe pin lies on or within the mapped footprint. OSM basketball way `887556859` has centroid `(120.030, -50.638)` m, 10.13 m from the locked PRD court anchor `(127.2, -57.8)` m. These are OSM-to-design differences, not survey residuals. OSM source accuracy is unspecified. |
-| Feature completeness | Incomplete | The candidate uses OSM road centerlines and mapped building and pitch polygons. Road widths are estimates. Court lines, hoops, fence, gate, curbs, cafe veranda, counter, facade, and housing details are not traced from this data. |
+| Feature completeness | Incomplete | The playable world renders clipped OSM road centerlines with estimated widths and original cafe event-hall details guided by general photo cues. It does not import OSM building or pitch polygons, candidate comparison markers, court markings, hoops, fence, gate, curbs, cafe veranda, counter, facade, or housing details as verified traces. |
 | Elevation | Not verified | No site elevations, breaklines, licensed elevation raster, or vertical datum are available. The candidate is a flat visualization and cannot establish that relief is below the PRD `0.5 m` threshold. `elevation-survey.csv` has no measured rows. |
-| Visual fidelity | Not accepted | The Cakap Riau event photo informed a separate generic interior hall graybox only. It does not show measured exterior geometry or a matched survey viewpoint. No authorized on-site capture with game-use permission is available; no human visual acceptance has been recorded. |
-| Simulation and playability | Not integrated | The candidate GLB is isolated under the system temporary directory. No production GLB, collision geometry, simulation constants, or locked anchor was changed. The candidate cannot be treated as a playable replacement until a coordinated integration and collision review occurs. |
+| Visual fidelity | Not accepted | The Cakap Riau event photo informed general indoor-room cues only. It does not show measured exterior geometry or a matched survey viewpoint. No authorized on-site capture with game-use permission is available; no human visual acceptance has been recorded. |
+| Simulation and playability | Partially integrated | The production generator now emits OSM road surfaces and original cafe event-hall detail. Existing collision volumes and PRD landmark positions remain unchanged. Roads and interior detail are visual context only; this does not verify site geometry or collision against a survey. |
 
 ## Candidate file
 
 The generator writes `block1_osm_context_candidate.glb` under `%TEMP%\project_duri_site_candidate\` by default, with `candidate-manifest.json` beside it. Candidate SHA-256: `EFC18BBDE3B552B022252B8CB39AB2221398C3CBDE869F617FF1D7759D989340`. It includes OSM source/license metadata, a flat local ground plane, cropped OSM road and polygon surfaces, explicit PRD/OSM comparison markers, and a reference-informed but dimension-estimated cafe event-hall graybox. The GLB container and source hash metadata were validated by the generator. No production asset was overwritten.
+
+## Playable world integration
+
+`tools/assets/build_world.py` reads the ODbL `site-footprints.geojson`, converts WGS84 coordinates through the PRD projection constants, clips OSM road centerline segments to the gameplay corridor, and generates estimated-width road surfaces. Coincident centerline segments are deduplicated. The existing direct cafe-to-court road remains, with OSM roads appearing as intersecting site context. No OSM pitch, OSM building surface, or PRD/OSM marker is added to the production GLB. The existing `basketball_court` and `cafe_shell` node names and lightmap UV contract are retained.
+
+The existing cafe exterior shell dimensions and location remain fixed. Original geometry inside that shell represents a pale floor and ceiling, track lighting, a projection screen, and a plain backdrop. Interior dimensions and placement are estimated; the photo is not bundled or traced. These visual additions do not change simulation collision.
+
+The regenerated world contains 24 clipped road segments from six OSM ways; no coincident centerline segments were found in this extract. The compressed `block1.glb` is 3,264,748 bytes with 60,776 triangles, up 456 triangles from the prior world. The full manifest package is 8,931,989 bytes (`8.52 MB`) against the `<15 MB` mobile budget. The cafe and court lightmap dimensions and UV1 node contracts remain valid. This is asset-budget evidence, not a frame-time or device-performance result.
 
 ## Required follow-up evidence
 

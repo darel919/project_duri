@@ -9,12 +9,14 @@ Outputs:
 - public/assets/block1/cafe_lightmap.png : 1024x1024 cafe lightmap.
 - public/assets/block1/court_lightmap.png : 512x512 court lightmap.
 
-This procedure-built layout mirrors crates/sim/src/world.rs collision (same
-centers, sizes, and yaws); it is not survey-derived or photo-validated against
-the real site. The court gate is deliberately NOT baked in: sync.ts builds the
-sliding gate from TransformSlots[16]; the world only leaves the gap in
-the west fence and adds frame posts. All transforms are baked into
-vertices (zero per-frame cost, single scene root node "block1").
+The PRD-locked layout and simulation collision remain unchanged. OSM road
+centerlines add visible context with estimated widths. A generic cafe event
+hall interior uses qualitative photo cues with estimated dimensions and
+placement; neither addition establishes site accuracy. The court gate is
+deliberately NOT baked in: sync.ts builds the sliding gate from
+TransformSlots[16]; the world only leaves the gap in the west fence and adds
+frame posts. All transforms are baked into vertices (zero per-frame cost,
+single scene root node "block1").
 Yaw convention follows the builder rotate_euler Ry matrix, which matches
 three.js rotation.y: local (x, z) maps to
 (x*cos(a) + z*sin(a), -x*sin(a) + z*cos(a)).
@@ -22,17 +24,23 @@ three.js rotation.y: local (x, z) maps to
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import struct
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(REPO_ROOT / "tools"))
+from geo_to_local import wgs84_to_local_xz
+from site_geometry import clip_segment, road_strip_segment
 from gltf_builder import (
     GlbBuilder,
     MeshData,
@@ -51,7 +59,6 @@ from gltf_builder import (
     rgb_to_png,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 BLOCK1_DIR = REPO_ROOT / "public" / "assets" / "block1"
 OUT_GLB = BLOCK1_DIR / "block1.glb"
 OUT_HDR = BLOCK1_DIR / "env_afternoon.hdr"
@@ -59,6 +66,15 @@ OUT_PREVIEW = Path(__file__).parent / "world_hdr_preview.png"
 CAFE_LIGHTMAP = BLOCK1_DIR / "cafe_lightmap.png"
 COURT_LIGHTMAP = BLOCK1_DIR / "court_lightmap.png"
 MANIFEST_PATH = BLOCK1_DIR / "manifest.json"
+SITE_GEOJSON = REPO_ROOT / "docs" / "evidence" / "block1-site" / "site-footprints.geojson"
+OSM_SNAPSHOT = REPO_ROOT / "docs" / "evidence" / "block1-site" / "openstreetmap-overpass-snapshot.json"
+OSM_ROAD_WIDTHS = {
+    "tertiary": 7.0,
+    "unclassified": 5.0,
+    "residential": 4.5,
+    "service": 3.2,
+    "footway": 1.6,
+}
 
 # World constants mirrored from crates/sim/src/world.rs (1 unit = 1 m).
 CAFE_CX, CAFE_CZ = -8.5, -27.4
@@ -92,6 +108,15 @@ COURT_FENCE_RUNS = [
 TO_SUN = np.array([-0.72, 0.45, 0.53], dtype=np.float64)
 TO_SUN = TO_SUN / float(np.linalg.norm(TO_SUN))
 PLANAR_SCALES = {"roof_tile": 2.5, "roof_tile_dark": 2.5, "concrete": 4.0, "veranda_tile": 3.2}
+
+
+@dataclass(frozen=True, slots=True)
+class RoadSegment:
+    osm_way_id: int
+    highway: str
+    width_m: float
+    start_xz: tuple[float, float]
+    end_xz: tuple[float, float]
 
 
 def lin(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -191,6 +216,49 @@ def grid_plane(x0, x1, z0, z1, cell, y, mat, uv_scale=8.0):
         indices=np.asarray(idx, dtype=np.uint32),
         material=mat,
     )
+
+
+def load_osm_road_segments() -> tuple[tuple[RoadSegment, ...], int]:
+    data = json.loads(SITE_GEOJSON.read_text(encoding="utf-8"))
+    if data.get("license") != "ODbL-1.0" or data.get("coordinate_reference_system") != "EPSG:4326":
+        raise ValueError("site-footprints.geojson must use EPSG:4326 coordinates and ODbL-1.0 licensing")
+    segments: dict[tuple[tuple[float, float], tuple[float, float]], RoadSegment] = {}
+    candidates = 0
+    for feature in data.get("features", []):
+        tags = feature.get("properties", {}).get("tags", {})
+        highway = tags.get("highway")
+        geometry = feature.get("geometry", {})
+        if not highway or geometry.get("type") != "LineString":
+            continue
+        road_class = highway if highway in OSM_ROAD_WIDTHS else "service"
+        width_m = OSM_ROAD_WIDTHS[road_class]
+        margin = width_m * 0.5
+        bounds = (CORRIDOR[0] + margin, CORRIDOR[1] - margin, CORRIDOR[2] + margin, CORRIDOR[3] - margin)
+        points = [
+            wgs84_to_local_xz(float(latitude), float(longitude))
+            for longitude, latitude in geometry.get("coordinates", [])
+        ]
+        way_id = int(feature["properties"]["osm_id"])
+        for start, end in zip(points, points[1:]):
+            clipped = clip_segment(start, end, bounds)
+            if clipped is None or math.dist(*clipped) < 0.05:
+                continue
+            candidates += 1
+            key = tuple(sorted(tuple(round(value, 3) for value in point) for point in clipped))
+            segment = RoadSegment(way_id, road_class, width_m, clipped[0], clipped[1])
+            current = segments.get(key)
+            if current is None or (segment.width_m, -segment.osm_way_id) > (current.width_m, -current.osm_way_id):
+                segments[key] = segment
+    return tuple(segments[key] for key in sorted(segments)), candidates - len(segments)
+
+
+def build_osm_roads(segments: tuple[RoadSegment, ...]) -> list[MeshData]:
+    meshes = [
+        mesh
+        for segment in segments
+        if (mesh := road_strip_segment(segment.start_xz, segment.end_xz, segment.width_m, "road_asphalt")) is not None
+    ]
+    return [merge_meshes(meshes, material="road_asphalt")] if meshes else []
 
 
 def xform(mesh: MeshData, cx: float, cz: float, yaw: float) -> MeshData:
@@ -554,15 +622,35 @@ def make_all_textures():
     return tex, stats
 
 
+def build_cafe_event_hall() -> list[MeshData]:
+    parts = [
+        make_box(10.8, 0.08, 7.2, center=(0.0, 0.34, 0.0), material="hall_floor"),
+        make_box(10.8, 0.08, 7.2, center=(0.0, 3.18, 0.0), material="hall_ceiling"),
+        make_box(0.08, 1.7, 2.5, center=(-5.72, 1.55, 0.0), material="hall_screen"),
+        make_box(0.08, 1.45, 4.4, center=(0.0, 2.05, -3.72), material="hall_backdrop"),
+    ]
+    for rail_x in (-2.0, 2.0):
+        parts.append(make_box(0.08, 0.07, 5.8, center=(rail_x, 3.1, 0.0), material="hall_fixture"))
+        for light_z in (-2.2, 0.0, 2.2):
+            parts.append(make_ellipsoid(0.1, 0.05, 0.11, rings=4, sectors=8, center=(rail_x, 3.02, light_z), material="lamp_globe"))
+    return parts
+
+
 def build_cafe() -> list[MeshData]:
     parts: list[MeshData] = []
     parts.append(make_box(12.6, 0.3, 8.6, center=(0.0, 0.15, 0.0), material="concrete"))
-    parts.append(make_box(12.0, 3.4, 8.0, center=(0.0, 1.7, 0.0), material="stucco_cafe"))
+    parts.extend([
+        make_box(12.0, 3.4, 0.24, center=(0.0, 1.7, -3.88), material="stucco_cafe"),
+        make_box(12.0, 3.4, 0.24, center=(0.0, 1.7, 3.88), material="stucco_cafe"),
+        make_box(0.24, 3.4, 7.52, center=(-5.88, 1.7, 0.0), material="stucco_cafe"),
+        make_box(0.24, 3.4, 0.8, center=(5.88, 1.7, -3.6), material="stucco_cafe"),
+        make_box(0.24, 3.4, 0.8, center=(5.88, 1.7, 3.6), material="stucco_cafe"),
+    ])
     parts.extend(
         pitched_roof(6.0, 4.0, 3.4, 1.4, "roof_tile", "cafe_gable", ov=0.55, louvers=True, mat_louver="cafe_gable_dark")
     )
     parts.append(make_box(0.06, 2.4, 6.4, center=(6.04, 1.5, 0.0), material="glass_dark"))
-    parts.append(make_box(0.08, 0.55, 4.2, center=(6.06, 2.95, 0.0), material="cafe_gable"))
+    parts.append(make_box(0.08, 0.55, 6.4, center=(6.06, 2.95, 0.0), material="cafe_gable"))
     for mz in (-2.1, 0.0, 2.1):
         parts.append(make_box(0.05, 2.4, 0.09, center=(6.08, 1.5, mz), material="pillar_white"))
     for wz in (-2.0, 2.0):
@@ -573,6 +661,7 @@ def build_cafe() -> list[MeshData]:
     awning.rotate_euler(rz=-0.16)
     awning.translate(6.85, 3.18, 0.0)
     parts.append(awning)
+    parts.extend(build_cafe_event_hall())
     apply_planar_parts(parts)
     return assign_cafe_lightmap_uvs([xform(p, CAFE_CX, CAFE_CZ, CAFE_YAW) for p in parts])
 
@@ -790,7 +879,7 @@ def inside_obb_expanded(x, z, cx, cz, hx, hz, cos_y, sin_y, expand):
     return abs(local_x) < hx + expand and abs(local_z) < hz + expand
 
 
-def build_trees():
+def build_trees(road_segments: tuple[RoadSegment, ...]):
     rng = np.random.default_rng(42)
     accepted: list[tuple[float, float]] = []
     trunks: list[MeshData] = []
@@ -803,6 +892,11 @@ def build_trees():
         x = float(rng.uniform(-27.0, 157.0))
         z = float(rng.uniform(-87.0, 27.0))
         if point_segment_distance(x, z, 0.0, 0.0, GATE_X, GATE_Z) < 6.5:
+            continue
+        if any(
+            point_segment_distance(x, z, *segment.start_xz, *segment.end_xz) < segment.width_m * 0.5 + 2.0
+            for segment in road_segments
+        ):
             continue
         if 107.2 < x < 147.2 and -71.8 < z < -43.8:
             continue
@@ -1000,6 +1094,49 @@ def write_hdr(path: Path) -> tuple[int, dict]:
     return len(data), stats
 
 
+def patch_world_glb_metadata(path: Path, road_segments: tuple[RoadSegment, ...]) -> None:
+    data = path.read_bytes()
+    magic, version, total = struct.unpack_from("<III", data, 0)
+    if magic != 0x46546C67 or version != 2 or total != len(data):
+        raise ValueError("invalid source world GLB header")
+    chunks: list[tuple[int, bytes]] = []
+    offset = 12
+    while offset < len(data):
+        size, kind = struct.unpack_from("<II", data, offset)
+        offset += 8
+        payload = data[offset:offset + size]
+        if len(payload) != size:
+            raise ValueError("truncated source world GLB chunk")
+        chunks.append((kind, payload))
+        offset += size
+    json_index = next(i for i, (kind, _) in enumerate(chunks) if kind == 0x4E4F534A)
+    gltf = json.loads(chunks[json_index][1].decode("utf-8"))
+    gltf["asset"]["copyright"] = "OpenStreetMap contributors, ODbL-1.0; original procedural asset by Komplek D"
+    gltf["asset"]["extras"] = {
+        "source_dataset": "OpenStreetMap contributors",
+        "source_license": "ODbL-1.0",
+        "source_snapshot_sha256": hashlib.sha256(OSM_SNAPSHOT.read_bytes()).hexdigest().upper(),
+        "source_geojson_sha256": hashlib.sha256(SITE_GEOJSON.read_bytes()).hexdigest().upper(),
+        "source_road_way_ids": sorted({segment.osm_way_id for segment in road_segments}),
+        "source_road_segment_count": len(road_segments),
+        "road_width_estimates_m": OSM_ROAD_WIDTHS,
+        "event_hall_dimensions_estimate_m": [10.8, 7.2, 2.8],
+        "event_hall_placement": "Inside the existing PRD-anchored cafe shell; not georeferenced from the photograph",
+        "event_hall_visual_reference": "Cakap Riau 2022-10-06 indoor-event photograph; qualitative cues only",
+        "locked_prd_landmarks_preserved": True,
+        "site_accuracy_status": "unverified procedural approximation",
+    }
+    encoded = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    encoded += b" " * ((-len(encoded)) % 4)
+    chunks[json_index] = (0x4E4F534A, encoded)
+    body = bytearray()
+    for kind, payload in chunks:
+        body.extend(struct.pack("<II", len(payload), kind))
+        body.extend(payload)
+    total_length = 12 + len(body)
+    path.write_bytes(struct.pack("<III", 0x46546C67, 2, total_length) + body)
+
+
 def update_manifest(glb_stats: dict, hdr_bytes: int, cafe_lightmap_bytes: int, court_lightmap_bytes: int) -> dict:
     data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     previous_world = sum(int(e.get("bytes", 0)) for e in data.get("world", []) if isinstance(e, dict))
@@ -1012,7 +1149,7 @@ def update_manifest(glb_stats: dict, hdr_bytes: int, cafe_lightmap_bytes: int, c
         "bbox_min": glb_stats["bbox_min"],
         "bbox_max": glb_stats["bbox_max"],
         "size_m": glb_stats["size_m"],
-        "role": "Static Block 1 world (single scene root block1; gate excluded, synced from TransformSlots[16])",
+        "role": "Static Block 1 world with OSM road context and photo-informed cafe interior detail; estimated features remain unverified",
         "route": "public/assets/block1/block1.glb",
     }
     hdr_entry = {
@@ -1070,9 +1207,14 @@ def register_materials(builder: GlbBuilder, textures: dict) -> None:
     specs = [
         ("cafe_gable", (0.16, 0.36, 0.58), {"roughness": 0.8}),
         ("cafe_gable_dark", (0.1, 0.24, 0.42), {"roughness": 0.8}),
-        ("glass_dark", (0.06, 0.11, 0.14), {"roughness": 0.18, "metallic": 0.2}),
+        ("glass_dark", (0.06, 0.11, 0.14), {"roughness": 0.18, "metallic": 0.2, "alpha": 0.42}),
         ("pillar_white", (0.95, 0.95, 0.93), {"roughness": 0.6}),
         ("concrete", (0.64, 0.62, 0.57), {"roughness": 0.9}),
+        ("hall_floor", (0.82, 0.79, 0.72), {"roughness": 0.88}),
+        ("hall_ceiling", (0.91, 0.91, 0.87), {"roughness": 0.88}),
+        ("hall_fixture", (0.14, 0.16, 0.18), {"roughness": 0.5, "metallic": 0.55}),
+        ("hall_screen", (0.91, 0.92, 0.9), {"roughness": 0.62}),
+        ("hall_backdrop", (0.13, 0.24, 0.34), {"roughness": 0.82}),
         ("wood_dark", (0.32, 0.22, 0.14), {"roughness": 0.85}),
         ("steel_dark", (0.15, 0.17, 0.19), {"roughness": 0.45, "metallic": 0.65}),
         ("lamp_black", (0.08, 0.09, 0.1), {"roughness": 0.5, "metallic": 0.4}),
@@ -1095,6 +1237,9 @@ def register_materials(builder: GlbBuilder, textures: dict) -> None:
 
 def main() -> None:
     BLOCK1_DIR.mkdir(parents=True, exist_ok=True)
+    road_segments, duplicate_road_segments = load_osm_road_segments()
+    if not road_segments:
+        raise ValueError("site-footprints.geojson contains no road segments in the playable corridor")
     textures, texture_stats = make_all_textures()
     builder = GlbBuilder("block1")
     register_materials(builder, textures)
@@ -1109,6 +1254,7 @@ def main() -> None:
     road.translate(ROAD_DX * 0.5, 0.0, ROAD_DZ * 0.5)
     planar_uv(road, 8.0)
     add_group("ground_and_road", [ground, road])
+    add_group("osm_site_roads", build_osm_roads(road_segments))
     add_group("cafe_shell", build_cafe())
     add_group("cafe_veranda", build_veranda())
     add_group("basketball_court", build_court())
@@ -1117,12 +1263,14 @@ def main() -> None:
     add_group("corridor_boundary", build_boundary())
     add_group("bungalows", build_bungalows())
     add_group("roadside_props", build_roadside_props())
-    tree_parts, tree_count, tree_attempts, _ = build_trees()
+    tree_parts, tree_count, tree_attempts, _ = build_trees(road_segments)
     add_group("trees", tree_parts)
     root_idx = len(builder._nodes)
     builder._nodes.append({"name": "block1", "children": node_ids})
     builder._scene_nodes = [root_idx]
     glb_stats = builder.write(OUT_GLB)
+    patch_world_glb_metadata(OUT_GLB, road_segments)
+    glb_stats["bytes"] = OUT_GLB.stat().st_size
     hdr_bytes, hdr_stats = write_hdr(OUT_HDR)
     cafe_lightmap_bytes = lightmap_png(1024, 1024, "cafe")
     court_lightmap_bytes = lightmap_png(512, 512, "court")
@@ -1141,6 +1289,13 @@ def main() -> None:
         },
         "trees": tree_count,
         "tree_attempts": tree_attempts,
+        "osm_site_roads": {
+            "segment_count": len(road_segments),
+            "duplicate_segments_removed": duplicate_road_segments,
+            "way_ids": sorted({segment.osm_way_id for segment in road_segments}),
+            "segments_by_class": {road_class: sum(segment.highway == road_class for segment in road_segments) for road_class in OSM_ROAD_WIDTHS},
+            "width_estimates_m": OSM_ROAD_WIDTHS,
+        },
         "manifest_total_bytes": summary["total_bytes"],
         "manifest_total_mb": summary["total_mb"],
         "mobile_15mb_budget_ok": summary["mobile_15mb_budget_ok"],

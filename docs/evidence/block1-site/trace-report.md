@@ -21,7 +21,7 @@ This report describes a reproducible vector extract, not a site survey. OSM geom
 - Roads are centerlines in the OSM extract. Candidate display widths are visual estimates: tertiary 7.0 m, unclassified 5.0 m, residential 4.5 m, service 3.2 m, footway 1.6 m. None is asserted as measured width.
 - Building and pitch surfaces use the OSM polygons at their source horizontal coordinates. Building heights, court markings, fence, hoops, gate, road edges, and terrain are not inferred from OSM geometry.
 - The separate cafe hall graybox is a visual reference study from the Cakap Riau event photograph. Its dimensions and placement within the OSM building polygon are estimates; no photo pixels, logos, text, people, or textures are included.
-- No production GLB, simulation geometry, or locked anchor was changed. The candidate is not a validated or integrated playable world.
+- At candidate generation, no production GLB, simulation geometry, or locked anchor was changed. The candidate remains separate from the playable GLB; the later visual integration is documented in `acceptance-report.md`.
 
 ## Reproduction
 

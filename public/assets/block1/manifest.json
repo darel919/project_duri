@@ -828,9 +828,9 @@
   "world": [
     {
       "file": "public/assets/block1/block1.glb",
-      "bytes": 3252864,
-      "tris": 60320,
-      "materials": 36,
+      "bytes": 3264748,
+      "tris": 60776,
+      "materials": 41,
       "textures": 27,
       "bbox_min": [
         -30.057,
@@ -839,26 +839,16 @@
       ],
       "bbox_max": [
         160.057,
-        5.631,
+        5.563,
         30.049
       ],
       "size_m": [
         190.125,
-        5.691,
+        5.623,
         120.109
       ],
-      "role": "Static Block 1 world (single scene root block1; gate excluded, synced from TransformSlots[16])",
+      "role": "Static Block 1 world with OSM road context and photo-informed cafe interior detail; estimated features remain unverified",
       "route": "public/assets/block1/block1.glb",
-      "uv1_nodes": {
-        "cafe_shell": {
-          "primitives": 7,
-          "valid": true
-        },
-        "basketball_court": {
-          "primitives": 1,
-          "valid": true
-        }
-      },
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -869,6 +859,16 @@
           "KHR_mesh_quantization",
           "KHR_texture_basisu"
         ]
+      },
+      "uv1_nodes": {
+        "cafe_shell": {
+          "primitives": 13,
+          "valid": true
+        },
+        "basketball_court": {
+          "primitives": 1,
+          "valid": true
+        }
       }
     },
     {
@@ -893,14 +893,9 @@
       "node": "cafe_shell",
       "mapping": "Local cafe XZ projection",
       "source_file": "public/assets/block1/cafe_lightmap.png",
+      "source_bytes": 88207,
       "compressed_file": "public/assets/block1/cafe_lightmap.ktx2",
-      "compressed_format": "KTX2 UASTC with Zstandard supercompression, sRGB",
-      "compressed_bytes": 246210,
-      "compressed_size_px": [
-        1024,
-        1024
-      ],
-      "source_bytes": 88207
+      "compressed_format": "KTX2 UASTC with Zstandard supercompression, sRGB"
     },
     {
       "file": "public/assets/block1/court_lightmap.ktx2",
@@ -914,14 +909,9 @@
       "node": "basketball_court",
       "mapping": "Court plane projection",
       "source_file": "public/assets/block1/court_lightmap.png",
+      "source_bytes": 25363,
       "compressed_file": "public/assets/block1/court_lightmap.ktx2",
-      "compressed_format": "KTX2 UASTC with Zstandard supercompression, sRGB",
-      "compressed_bytes": 77946,
-      "compressed_size_px": [
-        512,
-        512
-      ],
-      "source_bytes": 25363
+      "compressed_format": "KTX2 UASTC with Zstandard supercompression, sRGB"
     }
   ],
   "wasm": [
@@ -950,8 +940,8 @@
     "total_pwa_icons": 4,
     "total_world_assets": 4,
     "total_wasm_modules": 1,
-    "total_bytes": 8920097,
-    "total_mb": 8.51,
+    "total_bytes": 8931981,
+    "total_mb": 8.52,
     "mobile_15mb_budget_ok": true,
     "errors": []
   },

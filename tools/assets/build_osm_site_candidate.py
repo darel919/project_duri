@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from geo_to_local import wgs84_to_local_xz
 from gltf_builder import GlbBuilder, MeshData, PbrMaterial, make_box, merge_meshes
+from site_geometry import clip_segment, road_strip_segment
 
 EVIDENCE_DIR = REPO_ROOT / "docs" / "evidence" / "block1-site"
 SNAPSHOT_PATH = EVIDENCE_DIR / "openstreetmap-overpass-snapshot.json"
@@ -292,29 +293,6 @@ def polygon_clip(points: list[tuple[float, float]], crop: tuple[float, float, fl
     return output
 
 
-def segment_clip(a: tuple[float, float], b: tuple[float, float], crop: tuple[float, float, float, float]) -> tuple[tuple[float, float], tuple[float, float]] | None:
-    xmin, xmax, zmin, zmax = crop
-    dx = b[0] - a[0]
-    dz = b[1] - a[1]
-    t0 = 0.0
-    t1 = 1.0
-    for p, q in ((-dx, a[0] - xmin), (dx, xmax - a[0]), (-dz, a[1] - zmin), (dz, zmax - a[1])):
-        if abs(p) < 1e-12:
-            if q < 0.0:
-                return None
-        else:
-            r = q / p
-            if p < 0.0:
-                if r > t1:
-                    return None
-                t0 = max(t0, r)
-            else:
-                if r < t0:
-                    return None
-                t1 = min(t1, r)
-    return ((a[0] + t0 * dx, a[1] + t0 * dz), (a[0] + t1 * dx, a[1] + t1 * dz))
-
-
 def polygon_mesh(points: list[tuple[float, float]], y: float, material: str) -> MeshData:
     ring = clean_ring(points)
     if len(ring) < 3:
@@ -364,17 +342,6 @@ def polygon_mesh(points: list[tuple[float, float]], y: float, material: str) -> 
         cross_y = (vb[2] - va[2]) * (vc[0] - va[0]) - (vb[0] - va[0]) * (vc[2] - va[2])
         indices.extend((a, c, b) if cross_y < 0.0 else (a, b, c))
     return MeshData(positions, normals, uvs, np.asarray(indices, dtype=np.uint32), material=material)
-
-
-def road_mesh(a: tuple[float, float], b: tuple[float, float], width: float, material: str) -> MeshData | None:
-    dx = b[0] - a[0]
-    dz = b[1] - a[1]
-    length = math.hypot(dx, dz)
-    if length < 0.05:
-        return None
-    nx = -dz / length * width * 0.5
-    nz = dx / length * width * 0.5
-    return polygon_mesh([(a[0] + nx, a[1] + nz), (b[0] + nx, b[1] + nz), (b[0] - nx, b[1] - nz), (a[0] - nx, a[1] - nz)], 0.005, material)
 
 
 def color_linear(hex_color: str) -> tuple[float, float, float, float]:
@@ -458,10 +425,10 @@ def add_candidate_geometry(builder: GlbBuilder, data: dict) -> dict:
             material = f"candidate_{width_class}_road"
             width = ROAD_WIDTHS[width_class]
             for a, b in zip(points, points[1:]):
-                clipped = segment_clip(a, b, CROP)
+                clipped = clip_segment(a, b, CROP)
                 if clipped is None:
                     continue
-                mesh = road_mesh(clipped[0], clipped[1], width, material)
+                mesh = road_strip_segment(clipped[0], clipped[1], width, material)
                 if mesh is not None:
                     roads[width_class].append(mesh)
                     road_count += 1

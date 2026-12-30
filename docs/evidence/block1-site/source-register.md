@@ -15,6 +15,8 @@ python tools/geo_to_local.py --geojson docs/evidence/block1-site/site-footprints
 
 The exact OSM ways used for the site comparison are `173664276` (cafe-tagged building) and `887556859` (basketball pitch). The candidate also uses local road centerlines and nearby building and pitch ways from the query extract. OSM geometry is treated as a contributor-mapped reference, not survey truth.
 
+The playable-world generator reads `site-footprints.geojson` for highway `LineString` centerlines that intersect the existing corridor bounds. It clips centerlines in projected local meters and creates original road surfaces with estimated display widths. It does not import the OSM cafe or basketball-pitch footprint as a production surface, and it does not add design-anchor markers. The existing PRD court and cafe anchors remain authoritative for gameplay.
+
 ## Visual references inspected but not imported
 
 | Source | What it supports | Use and rights status |
