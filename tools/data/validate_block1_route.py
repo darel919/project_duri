@@ -3,6 +3,7 @@ import json
 import math
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -24,7 +25,7 @@ OLC_ALPHABET = "23456789CFGHJMPQRVWX"
 OLC_PAIR_RESOLUTIONS = (20.0, 1.0, 0.05, 0.0025, 0.000125)
 ROUTER_HOST = "routing.openstreetmap.de"
 ROUTER_PATH = "/routed-foot/route/v1/foot/"
-OVERPASS_HOST = "overpass.private.coffee"
+OVERPASS_HOST = "overpass-api.de"
 OVERPASS_PATH = "/api/interpreter"
 URL_SCHEME = "https:" + "/" * 2
 ROUTE_BOUNDS = (1.249, 101.190, 1.264, 101.207)
@@ -36,6 +37,8 @@ OSM_CAFE_WAY_ID = 173664276
 OSM_COURT_WAY_ID = 887556859
 GOOGLE_ROUTE_DISTANCE_M = 2600.0
 GOOGLE_ROUTE_DURATION_MIN = 35.0
+COURT_LISTING_URL = URL_SCHEME + "id.trip.com/travel-guide/attraction/mandau/lapangan-bola-basket-pertamina-hulu-rokan-duri-137400709"
+MERAPI_CONTEXT_URL = URL_SCHEME + "dzaka8ihsan25.blogspot.com/2025/02/"
 
 
 def read_json(path: Path) -> dict:
@@ -199,6 +202,24 @@ def line_length_local(coordinates: list[list[float]]) -> float:
     return sum(distance_xz(first, second) for first, second in zip(points, points[1:]))
 
 
+def local_route_samples(route_coordinates: list[list[float]], maximum_step_m: float = 1.0) -> list[tuple[float, float]]:
+    route_points = [wgs84_to_local_xz(point[1], point[0]) for point in route_coordinates]
+    samples = []
+    for first, second in zip(route_points, route_points[1:]):
+        segment_length = distance_xz(first, second)
+        sample_count = max(1, math.ceil(segment_length / maximum_step_m))
+        samples.extend(
+            (
+                first[0] + (second[0] - first[0]) * sample_index / sample_count,
+                first[1] + (second[1] - first[1]) * sample_index / sample_count,
+            )
+            for sample_index in range(sample_count)
+        )
+    if route_points:
+        samples.append(route_points[-1])
+    return samples
+
+
 def maximum_route_centerline_offset(route_coordinates: list[list[float]], road_features: list[dict]) -> float:
     segments = []
     for feature in road_features:
@@ -208,14 +229,34 @@ def maximum_route_centerline_offset(route_coordinates: list[list[float]], road_f
     if not segments:
         raise ValueError("stored route has no OSM centerline source features")
     maximum_offset = 0.0
-    for coordinate in route_coordinates:
-        point = wgs84_to_local_xz(coordinate[1], coordinate[0])
+    for point in local_route_samples(route_coordinates):
         nearest = min(point_segment_distance(point, first, second) for first, second in segments)
         maximum_offset = max(maximum_offset, nearest)
     return maximum_offset
 
 
-def route_source_features(route_coordinates: list[list[float]]) -> tuple[list[int], float, list[dict], str]:
+def initial_retrace_distance(
+    route_coordinates: list[list[float]],
+    reference_coordinates: list[list[float]],
+    tolerance_m: float,
+) -> float:
+    reference_points = [wgs84_to_local_xz(point[1], point[0]) for point in reference_coordinates]
+    reference_segments = list(zip(reference_points, reference_points[1:]))
+    route_points = [wgs84_to_local_xz(point[1], point[0]) for point in route_coordinates]
+    retraced = 0.0
+    for first, second in zip(route_points, route_points[1:]):
+        segment_length = distance_xz(first, second)
+        midpoint = ((first[0] + second[0]) / 2.0, (first[1] + second[1]) / 2.0)
+        nearest = min(point_segment_distance(midpoint, start, end) for start, end in reference_segments)
+        if nearest > tolerance_m:
+            break
+        retraced += segment_length
+    return retraced
+
+
+def route_source_features(route_coordinate_sets: list[list[list[float]]]) -> tuple[list[list[int]], list[float], list[dict], str]:
+    if not route_coordinate_sets or any(len(coordinates) < 2 for coordinates in route_coordinate_sets):
+        raise ValueError("each routed pedestrian leg must have at least two coordinates")
     south, west, north, east = ROUTE_BOUNDS
     query = (
         "[out:json][timeout:45];"
@@ -236,24 +277,27 @@ def route_source_features(route_coordinates: list[list[float]]) -> tuple[list[in
         segments.extend((way, first, second) for first, second in zip(projected, projected[1:]))
     if not segments:
         raise ValueError("Overpass returned no road centerlines in the route bounds")
-    way_ids = []
-    maximum_offset = 0.0
-    for coordinate in route_coordinates:
-        point = wgs84_to_local_xz(coordinate[1], coordinate[0])
-        nearest_way = None
-        nearest_distance = math.inf
-        for way, first, second in segments:
-            offset = point_segment_distance(point, first, second)
-            if offset < nearest_distance:
-                nearest_way = way
-                nearest_distance = offset
-        maximum_offset = max(maximum_offset, nearest_distance)
-        way_id = int(nearest_way["id"])
-        if not way_ids or way_ids[-1] != way_id:
-            way_ids.append(way_id)
+    route_way_ids = []
+    route_maximum_offsets = []
+    for route_coordinates in route_coordinate_sets:
+        way_ids = []
+        for coordinate in route_coordinates:
+            point = wgs84_to_local_xz(coordinate[1], coordinate[0])
+            nearest_way = None
+            nearest_distance = math.inf
+            for way, first, second in segments:
+                offset = point_segment_distance(point, first, second)
+                if offset < nearest_distance:
+                    nearest_way = way
+                    nearest_distance = offset
+            way_id = int(nearest_way["id"])
+            if not way_ids or way_ids[-1] != way_id:
+                way_ids.append(way_id)
+        route_way_ids.append(way_ids)
     by_id = {int(way["id"]): way for way in ways}
     road_features = []
-    for way_id in dict.fromkeys(way_ids):
+    all_way_ids = dict.fromkeys(way_id for way_ids in route_way_ids for way_id in way_ids)
+    for way_id in all_way_ids:
         way = by_id[way_id]
         tags = way.get("tags", {})
         road_features.append(
@@ -281,13 +325,20 @@ def route_source_features(route_coordinates: list[list[float]]) -> tuple[list[in
             }
         )
     timestamp = source.get("osm3s", {}).get("timestamp_osm_base", "not recorded")
-    return way_ids, maximum_offset, road_features, timestamp
+    road_by_id = {int(feature["properties"]["osm_id"]): feature for feature in road_features}
+    route_maximum_offsets = [
+        maximum_route_centerline_offset(
+            route_coordinates,
+            [road_by_id[way_id] for way_id in set(way_ids)],
+        )
+        for route_coordinates, way_ids in zip(route_coordinate_sets, route_way_ids)
+    ]
+    return route_way_ids, route_maximum_offsets, road_features, timestamp
 
 
-def fetch_route() -> tuple[dict, list[dict], list[int], float, str]:
-    gate_lat, gate_lon, _, _ = decode_plus_code(recover_short_code(GATE_PLUS_CODE, REFERENCE_PLUS_CODE))
-    start = f"{ORIGIN_LON:.6f},{ORIGIN_LAT:.6f}"
-    finish = f"{gate_lon:.9f},{gate_lat:.7f}"
+def fetch_route(start_coordinate: tuple[float, float], finish_coordinate: tuple[float, float]) -> dict:
+    start = f"{start_coordinate[0]:.9f},{start_coordinate[1]:.7f}"
+    finish = f"{finish_coordinate[0]:.9f},{finish_coordinate[1]:.7f}"
     route_url = (
         URL_SCHEME
         + ROUTER_HOST
@@ -300,9 +351,64 @@ def fetch_route() -> tuple[dict, list[dict], list[int], float, str]:
     route = fetch_json(route_url)
     if route.get("code") != "Ok" or not route.get("routes"):
         raise ValueError(f"pedestrian router returned no route: {route.get('code')}")
-    route_coordinates = route["routes"][0]["geometry"]["coordinates"]
-    way_ids, maximum_offset, roads, osm_timestamp = route_source_features(route_coordinates)
-    return route, roads, way_ids, maximum_offset, osm_timestamp
+    result = route["routes"][0]
+    geometry = result.get("geometry", {})
+    coordinates = geometry.get("coordinates", [])
+    waypoints = route.get("waypoints", [])
+    if geometry.get("type") != "LineString" or len(coordinates) < 2:
+        raise ValueError("pedestrian router returned invalid route geometry")
+    if len(waypoints) != 2:
+        raise ValueError("pedestrian router returned invalid route waypoints")
+    if not all(math.isfinite(float(result.get(key, math.nan))) for key in ("distance", "duration")):
+        raise ValueError("pedestrian router returned invalid route distance or duration")
+    return route
+
+
+def fetch_court_entry_evidence(court_lat: float, court_lon: float) -> dict:
+    query = (
+        "[out:json][timeout:30];"
+        f'(nwr["entrance"](around:120,{court_lat},{court_lon});'
+        f'nwr["barrier"](around:120,{court_lat},{court_lon});way({OSM_COURT_WAY_ID}););'
+        "out meta geom;"
+    )
+    endpoint = URL_SCHEME + OVERPASS_HOST + OVERPASS_PATH
+    source = fetch_json(endpoint + "?" + urlencode({"data": query}))
+    entrance_ids = []
+    barrier_ids = []
+    court_way = None
+    for element in source.get("elements", []):
+        tags = element.get("tags", {})
+        element_id = f'{element.get("type")}/{element.get("id")}'
+        if element.get("type") == "way" and int(element.get("id", -1)) == OSM_COURT_WAY_ID:
+            court_way = element
+        if "entrance" in tags:
+            entrance_ids.append(element_id)
+        if "barrier" in tags:
+            barrier_ids.append(element_id)
+    if court_way is None or len(court_way.get("geometry", [])) < 4:
+        raise ValueError("Overpass did not return the current OSM basketball pitch geometry")
+    return {
+        "osm_snapshot_timestamp": source.get("osm3s", {}).get("timestamp_osm_base", "not recorded"),
+        "search_radius_m": 120.0,
+        "entrance_ids": entrance_ids,
+        "barrier_ids": barrier_ids,
+        "court_feature": {
+            "type": "Feature",
+            "id": f"way/{OSM_COURT_WAY_ID}",
+            "properties": {
+                "osm_id": OSM_COURT_WAY_ID,
+                "version": court_way.get("version"),
+                "timestamp": court_way.get("timestamp"),
+                "tags": court_way.get("tags", {}),
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [[point["lon"], point["lat"]] for point in court_way["geometry"]]
+                ],
+            },
+        },
+    }
 
 
 def copy_osm_feature(feature: dict, feature_id: str, role: str) -> dict:
@@ -314,8 +420,54 @@ def copy_osm_feature(feature: dict, feature_id: str, role: str) -> dict:
     return result
 
 
-def make_collection(route: dict, roads: list[dict], way_ids: list[int], maximum_offset: float, road_snapshot: str) -> dict:
+def route_feature(
+    feature_id: str,
+    route: dict,
+    way_ids: list[int],
+    maximum_offset: float,
+    road_snapshot: str,
+    properties: dict | None = None,
+) -> dict:
+    route_result = route["routes"][0]
+    route_waypoints = route.get("waypoints", [])
+    route_properties = {
+        "role": "reference_pedestrian_route",
+        "source": "FOSSGIS routed-foot service using OpenStreetMap data",
+        "license": "ODbL-1.0",
+        "profile": "foot",
+        "router_distance_m": route_result["distance"],
+        "router_duration_s": route_result["duration"],
+        "osm_way_ids_in_route_order": way_ids,
+        "osm_road_snapshot_timestamp": road_snapshot,
+        "max_route_to_osm_centerline_m": maximum_offset,
+        "router_start_location": route_waypoints[0]["location"],
+        "router_end_location": route_waypoints[-1]["location"],
+        "router_start_snap_m": route_waypoints[0]["distance"],
+        "router_end_snap_m": route_waypoints[-1]["distance"],
+        "router_end_osm_way_id": way_ids[-1],
+        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    if properties:
+        route_properties.update(properties)
+    return {
+        "type": "Feature",
+        "id": feature_id,
+        "properties": route_properties,
+        "geometry": {"type": "LineString", "coordinates": route_result["geometry"]["coordinates"]},
+    }
+
+
+def make_collection(
+    cafe_route: dict,
+    court_route: dict,
+    roads: list[dict],
+    route_way_ids: list[list[int]],
+    route_maximum_offsets: list[float],
+    road_snapshot: str,
+    court_entry_evidence: dict,
+) -> dict:
     osm_features, site_snapshot = source_osm_features()
+    osm_features[OSM_COURT_WAY_ID] = court_entry_evidence["court_feature"]
     runtime_court = read_runtime_court_anchor()
     cafe_pin_code = recover_short_code(CAFE_PLUS_CODE, REFERENCE_PLUS_CODE)
     court_code = recover_short_code(COURT_PLUS_CODE, REFERENCE_PLUS_CODE)
@@ -323,8 +475,13 @@ def make_collection(route: dict, roads: list[dict], way_ids: list[int], maximum_
     cafe_pin_lat, cafe_pin_lon, cafe_lat_resolution, cafe_lon_resolution = decode_plus_code(cafe_pin_code)
     court_lat, court_lon, court_lat_resolution, court_lon_resolution = decode_plus_code(court_code)
     gate_lat, gate_lon, gate_lat_resolution, gate_lon_resolution = decode_plus_code(gate_code)
-    route_result = route["routes"][0]
-    route_coordinates = route_result["geometry"]["coordinates"]
+    court_feature = copy_osm_feature(
+        osm_features[OSM_COURT_WAY_ID],
+        "osm-basketball-pitch-887556859",
+        "osm_basketball_pitch_footprint",
+    )
+    court_feature["properties"]["public_place_reference"] = COURT_LISTING_URL
+    court_feature["properties"]["merapi_context_reference"] = MERAPI_CONTEXT_URL
     features = [
         {
             "type": "Feature",
@@ -392,7 +549,7 @@ def make_collection(route: dict, roads: list[dict], way_ids: list[int], maximum_
             },
             "geometry": {"type": "Point", "coordinates": [court_lon, court_lat]},
         },
-        copy_osm_feature(osm_features[OSM_COURT_WAY_ID], "osm-basketball-pitch-887556859", "osm_basketball_pitch_footprint"),
+        court_feature,
         {
             "type": "Feature",
             "id": "gate-3-entrance-reference",
@@ -412,31 +569,41 @@ def make_collection(route: dict, roads: list[dict], way_ids: list[int], maximum_
             "geometry": {"type": "Point", "coordinates": [gate_lon, gate_lat]},
         },
         *roads,
-        {
-            "type": "Feature",
-            "id": "cafe-to-gate-3-osm-pedestrian-route",
-            "properties": {
-                "role": "reference_pedestrian_route",
-                "source": "FOSSGIS routed-foot service using OpenStreetMap data",
-                "license": "ODbL-1.0",
-                "profile": "foot",
-                "router_distance_m": route_result["distance"],
-                "router_duration_s": route_result["duration"],
-                "osm_way_ids_in_route_order": way_ids,
-                "osm_road_snapshot_timestamp": road_snapshot,
-                "max_route_to_osm_centerline_m": maximum_offset,
+        route_feature(
+            "cafe-to-gate-3-osm-pedestrian-route",
+            cafe_route,
+            route_way_ids[0],
+            route_maximum_offsets[0],
+            road_snapshot,
+            {
                 "screenshot_distance_m": GOOGLE_ROUTE_DISTANCE_M,
                 "screenshot_duration_min": GOOGLE_ROUTE_DURATION_MIN,
                 "screenshot_route_label": "via Jl. Rangau - Duri",
                 "screenshot_reference": "User-provided Google Maps walking-directions screenshot; route geometry not imported",
-                "retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             },
-            "geometry": {"type": "LineString", "coordinates": route_coordinates},
-        },
+        ),
+        route_feature(
+            "gate-3-to-merapi-court-osm-pedestrian-approach",
+            court_route,
+            route_way_ids[1],
+            route_maximum_offsets[1],
+            road_snapshot,
+            {
+                "start_feature_id": "gate-3-entrance-reference",
+                "target_reference_feature_id": "basketball-court-plus-code-centre",
+                "court_osm_feature_id": "osm-basketball-pitch-887556859",
+                "destination_semantics": "nearest_routable_road_approach_to_court_plus_code",
+                "court_entry_status": "unverified_no_mapped_entrance",
+                "court_access_search_radius_m": court_entry_evidence["search_radius_m"],
+                "court_access_osm_snapshot_timestamp": court_entry_evidence["osm_snapshot_timestamp"],
+                "court_access_entrance_ids": court_entry_evidence["entrance_ids"],
+                "court_access_barrier_ids": court_entry_evidence["barrier_ids"],
+            },
+        ),
     ]
     return {
         "type": "FeatureCollection",
-        "name": "Komplek PHR cafe, basketball court, Gate 3, and walking route references",
+        "name": "Komplek PHR cafe, basketball court, Gate 3 waypoint, and walking route references",
         "metadata": {
             "schema_version": 1,
             "coordinate_reference_system": "OGC:CRS84",
@@ -480,6 +647,7 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
         "osm-basketball-pitch-887556859",
         "gate-3-entrance-reference",
         "cafe-to-gate-3-osm-pedestrian-route",
+        "gate-3-to-merapi-court-osm-pedestrian-approach",
     )
     missing = [feature_id for feature_id in required if feature_id not in indexed]
     if missing:
@@ -492,6 +660,7 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
     court_pitch = indexed["osm-basketball-pitch-887556859"]
     gate = indexed["gate-3-entrance-reference"]
     route = indexed["cafe-to-gate-3-osm-pedestrian-route"]
+    court_route = indexed["gate-3-to-merapi-court-osm-pedestrian-approach"]
     origin_coordinate = geometry_coordinates(origin)
     if abs(origin_coordinate[0] - ORIGIN_LON) > 1e-10 or abs(origin_coordinate[1] - ORIGIN_LAT) > 1e-10:
         raise ValueError("cafe origin does not match tools/geo_to_local.py")
@@ -527,6 +696,13 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
     gate_coordinate = geometry_coordinates(gate)
     gate_local = wgs84_to_local_xz(gate_coordinate[1], gate_coordinate[0])
     court_osm_local = polygon_centroid_local(court_pitch)
+    court_tags = court_pitch["properties"].get("tags", {})
+    if court_tags.get("leisure") != "pitch" or court_tags.get("sport") != "basketball":
+        raise ValueError("OSM court way is not tagged as a basketball pitch")
+    if not court_pitch["properties"].get("public_place_reference") or not court_pitch["properties"].get(
+        "merapi_context_reference"
+    ):
+        raise ValueError("basketball court identity references are missing")
     cafe_edge_distance = polygon_edge_distance(origin_local, cafe_building)
     cafe_pin_boundary_distance = polygon_edge_distance(cafe_pin_local, cafe_building)
     cafe_pin_footprint_distance = 0.0 if point_in_polygon(cafe_pin_local, cafe_building) else cafe_pin_boundary_distance
@@ -549,18 +725,16 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
         for feature in document.get("features", [])
         if feature.get("properties", {}).get("role") == "osm_route_road_centerline"
     ]
-    route_to_osm_centerline = maximum_route_centerline_offset(route_coordinates, stored_route_roads)
+    osm_route_ids = route_properties["osm_way_ids_in_route_order"]
+    road_by_id = {int(feature["properties"]["osm_id"]): feature for feature in stored_route_roads}
+    stored_route_ids = set(road_by_id)
+    if not set(osm_route_ids).issubset(stored_route_ids):
+        raise ValueError("route references an OSM way not present in the source data")
+    route_roads = [road_by_id[way_id] for way_id in set(osm_route_ids)]
+    route_to_osm_centerline = maximum_route_centerline_offset(route_coordinates, route_roads)
     recorded_centerline_offset = float(route_properties["max_route_to_osm_centerline_m"])
     if abs(route_to_osm_centerline - recorded_centerline_offset) > 0.02:
         raise ValueError("recorded route-to-OSM centerline deviation does not match the stored road geometry")
-    osm_route_ids = route_properties["osm_way_ids_in_route_order"]
-    stored_route_ids = {
-        int(feature["properties"]["osm_id"])
-        for feature in document.get("features", [])
-        if feature.get("properties", {}).get("role") == "osm_route_road_centerline"
-    }
-    if not set(osm_route_ids).issubset(stored_route_ids):
-        raise ValueError("route references an OSM way not present in the source data")
     if route_origin_snap > 10.0 or route_gate_snap > 10.0:
         raise ValueError("route endpoints are more than 10 m from their mapped controls")
     if abs(route_local_distance - route_router_distance) > 5.0:
@@ -572,6 +746,67 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
         raise ValueError("OSM route distance does not round to the screenshot's 2.6 km")
     if abs(route_duration_min - GOOGLE_ROUTE_DURATION_MIN) > 2.0:
         raise ValueError("OSM route duration differs from the screenshot's 35 min by more than 2 min")
+    court_route_coordinates = geometry_coordinates(court_route)
+    court_route_properties = court_route["properties"]
+    if court_route["geometry"]["type"] != "LineString" or len(court_route_coordinates) < 2:
+        raise ValueError("Gate 3 to court approach must be a non-empty LineString")
+    if court_route_properties.get("destination_semantics") != "nearest_routable_road_approach_to_court_plus_code":
+        raise ValueError("Gate 3 to court route endpoint semantics are not recorded")
+    if court_route_properties.get("court_entry_status") != "unverified_no_mapped_entrance":
+        raise ValueError("court entry status must preserve the unresolved mapped access")
+    gate_to_court_start = coordinate_distance(court_route_coordinates[0], gate_coordinate)
+    court_route_end = wgs84_to_local_xz(court_route_coordinates[-1][1], court_route_coordinates[-1][0])
+    court_route_end_to_code = coordinate_distance(court_route_coordinates[-1], geometry_coordinates(court_code_point))
+    router_end_location = court_route_properties["router_end_location"]
+    router_start_location = court_route_properties["router_start_location"]
+    court_route_geometry_start_snap = coordinate_distance(court_route_coordinates[0], router_start_location)
+    court_route_geometry_end_snap = coordinate_distance(court_route_coordinates[-1], router_end_location)
+    court_route_end_to_edge = polygon_edge_distance(court_route_end, court_pitch)
+    court_code_to_edge = polygon_edge_distance(court_code_local, court_pitch)
+    court_route_local_distance = line_length_local(court_route_coordinates)
+    court_route_router_distance = float(court_route_properties["router_distance_m"])
+    court_route_duration_min = float(court_route_properties["router_duration_s"]) / 60.0
+    court_route_centerline_offset = maximum_route_centerline_offset(court_route_coordinates, stored_route_roads)
+    recorded_court_centerline_offset = float(court_route_properties["max_route_to_osm_centerline_m"])
+    court_route_start_snap = float(court_route_properties["router_start_snap_m"])
+    court_route_end_snap = float(court_route_properties["router_end_snap_m"])
+    court_route_ids = court_route_properties["osm_way_ids_in_route_order"]
+    if not set(court_route_ids).issubset(stored_route_ids):
+        raise ValueError("court approach references an OSM way not present in the source data")
+    court_route_roads = [road_by_id[way_id] for way_id in set(court_route_ids)]
+    court_route_centerline_offset = maximum_route_centerline_offset(court_route_coordinates, court_route_roads)
+    if court_route_properties.get("router_end_osm_way_id") != court_route_ids[-1]:
+        raise ValueError("court approach endpoint OSM way does not match its route-order coverage")
+    if abs(court_route_centerline_offset - recorded_court_centerline_offset) > 0.02:
+        raise ValueError("recorded Gate 3 to court centerline deviation does not match stored OSM roads")
+    if court_route_geometry_start_snap > 0.2 or court_route_geometry_end_snap > 0.2:
+        raise ValueError("Gate 3 to court route geometry does not match its router waypoint locations")
+    if court_route_start_snap > 5.0 or gate_to_court_start > 5.0:
+        raise ValueError("Gate 3 to court route does not start at the mapped Gate 3 waypoint")
+    if abs(court_route_end_to_code - court_route_end_snap) > 0.2:
+        raise ValueError("court approach endpoint does not match the recorded router snap distance")
+    if abs(court_route_local_distance - court_route_router_distance) > 5.0:
+        raise ValueError("Gate 3 to court route geometry length differs from its router distance by more than 5 m")
+    if court_route_centerline_offset > 5.0:
+        raise ValueError("Gate 3 to court route geometry is more than 5 m from its recorded OSM centerlines")
+    if court_route_end_to_edge < 5.0:
+        raise ValueError("court approach endpoint unexpectedly reaches the pitch without a recorded entrance")
+    if court_route_properties.get("court_access_entrance_ids") or court_route_properties.get("court_access_barrier_ids"):
+        raise ValueError("court access evidence changed; review the route endpoint before accepting it")
+    south, west, north, east = ROUTE_BOUNDS
+    if any(not (west <= coordinate[0] <= east and south <= coordinate[1] <= north) for coordinate in court_route_coordinates):
+        raise ValueError("Gate 3 to court route extends outside the recorded Overpass coverage bounds")
+    return_distance = initial_retrace_distance(court_route_coordinates, route_coordinates, 5.0)
+    if return_distance < court_route_local_distance * 0.8:
+        raise ValueError("Gate 3 to court route no longer follows the recorded campsite return path")
+    if not point_in_polygon(court_code_local, court_pitch):
+        raise ValueError("court Plus Code point is outside the OSM basketball pitch")
+    if any(
+        not (west <= point[0] <= east and south <= point[1] <= north)
+        for ring in geometry_coordinates(court_pitch)
+        for point in ring
+    ):
+        raise ValueError("OSM court pitch extends outside the recorded route coverage bounds")
     return {
         "origin_plus_code_cell_center_offset_m": origin_code_center_offset,
         "cafe_origin_to_osm_building_edge_m": cafe_edge_distance,
@@ -598,12 +833,44 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
         "route_vs_prd_165m_estimate_delta_m": route_router_distance - 165.0,
         "route_vs_prd_165m_estimate_ratio": route_router_distance / 165.0,
         "court_plus_code_to_runtime_anchor_m": distance_xz(court_code_local, anchor),
+        "court_plus_code_to_osm_pitch_edge_m": court_code_to_edge,
+        "gate3_to_court_approach_route_m": court_route_router_distance,
+        "gate3_to_court_approach_duration_min": court_route_duration_min,
+        "gate3_to_court_approach_point_count": len(court_route_coordinates),
+        "gate3_to_court_approach_start_snap_m": gate_to_court_start,
+        "gate3_to_court_approach_router_start_snap_m": court_route_start_snap,
+        "gate3_to_court_approach_end_snap_m": court_route_end_to_code,
+        "gate3_to_court_approach_edge_gap_m": court_route_end_to_edge,
+        "gate3_to_court_approach_osm_centerline_max_m": court_route_centerline_offset,
+        "gate3_to_court_approach_osm_way_count": len(court_route_properties["osm_way_ids_in_route_order"]),
+        "gate3_to_court_approach_osm_unique_way_count": len(set(court_route_properties["osm_way_ids_in_route_order"])),
+        "gate3_to_court_shared_cafe_gate_route_m": return_distance,
+        "gate3_to_court_shared_cafe_gate_route_fraction": return_distance / court_route_local_distance,
+        "gate3_to_court_entry_status": str(court_route_properties["court_entry_status"]),
     }
 
 
 def refresh_data() -> None:
-    route, roads, way_ids, maximum_offset, road_snapshot = fetch_route()
-    document = make_collection(route, roads, way_ids, maximum_offset, road_snapshot)
+    gate_lat, gate_lon, _, _ = decode_plus_code(recover_short_code(GATE_PLUS_CODE, REFERENCE_PLUS_CODE))
+    court_lat, court_lon, _, _ = decode_plus_code(recover_short_code(COURT_PLUS_CODE, REFERENCE_PLUS_CODE))
+    cafe_route = fetch_route((ORIGIN_LON, ORIGIN_LAT), (gate_lon, gate_lat))
+    time.sleep(1.1)
+    court_route = fetch_route((gate_lon, gate_lat), (court_lon, court_lat))
+    route_coordinate_sets = [
+        cafe_route["routes"][0]["geometry"]["coordinates"],
+        court_route["routes"][0]["geometry"]["coordinates"],
+    ]
+    route_way_ids, route_maximum_offsets, roads, road_snapshot = route_source_features(route_coordinate_sets)
+    court_entry = fetch_court_entry_evidence(court_lat, court_lon)
+    document = make_collection(
+        cafe_route,
+        court_route,
+        roads,
+        route_way_ids,
+        route_maximum_offsets,
+        road_snapshot,
+        court_entry,
+    )
     DATA_PATH.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -632,6 +899,7 @@ def main() -> int:
         print(f"Cafe to PRD basketball anchor: {metrics['origin_to_basketball_prd_anchor_m']:.2f} m straight line")
         print(f"Cafe to Gate 3: {metrics['origin_to_gate3_straight_m']:.2f} m straight line")
         print(f"Gate 3 to OSM basketball centroid: {metrics['gate3_to_osm_basketball_centroid_m']:.2f} m")
+        print(f"Court Plus Code centre is inside the OSM pitch: edge {metrics['court_plus_code_to_osm_pitch_edge_m']:.2f} m")
         print(
             "Cafe to Gate 3 OSM walking route: "
             f"{metrics['origin_to_gate3_route_m']:.1f} m, "
@@ -650,6 +918,26 @@ def main() -> int:
             "Compared with the PRD's 165 m estimated cafe-to-court street route: "
             f"+{metrics['route_vs_prd_165m_estimate_delta_m']:.1f} m, "
             f"{metrics['route_vs_prd_165m_estimate_ratio']:.2f}x"
+        )
+        print(
+            "Gate 3 to Merapi court mapped road approach: "
+            f"{metrics['gate3_to_court_approach_route_m']:.1f} m, "
+            f"{metrics['gate3_to_court_approach_duration_min']:.1f} min, "
+            f"{metrics['gate3_to_court_approach_point_count']} points, "
+            f"{metrics['gate3_to_court_approach_osm_unique_way_count']} unique OSM ways"
+        )
+        print(
+            "Approach coverage: "
+            f"Gate 3 snap {metrics['gate3_to_court_approach_start_snap_m']:.2f} m, "
+            f"court Plus Code snap {metrics['gate3_to_court_approach_end_snap_m']:.2f} m, "
+            f"pitch edge gap {metrics['gate3_to_court_approach_edge_gap_m']:.2f} m, "
+            f"OSM centerline offset {metrics['gate3_to_court_approach_osm_centerline_max_m']:.3f} m"
+        )
+        print(
+            "Mapped return path: "
+            f"{metrics['gate3_to_court_shared_cafe_gate_route_m']:.1f} m overlaps the reverse Cafe to Gate 3 route "
+            f"({metrics['gate3_to_court_shared_cafe_gate_route_fraction']:.1%}); "
+            f"court entry status {metrics['gate3_to_court_entry_status']}"
         )
         return 0
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
