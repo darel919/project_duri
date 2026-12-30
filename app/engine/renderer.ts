@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { disposeKtx2Workers, finishKtx2Uploads } from './assets'
 
 export type GraphicsMode = 'auto' | 'low'
+export type GpuTimingStatus = 'disabled' | 'supported' | 'unsupported'
 
 export interface RendererHandle {
   renderer: any
@@ -10,6 +11,7 @@ export interface RendererHandle {
   camera: any
   sun: any
   backend: 'webgpu' | 'webgl2'
+  gpuTimingStatus: GpuTimingStatus
   graphicsMode: GraphicsMode
   setGraphicsMode(mode: GraphicsMode): void
   applyAutoQuality(tier: number): void
@@ -87,7 +89,12 @@ function disposeTarget(target: any): void {
 
 export async function createRenderer(
   canvas: HTMLCanvasElement,
-  opts: { graphicsMode: GraphicsMode; onContextLost?: () => void },
+  opts: {
+    graphicsMode: GraphicsMode
+    onContextLost?: () => void
+    enableGpuTiming?: boolean
+    onGpuTimingSample?: (durationMs: number) => void
+  },
 ): Promise<RendererHandle> {
   let graphicsMode = opts.graphicsMode
   let qualityTier = 0
@@ -127,6 +134,21 @@ export async function createRenderer(
       powerPreference: 'high-performance',
     })
     backend = 'webgl2'
+  }
+
+  let gpuTimer: any = null
+  let gpuTimingStatus: GpuTimingStatus = opts.enableGpuTiming === true ? 'unsupported' : 'disabled'
+  if (opts.enableGpuTiming === true) {
+    try {
+      const GPUTimer = webgpuModule?.GPUTimer
+      if (typeof GPUTimer === 'function' && renderer?.backend?.hasTimestamp === true) {
+        gpuTimer = new GPUTimer(renderer)
+        gpuTimingStatus = 'supported'
+      }
+    } catch {
+      gpuTimer = null
+      gpuTimingStatus = 'unsupported'
+    }
   }
 
   try {
@@ -246,12 +268,61 @@ export async function createRenderer(
   }
 
   function render(): void {
+    const timer = gpuTimer
+    let gpuTimerStarted = false
+    if (timer) {
+      try {
+        timer.begin()
+        gpuTimerStarted = true
+      } catch {
+        gpuTimer = null
+        gpuTimingStatus = 'unsupported'
+      }
+    }
     try {
       renderer.info?.reset?.()
       const result = renderer.render(scene, camera)
       if (result && typeof result.catch === 'function') result.catch(() => undefined)
     } catch {
       void 0
+    } finally {
+      if (gpuTimerStarted && timer) {
+        try {
+          const result: Promise<{ delta: number } | null> = timer.end()
+          void result.then((measurement) => {
+            if (disposed) return
+            if (measurement === null) {
+              if (gpuTimer !== timer) return
+              gpuTimer = null
+              gpuTimingStatus = 'unsupported'
+              return
+            }
+            if (gpuTimer !== timer || gpuTimingStatus !== 'supported') return
+            const durationMs = measurement.delta
+            if (!Number.isFinite(durationMs) || durationMs < 0) {
+              gpuTimer = null
+              gpuTimingStatus = 'unsupported'
+              return
+            }
+            try {
+              opts.onGpuTimingSample?.(durationMs)
+            } catch {
+              void 0
+            }
+          }, () => {
+            if (disposed) return
+            if (gpuTimer === timer) {
+              gpuTimer = null
+              gpuTimingStatus = 'unsupported'
+            }
+          })
+        } catch {
+          if (gpuTimer === timer) {
+            gpuTimer = null
+            gpuTimingStatus = 'unsupported'
+          }
+        }
+      }
     }
   }
 
@@ -261,6 +332,9 @@ export async function createRenderer(
     camera,
     sun,
     backend,
+    get gpuTimingStatus(): GpuTimingStatus {
+      return gpuTimingStatus
+    },
     graphicsMode,
     setGraphicsMode(mode: GraphicsMode): void {
       graphicsMode = mode

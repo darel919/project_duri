@@ -101,7 +101,8 @@ import type { SpatialWorldHandle } from '../engine/spatial-world'
 import { createPointerController } from '../engine/pointer'
 import { createLoop } from '../engine/loop'
 import { GameAudio } from '../engine/audio'
-import { createDebugOverlay } from '../engine/debug'
+import { createDebugOverlay, createDebugTimingRecorder } from '../engine/debug'
+import type { DebugTimingRecorder } from '../engine/debug'
 import { STRINGS } from '../utils/strings'
 import GameHud from '../components/GameHud.vue'
 import type { HudView, MetaView } from '../components/GameHud.vue'
@@ -128,6 +129,7 @@ const contextLost = ref(false)
 const victory = ref(false)
 const victoryDismissed = ref(false)
 const debugEnabled = ref(false)
+let debugTimingRecorder: DebugTimingRecorder | null = null
 const saveState = ref<SaveState>(loadSave())
 
 const hud = reactive<HudView>({
@@ -544,8 +546,11 @@ async function boot(): Promise<void> {
     bridge.applySave(saveState.value)
     const canvas = canvasRef.value
     if (!canvas) throw new Error('Game canvas is missing.')
+    const timingRecorder = debugTimingRecorder
     rendererHandle = await createRenderer(canvas, {
       graphicsMode: saveState.value.graphicsMode,
+      enableGpuTiming: timingRecorder !== null,
+      onGpuTimingSample: timingRecorder ? (durationMs: number) => timingRecorder.recordGpu(durationMs) : undefined,
       onContextLost: () => {
         contextLost.value = true
         clearInput()
@@ -589,7 +594,12 @@ async function boot(): Promise<void> {
     await nextTick()
     if (debugEnabled.value && debugRef.value) {
       try {
-        debugHandle = createDebugOverlay(debugRef.value)
+        debugHandle = createDebugOverlay(
+          debugRef.value,
+          timingRecorder
+            ? () => timingRecorder.snapshot(rendererHandle?.gpuTimingStatus ?? 'unsupported')
+            : undefined,
+        )
       } catch {
         /* debug overlay unavailable */
       }
@@ -644,6 +654,7 @@ async function boot(): Promise<void> {
           }
         })
       },
+      onTiming: timingRecorder ? (sample) => timingRecorder.recordFrame(sample) : undefined,
       applyDpr: (dpr: number) => {
         try {
           rendererHandle?.renderer?.setPixelRatio?.(dpr)
@@ -702,7 +713,9 @@ onMounted(() => {
     inputMode.value = 'kbm'
   }
   saveState.value = loadSave()
-  debugEnabled.value = new URLSearchParams(window.location.search).get('debug') === '1'
+  const query = new URLSearchParams(window.location.search)
+  debugEnabled.value = query.get('debug') === '1'
+  debugTimingRecorder = debugEnabled.value && query.get('timing') === '1' ? createDebugTimingRecorder() : null
   rotateQuery = window.matchMedia('(orientation: portrait) and (pointer: coarse)')
   applyRotate()
   rotateQuery.addEventListener('change', applyRotate)

@@ -7,6 +7,14 @@ export interface LoopCallbacks {
   graphicsMode(): 'auto' | 'low'
   onFrame?: (dt: number) => void
   onQualityTier?: (tier: number) => void
+  onTiming?: (sample: LoopTimingSample) => void
+}
+
+export interface LoopTimingSample {
+  rafMs: number
+  simulationMs: number
+  syncMs: number
+  renderSubmitMs: number
 }
 
 export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; running(): boolean } {
@@ -28,6 +36,7 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
   }
   const ladder: number[] = [1.5, 1.25, 1.0]
   let currentTier = 0
+  const onTiming = cb.onTiming
 
   const resetFpsHistory = (): void => {
     frameIndex = 0
@@ -53,11 +62,26 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
     if (dt > 0.05) dt = 0.05
     if (dt < 0) dt = 0
 
-    const flags = cb.step(dt)
-    cb.onFlags(flags)
-    if (typeof cb.onFrame === 'function') cb.onFrame(dt)
-    cb.sync(ts)
-    cb.render()
+    if (onTiming) {
+      let stageStart = performance.now()
+      const flags = cb.step(dt)
+      const simulationMs = performance.now() - stageStart
+      cb.onFlags(flags)
+      if (typeof cb.onFrame === 'function') cb.onFrame(dt)
+      stageStart = performance.now()
+      cb.sync(ts)
+      const syncMs = performance.now() - stageStart
+      stageStart = performance.now()
+      cb.render()
+      const renderSubmitMs = performance.now() - stageStart
+      onTiming({ rafMs: rawMs, simulationMs, syncMs, renderSubmitMs })
+    } else {
+      const flags = cb.step(dt)
+      cb.onFlags(flags)
+      if (typeof cb.onFrame === 'function') cb.onFrame(dt)
+      cb.sync(ts)
+      cb.render()
+    }
 
     let mode: 'auto' | 'low' = 'auto'
     try {
