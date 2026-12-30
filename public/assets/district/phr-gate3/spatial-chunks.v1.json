@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "coordinateFrame": "three-y-up-x-east-z-south",
+  "originWgs84": {
+    "lat": 1.25129,
+    "lon": 101.203248
+  },
+  "chunks": [
+    {
+      "id": "phr_gate3_xm005_zm005",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm005_zm005.glb",
+      "bounds": {
+        "minX": -1066.0985009765625,
+        "minZ": -1231.4180810546875,
+        "maxX": -1023.99,
+        "maxZ": -1219.1988623046875
+      },
+      "assetBytes": 2552,
+      "residentBytes": 272352
+    },
+    {
+      "id": "phr_gate3_xm004_zm005",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm004_zm005.glb",
+      "bounds": {
+        "minX": -1024.01,
+        "minZ": -1226.080068359375,
+        "maxX": -767.99,
+        "maxZ": -1153.554453125
+      },
+      "assetBytes": 3864,
+      "residentBytes": 277600
+    },
+    {
+      "id": "phr_gate3_xm003_zm005",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm003_zm005.glb",
+      "bounds": {
+        "minX": -768.01,
+        "minZ": -1159.7823388671875,
+        "maxX": -511.99,
+        "maxZ": -1086.3023779296875
+      },
+      "assetBytes": 2436,
+      "residentBytes": 271888
+    },
+    {
+      "id": "phr_gate3_xm002_zm005",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm002_zm005.glb",
+      "bounds": {
+        "minX": -512.01,
+        "minZ": -1092.5334375,
+        "maxX": -255.99,
+        "maxZ": -1023.99
+      },
+      "assetBytes": 2316,
+      "residentBytes": 271408
+    },
+    {
+      "id": "phr_gate3_xm002_zm004",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm002_zm004.glb",
+      "bounds": {
+        "minX": -278.29936767578124,
+        "minZ": -1024.01,
+        "maxX": -255.99,
+        "maxZ": -1018.1607153320313
+      },
+      "assetBytes": 1924,
+      "residentBytes": 269840
+    },
+    {
+      "id": "phr_gate3_xm001_zm005",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm001_zm005.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -1024.38255859375,
+        "maxX": -254.56565307617188,
+        "maxZ": -1023.99
+      },
+      "assetBytes": 1712,
+      "residentBytes": 268992
+    },
+    {
+      "id": "phr_gate3_xm001_zm004",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm001_zm004.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -1024.01,
+        "maxX": 0.01,
+        "maxZ": -767.99
+      },
+      "assetBytes": 4968,
+      "residentBytes": 282016
+    },
+    {
+      "id": "phr_gate3_xm001_zm003",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm001_zm003.glb",
+      "bounds": {
+        "minX": -168.1124932861328,
+        "minZ": -768.01,
+        "maxX": -15.962954750061035,
+        "maxZ": -511.99
+      },
+      "assetBytes": 5504,
+      "residentBytes": 284160
+    },
+    {
+      "id": "phr_gate3_xm001_zm002",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm001_zm002.glb",
+      "bounds": {
+        "minX": -22.527599105834963,
+        "minZ": -512.01,
+        "maxX": 0.01,
+        "maxZ": -485.32831787109376
+      },
+      "assetBytes": 2024,
+      "residentBytes": 270240
+    },
+    {
+      "id": "phr_gate3_xm001_zm001",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm001_zm001.glb",
+      "bounds": {
+        "minX": -43.91933609008789,
+        "minZ": -18.52794242858887,
+        "maxX": -30.146999588012694,
+        "maxZ": 0.01
+      },
+      "assetBytes": 2240,
+      "residentBytes": 271104
+    },
+    {
+      "id": "phr_gate3_xm001_zp000",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xm001_zp000.glb",
+      "bounds": {
+        "minX": -43.9677522277832,
+        "minZ": -0.01,
+        "maxX": 0.01,
+        "maxZ": 47.59095932006836
+      },
+      "assetBytes": 4060,
+      "residentBytes": 278384
+    },
+    {
+      "id": "phr_gate3_xp000_zm004",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xp000_zm004.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -966.021474609375,
+        "maxX": 71.62302947998047,
+        "maxZ": -847.7500708007813
+      },
+      "assetBytes": 4076,
+      "residentBytes": 278448
+    },
+    {
+      "id": "phr_gate3_xp000_zm002",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xp000_zm002.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -493.0974328613281,
+        "maxX": 171.1175439453125,
+        "maxZ": -255.99
+      },
+      "assetBytes": 5092,
+      "residentBytes": 282512
+    },
+    {
+      "id": "phr_gate3_xp000_zm001",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xp000_zm001.glb",
+      "bounds": {
+        "minX": 57.672632446289064,
+        "minZ": -256.01,
+        "maxX": 129.06436706542968,
+        "maxZ": -90.15000366210937
+      },
+      "assetBytes": 3468,
+      "residentBytes": 276016
+    },
+    {
+      "id": "phr_gate3_xp000_zp000",
+      "url": "/assets/district/phr-gate3/chunks/phr_gate3_xp000_zp000.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": 30.139000167846678,
+        "maxX": 4.247396240234375,
+        "maxZ": 35.43332077026367
+      },
+      "assetBytes": 1928,
+      "residentBytes": 269856
+    }
+  ]
+}
