@@ -1,0 +1,9 @@
+control_id,plus_code,design_lat_deg,design_lon_deg,measured_lat_deg,measured_lon_deg,horizontal_accuracy_m,elevation_m,vertical_datum,local_x_m,local_y_m,local_z_m,evidence_status
+Cafe seating origin,6PH37623+G79,1.251290,101.203248,,,,,,0.000000,0.000000,0.000000,unverified PRD design reference
+Cafe venue pin,7623+J77,1.251537,101.203172,,,,,,-8.458277,0.000000,-27.311977,unverified PRD design reference
+Basketball court,7623+PQC,1.251812,101.204391,,,,,,127.208039,0.000000,-57.720048,unverified PRD design reference
+Tennis court,7622+7J4,1.250638,101.201578,,,,,,-185.859515,0.000000,72.094773,unverified PRD design reference
+Library,66X3+MM7,1.249162,101.204172,,,,,,102.834845,0.000000,235.303186,unverified PRD design reference
+Kerinci Complex,7633+JVX,1.254112,101.204734,,,,,,165.381580,0.000000,-312.042101,unverified PRD design reference
+Golf course,7622+92V,1.250987,101.200047,,,,,,-356.249286,0.000000,33.504166,unverified PRD design reference
+Swimming pool,66W3+73C,1.245688,101.202641,,,,,,-67.554925,0.000000,619.440059,unverified PRD design reference

@@ -1,0 +1,30 @@
+# Block 1 Site Source Register
+
+## Reusable vector data
+
+| Source | Retrieval and coverage | Coordinate system and resolution | License and attribution | Imported files and integrity |
+| --- | --- | --- | --- | --- |
+| OpenStreetMap contributors, queried through the [Overpass API](https://overpass-api.de/api/interpreter) | Retrieved 2026-12-30 around 08:01 AWST. Snapshot base timestamp: `2026-12-29T23:59:01Z`. Query bbox: south `1.2495`, west `101.2005`, north `1.254`, east `101.2065`. Query requested ways tagged `building`, `highway`, or `leisure=pitch`, plus way `887556859`, with metadata and geometry. The extract contains 75 ways. | WGS84 longitude/latitude (`EPSG:4326`). OSM supplies no per-feature horizontal accuracy for these ways and no fixed source map scale. Local projection uses the PRD constants and is exactly `1.0 m/unit`; this does not establish the real-world accuracy of source geometry. | ODbL-1.0. Attribute `© OpenStreetMap contributors`; link to [OpenStreetMap copyright and licence](https://www.openstreetmap.org/copyright). Derived databases remain subject to ODbL share-alike terms. | `openstreetmap-overpass-snapshot.json` SHA-256 `274D479DFEAB77A8636CF34B95DA43B93B3A4387D4E748D64123860F619F79D1`; `site-footprints.geojson` SHA-256 `C99FF5C1FEF6FD3F3AFB26229032D32E47EBAFE56DE1AA5271117B9F3179C144`. The saved snapshot removes name, operator, and address tags while preserving feature identifiers, versions, timestamps, geometry, and classification tags. The unfiltered Overpass response hash before this project filter was `EEE124BA9DEF1466150AF10FFE4F665DA98E517FFD40EA49E990DBC296FEB57F`. |
+
+Reproduction:
+
+```powershell
+python tools/assets/build_osm_site_candidate.py
+python tools/geo_to_local.py --geojson docs/evidence/block1-site/site-footprints.geojson
+```
+
+The exact OSM ways used for the site comparison are `173664276` (cafe-tagged building) and `887556859` (basketball pitch). The candidate also uses local road centerlines and nearby building and pitch ways from the query extract. OSM geometry is treated as a contributor-mapped reference, not survey truth.
+
+## Visual references inspected but not imported
+
+| Source | What it supports | Use and rights status |
+| --- | --- | --- |
+| Cakap Riau, [Belasan Wartawan di Duri Ikuti Sosialisasi Anugerah Jurnalistik Pertamina 2022](https://www.cakapriau.com/daerah/belasan-wartawan-di-duri-ikuti-sosialisasi-anugerah-jurnalistik-pertamina-2022/), 2022-10-06. Article image: [Picsart_22-10-06_14-08-01-057.jpg](https://www.cakapriau.com/wp-content/uploads/2022/10/Picsart_22-10-06_14-08-01-057.jpg). The article text places the event at Rockan Cafe Duri Camp. | The inspected photo shows an indoor event room with a hard light-colored floor, pale walls, a light ceiling, track-light rails and recessed lights, a large projection screen at the left, and an event backdrop on the far wall. | Publisher: Cakap Riau; photo creator is not identified on the page. Inspected in the browser as a qualitative visual reference only. No photo file was downloaded or bundled; SHA-256 was not computed. No explicit reuse grant was found. Do not redistribute the photo or claim the resulting graybox is a measured reconstruction. Room dimensions and placement in the building are estimated. |
+| Google Maps place listing for [Rock’an Cafe, Komplek PHR (Komperta) Duri](https://www.google.com/maps/place/Rock%E2%80%99an+Cafe,+Komplek+PHR+(Komperta)+Duri/@1.2515342,101.2031836,17z/data=!3m1!4b1!4m6!3m5!1s0x31d37c896ca4022b:0xa2f5c1e5546c17ba!8m2!3d1.2515342!4d101.2031836!16s%2Fg%2F11bxjfjzpf?entry=ttu) | Venue identity and place listing only. | No imagery or user photo was used for geometry, textures, proportions, or placement. Google’s [Maps terms](https://www.google.com/help/terms_maps/) and [Earth and Maps guidelines](https://about.google/brand-resource-center/products-and-services/geo-guidelines/) were reviewed; Maps/Earth content is not a source for this candidate geometry. |
+| BIG `CTSRT_2021_RIAU` imagery service | Possible orthophoto coverage lead. | Service metadata advertises imagery; no project reuse license was identified. | Not imported. [BIG image service metadata](https://geoservices.big.go.id/raster/rest/services/IMAGERY/CTSRT_2021_RIAU/ImageServer). |
+
+Searches for an exact-site openly licensed photograph found no usable Commons or Openverse result. A Duri-area Flickr basketball photo was marked all rights reserved and was excluded. No aerial image, map tile, reviewer photo, or third-party texture is present in the evidence bundle or candidate GLB.
+
+## Design references, not independent measurements
+
+The origin, Plus Code coordinates, and all eight PRD §6.2 points are design references. `control-points.csv` preserves their coordinates and computed local positions while leaving measured coordinates, accuracy, elevation, and vertical datum blank. No field control, authorized site survey, ground elevation data, or camera calibration is available. Their absence is recorded in `acceptance-report.md`.
