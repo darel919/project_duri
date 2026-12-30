@@ -1,6 +1,7 @@
 mod audio;
 mod boss;
 mod cafe;
+mod campsite_route;
 pub mod collision;
 mod economy;
 mod monkey;
