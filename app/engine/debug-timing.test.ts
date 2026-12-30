@@ -67,6 +67,64 @@ function verifyDefaultDebugOverlayText(): void {
   overlay.destroy()
 }
 
+function verifyTimingOverlayShowsCurrentSampleCount(): void {
+  const created: Array<{ style: Record<string, string>; textContent: string }> = []
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: (): { style: Record<string, string>; textContent: string } => {
+        const element = { style: {}, textContent: '' }
+        created.push(element)
+        return element
+      },
+    },
+  })
+
+  const root = {
+    style: {},
+    textContent: '',
+    replaceChildren: (..._children: unknown[]): void => undefined,
+    remove: (): void => undefined,
+  } as unknown as HTMLElement
+
+  try {
+    const overlay = createDebugOverlay(root, () => ({
+      raf: { p95Ms: 1013.9, spikeCount: 19, sampleCount: 8 },
+      simulation: { p95Ms: 0.2, spikeCount: 0, sampleCount: 8 },
+      sync: { p95Ms: 1.2, spikeCount: 1, sampleCount: 8 },
+      renderSubmit: { p95Ms: 9.9, spikeCount: 7, sampleCount: 8 },
+      gpu: { p95Ms: 8.7, spikeCount: 5, sampleCount: 8 },
+      gpuStatus: 'supported',
+    }))
+    overlay.update({
+      fps: 25,
+      ms: 40,
+      draws: 96,
+      tris: 70765,
+      dpr: 1.5,
+      x: 0,
+      z: 0,
+      distCourt: 139.7,
+      monkeys: 6,
+      backend: 'webgpu',
+      bossPhase: 0,
+      safe: true,
+      locked: false,
+    })
+
+    equal(
+      created[1]?.textContent,
+      'Timing p95/spikes, rAF n=8/120f (>20 ms rAF, >4 ms work)',
+      'timing header reports the current rAF sample count and spike thresholds',
+    )
+    overlay.destroy()
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
+}
+
 function verifyLoopTimingGate(): void {
   const originalRequestAnimationFrame = globalThis.requestAnimationFrame
   const originalCancelAnimationFrame = globalThis.cancelAnimationFrame
@@ -146,4 +204,5 @@ function verifyLoopTimingGate(): void {
 
 verifyBoundedTimingWindow()
 verifyDefaultDebugOverlayText()
+verifyTimingOverlayShowsCurrentSampleCount()
 verifyLoopTimingGate()

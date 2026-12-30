@@ -179,7 +179,8 @@ export function createDebugOverlay(
         if (timingEnabled && baseRow && timingHeaderRow && timingMetricsRow && getTimingSnapshot) {
           const timing = getTimingSnapshot()
           baseRow.textContent = text
-          timingHeaderRow.textContent = 'Timing p95/spikes, 120f (>20 ms rAF, >4 ms work)'
+          timingHeaderRow.textContent =
+            `Timing p95/spikes, rAF n=${timing.raf.sampleCount}/${TIMING_SAMPLE_CAPACITY}f (>20 ms rAF, >4 ms work)`
           const gpuText = timing.gpuStatus !== 'supported'
             ? 'unsupported'
             : timing.gpu.sampleCount === 0
