@@ -1,0 +1,39 @@
+# Komplek PHR geospatial reference
+
+`block1-geospatial-reference.geojson` keeps the Rock'an Cafe origin, cafe place pin, OSM cafe footprint, PRD basketball anchor, OSM basketball pitch, Gate 3 Plus Code point, routed OSM road centerlines, and a pedestrian route in WGS84 longitude/latitude. The local comparison frame uses the repository's `tools/geo_to_local.py` constants and stores distances in metres.
+
+The Gate 3 point comes from the screenshot's short Plus Code `756V+XF3`. The validator recovers it relative to the full origin code `6PH37623+G79` and records the resulting full code and Plus Code cell dimensions. This is a map reference, not a surveyed gate coordinate.
+
+The PRD court anchor and cafe seating origin remain design references. The OSM cafe and pitch footprints come from the existing `docs/evidence/block1-site/` extract. OSM route roads and the pedestrian route are stored from FOSSGIS routing and Overpass responses. The user-provided Google Maps screenshot supports the selected walking route label, 2.6 km distance, and 35 minute duration. Google Maps route geometry is not copied into this repository.
+
+OpenStreetMap data is available under ODbL-1.0 and must retain the attribution `© OpenStreetMap contributors`. The extracted way IDs are source references and can change when OSM ways are edited.
+
+## Recorded comparison
+
+| Comparison | Result | Evidence type |
+| --- | ---: | --- |
+| Locked cafe seating origin to OSM cafe footprint edge | 26.41 m | PRD design point against OSM way `173664276` |
+| PRD cafe place pin to OSM cafe footprint | 0.00 m; pin is inside, 0.99 m from its boundary | PRD Plus Code against OSM way `173664276` |
+| PRD basketball anchor minus OSM pitch centroid | `dx = -7.17 m`, `dz = +7.16 m`, `10.13 m` | Runtime design anchor against OSM way `887556859` |
+| Cafe to PRD basketball anchor | 139.72 m straight line | PRD runtime anchor |
+| Cafe to Gate 3 Plus Code centre | 1,625.31 m straight line | Recovered `756V+XF3` map reference |
+| Cafe to Gate 3 pedestrian route | 2,629.8 m; 35.1 min | Stored FOSSGIS OSM route; screenshot shows 2.6 km and 35 min |
+| Gate 3 to OSM basketball pitch centroid | 1,670.38 m | Distinct Gate 3 and court references |
+
+The PRD's approximately 165 m street-route estimate is for the cafe-to-basketball-court trip. Gate 3 is a different destination. Its route is 2,464.8 m longer, so the Gate 3 route must not replace the arena anchor.
+
+The existing PRD and OSM comparisons are not survey residuals. OSM source accuracy is unspecified. The screenshot confirms a Google Maps route choice and displayed summary, while the stored line is an independently generated OSM pedestrian route to the recovered Plus Code. The two route geometries are not claimed to be identical.
+
+Run the offline source checks with:
+
+```powershell
+python tools/data/validate_block1_route.py
+```
+
+Refresh the route and its OSM road references from the public services with:
+
+```powershell
+python tools/data/validate_block1_route.py --refresh-route
+```
+
+The route refresh uses the pedestrian profile exposed by `routing.openstreetmap.de` and a route-bounds highway query at `overpass.private.coffee`. The refreshed GeoJSON records the Overpass base timestamp, router output, route-to-road way IDs, and centerline deviation. The saved geometry provides an offline review snapshot; a later live refresh may differ as OSM and routing data change.

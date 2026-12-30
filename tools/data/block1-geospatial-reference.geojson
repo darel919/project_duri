@@ -1,0 +1,1798 @@
+{
+  "type": "FeatureCollection",
+  "name": "Komplek PHR cafe, basketball court, Gate 3, and walking route references",
+  "metadata": {
+    "schema_version": 1,
+    "coordinate_reference_system": "OGC:CRS84",
+    "local_frame": {
+      "units": "metres",
+      "meters_per_unit": 1.0,
+      "origin_lat": 1.25129,
+      "origin_lon": 101.203248,
+      "x_axis": "east",
+      "y_axis": "up",
+      "z_axis": "south",
+      "m_per_degree_lat": 110574.8053,
+      "m_per_degree_lon": 111293.1227
+    },
+    "osm_attribution": "© OpenStreetMap contributors",
+    "osm_license": "ODbL-1.0",
+    "existing_site_snapshot_timestamp": "2026-12-29T23:59:01Z",
+    "existing_site_evidence": "docs/evidence/block1-site/site-footprints.geojson",
+    "route_bounds_south_west_north_east": [
+      1.249,
+      101.19,
+      1.264,
+      101.207
+    ],
+    "gate_plus_code_recovery_context": "6PH37623+G79"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "cafe-seating-origin",
+      "properties": {
+        "role": "locked_world_origin",
+        "name": "Rock'an Cafe customer seating reference",
+        "source": "PRD section 6.1 and docs/evidence/block1-site/control-points.csv",
+        "status": "design_reference_not_surveyed",
+        "full_plus_code": "6PH37623+G79",
+        "local_x_m": 0.0,
+        "local_z_m": 0.0
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          101.203248,
+          1.25129
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cafe-google-place-pin",
+      "properties": {
+        "role": "google_place_pin_design_reference",
+        "name": "Rock'an Cafe Google Maps listing pin",
+        "source": "PRD section 6.2",
+        "status": "design_reference_not_surveyed",
+        "short_plus_code": "7623+J77",
+        "full_plus_code": "6PH37623+J77",
+        "reference_full_plus_code": "6PH37623+G79",
+        "cell_height_m": 2.7643701325000003,
+        "cell_width_m": 3.4779100843750004,
+        "local_x_m": -8.472188964707694,
+        "local_z_m": -27.367264311745146
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          101.20317187500001,
+          1.2515375
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-cafe-building-173664276",
+      "properties": {
+        "osm_id": 173664276,
+        "version": 3,
+        "timestamp": "2022-12-07T04:13:45Z",
+        "tags": {
+          "building": "commercial"
+        },
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0",
+        "role": "osm_cafe_building_footprint"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              101.2030386,
+              1.2517022
+            ],
+            [
+              101.2030393,
+              1.251528
+            ],
+            [
+              101.2032741,
+              1.251529
+            ],
+            [
+              101.2032734,
+              1.2517031
+            ],
+            [
+              101.2030386,
+              1.2517022
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "basketball-court-prd-anchor",
+      "properties": {
+        "role": "runtime_basketball_court_anchor",
+        "name": "PRD basketball arena anchor",
+        "source": "PRD section 6.2 and crates/sim/src/world.rs COURT_CENTER",
+        "status": "design_reference_not_surveyed",
+        "full_plus_code_reference": "6PH37623+PQC",
+        "local_x_m": 127.2,
+        "local_y_m": 0.0,
+        "local_z_m": -57.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          101.20439092776512,
+          1.2518127230547065
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "basketball-court-plus-code-centre",
+      "properties": {
+        "role": "prd_plus_code_reference_point",
+        "name": "Basketball court Plus Code cell centre",
+        "source": "PRD section 6.2",
+        "status": "design_reference_not_surveyed",
+        "short_plus_code": "7623+PQC",
+        "full_plus_code": "6PH37623+PQC",
+        "reference_full_plus_code": "6PH37623+G79",
+        "cell_height_m": 2.7643701325000003,
+        "cell_width_m": 3.4779100843750004,
+        "local_x_m": 127.16630432508225,
+        "local_z_m": -57.77533576924794
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          101.204390625,
+          1.2518125
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-basketball-pitch-887556859",
+      "properties": {
+        "osm_id": 887556859,
+        "version": 2,
+        "timestamp": "2020-12-30T13:17:05Z",
+        "tags": {
+          "hoops": "2",
+          "leisure": "pitch",
+          "sport": "basketball"
+        },
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0",
+        "role": "osm_basketball_pitch_footprint"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              101.2042648,
+              1.2518937
+            ],
+            [
+              101.2044277,
+              1.2518696
+            ],
+            [
+              101.2043882,
+              1.2516022
+            ],
+            [
+              101.2042253,
+              1.2516263
+            ],
+            [
+              101.2042648,
+              1.2518937
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "gate-3-entrance-reference",
+      "properties": {
+        "role": "separate_gate_entrance",
+        "name": "Gate 3 PT CPI, Jl. Rangau - Duri",
+        "source": "User-provided Google Maps walking-directions screenshot",
+        "status": "plus_code_reference_not_surveyed",
+        "short_plus_code": "756V+XF3",
+        "full_plus_code": "6PH3756V+XF3",
+        "reference_full_plus_code": "6PH37623+G79",
+        "cell_height_m": 2.7643701325000003,
+        "cell_width_m": 3.4779100843750004,
+        "local_x_m": -1065.7568546134298,
+        "local_z_m": -1227.103901816748
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          101.19367187500002,
+          1.2623875
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-888708329",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 888708329,
+        "highway": "service",
+        "name": null,
+        "ref": null,
+        "surface": "concrete",
+        "foot": null,
+        "access": null,
+        "version": 2,
+        "timestamp": "2020-12-30T13:17:05Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2032104,
+            1.2511717
+          ],
+          [
+            101.2032705,
+            1.251254
+          ],
+          [
+            101.203308,
+            1.251316
+          ],
+          [
+            101.2033229,
+            1.251387
+          ],
+          [
+            101.2032954,
+            1.2514273
+          ],
+          [
+            101.2032417,
+            1.251438
+          ],
+          [
+            101.2030989,
+            1.2514413
+          ],
+          [
+            101.2028733,
+            1.2514383
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-660701766",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 660701766,
+        "highway": "service",
+        "name": null,
+        "ref": null,
+        "surface": null,
+        "foot": null,
+        "access": null,
+        "version": 3,
+        "timestamp": "2021-01-04T10:47:01Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2028728,
+            1.2511113
+          ],
+          [
+            101.2028725,
+            1.2511611
+          ],
+          [
+            101.2028709,
+            1.2512489
+          ],
+          [
+            101.2028733,
+            1.2514383
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-306110873",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 306110873,
+        "highway": "service",
+        "name": null,
+        "ref": null,
+        "surface": "concrete",
+        "foot": null,
+        "access": null,
+        "version": 7,
+        "timestamp": "2021-03-07T11:46:25Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2031566,
+            1.2508922
+          ],
+          [
+            101.203111,
+            1.2509306
+          ],
+          [
+            101.202985,
+            1.2510367
+          ],
+          [
+            101.2029406,
+            1.2510706
+          ],
+          [
+            101.2028728,
+            1.2511113
+          ],
+          [
+            101.2028226,
+            1.2511242
+          ],
+          [
+            101.202769,
+            1.2511323
+          ],
+          [
+            101.2022288,
+            1.251129
+          ],
+          [
+            101.2021873,
+            1.2511288
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-888708315",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 888708315,
+        "highway": "tertiary",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 3,
+        "timestamp": "2021-02-23T06:16:10Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2008888,
+            1.2465026
+          ],
+          [
+            101.2009773,
+            1.2465441
+          ],
+          [
+            101.2011194,
+            1.246642
+          ],
+          [
+            101.2012281,
+            1.2467493
+          ],
+          [
+            101.2013756,
+            1.246935
+          ],
+          [
+            101.2013997,
+            1.2469678
+          ],
+          [
+            101.2014896,
+            1.2470898
+          ],
+          [
+            101.2016237,
+            1.2472681
+          ],
+          [
+            101.2017905,
+            1.2474926
+          ],
+          [
+            101.2018269,
+            1.2475485
+          ],
+          [
+            101.2019026,
+            1.2477039
+          ],
+          [
+            101.2020625,
+            1.2480251
+          ],
+          [
+            101.2021808,
+            1.2483336
+          ],
+          [
+            101.202341,
+            1.2492622
+          ],
+          [
+            101.2024265,
+            1.2497857
+          ],
+          [
+            101.202432,
+            1.249814
+          ],
+          [
+            101.2024559,
+            1.2498876
+          ],
+          [
+            101.2025263,
+            1.2500736
+          ],
+          [
+            101.2025732,
+            1.2501723
+          ],
+          [
+            101.2026349,
+            1.2502661
+          ],
+          [
+            101.2027395,
+            1.2504002
+          ],
+          [
+            101.2029344,
+            1.2506239
+          ],
+          [
+            101.2031566,
+            1.2508922
+          ],
+          [
+            101.2035374,
+            1.251375
+          ],
+          [
+            101.2036541,
+            1.2515694
+          ],
+          [
+            101.2036997,
+            1.2517035
+          ],
+          [
+            101.2037512,
+            1.2519034
+          ],
+          [
+            101.2038587,
+            1.2524126
+          ],
+          [
+            101.20388,
+            1.2525006
+          ],
+          [
+            101.2039526,
+            1.2527711
+          ],
+          [
+            101.2040063,
+            1.2529285
+          ],
+          [
+            101.2040525,
+            1.253068
+          ],
+          [
+            101.2041503,
+            1.2532534
+          ],
+          [
+            101.2043206,
+            1.2535403
+          ],
+          [
+            101.2044044,
+            1.2536444
+          ],
+          [
+            101.2045312,
+            1.2538018
+          ],
+          [
+            101.2046465,
+            1.2539439
+          ],
+          [
+            101.2047485,
+            1.2540337
+          ],
+          [
+            101.2048557,
+            1.2541424
+          ],
+          [
+            101.2050352,
+            1.254288
+          ],
+          [
+            101.2052175,
+            1.254436
+          ],
+          [
+            101.2052621,
+            1.2544722
+          ],
+          [
+            101.2055719,
+            1.2546612
+          ],
+          [
+            101.2058897,
+            1.2548235
+          ],
+          [
+            101.2059877,
+            1.2548579
+          ],
+          [
+            101.2061697,
+            1.2549219
+          ],
+          [
+            101.206229,
+            1.2549428
+          ],
+          [
+            101.2064887,
+            1.2549863
+          ],
+          [
+            101.2065335,
+            1.2549937
+          ],
+          [
+            101.2068366,
+            1.2550098
+          ],
+          [
+            101.2070256,
+            1.2550072
+          ],
+          [
+            101.2072778,
+            1.2550104
+          ],
+          [
+            101.2073999,
+            1.255012
+          ],
+          [
+            101.2075473,
+            1.2550139
+          ],
+          [
+            101.2077015,
+            1.2550235
+          ],
+          [
+            101.207782,
+            1.255038
+          ],
+          [
+            101.2079725,
+            1.255093
+          ],
+          [
+            101.208017,
+            1.2551148
+          ],
+          [
+            101.2080384,
+            1.2551275
+          ],
+          [
+            101.2080876,
+            1.2551576
+          ],
+          [
+            101.2081227,
+            1.2551788
+          ],
+          [
+            101.2082676,
+            1.2552802
+          ],
+          [
+            101.2086631,
+            1.2555569
+          ],
+          [
+            101.2088086,
+            1.2556608
+          ],
+          [
+            101.209102,
+            1.2558657
+          ],
+          [
+            101.2094631,
+            1.2561153
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-206964790",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 206964790,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 7,
+        "timestamp": "2020-12-30T17:15:08Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2047485,
+            1.2540337
+          ],
+          [
+            101.2046692,
+            1.2541116
+          ],
+          [
+            101.2045956,
+            1.2541839
+          ],
+          [
+            101.204381,
+            1.2544172
+          ],
+          [
+            101.2042981,
+            1.2545097
+          ],
+          [
+            101.204102,
+            1.2547283
+          ],
+          [
+            101.203984,
+            1.2548597
+          ],
+          [
+            101.2038318,
+            1.2550342
+          ],
+          [
+            101.203638,
+            1.2552565
+          ],
+          [
+            101.2035904,
+            1.2553116
+          ],
+          [
+            101.2034503,
+            1.2554737
+          ],
+          [
+            101.2033124,
+            1.2556377
+          ],
+          [
+            101.2030461,
+            1.2559545
+          ],
+          [
+            101.2030265,
+            1.2559779
+          ],
+          [
+            101.2029111,
+            1.2561334
+          ],
+          [
+            101.202828,
+            1.2563694
+          ],
+          [
+            101.202815,
+            1.2564276
+          ],
+          [
+            101.2027502,
+            1.256718
+          ],
+          [
+            101.2026899,
+            1.2570499
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-206964962",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 206964962,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 7,
+        "timestamp": "2020-12-22T15:12:36Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2045956,
+            1.2541839
+          ],
+          [
+            101.2048477,
+            1.2544172
+          ],
+          [
+            101.2051347,
+            1.2546505
+          ],
+          [
+            101.2054485,
+            1.2548543
+          ],
+          [
+            101.2057006,
+            1.2550045
+          ],
+          [
+            101.2059233,
+            1.2550983
+          ],
+          [
+            101.20617,
+            1.2551949
+          ],
+          [
+            101.2063551,
+            1.2552646
+          ],
+          [
+            101.2065268,
+            1.2553129
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-207165839",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 207165839,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 7,
+        "timestamp": "2020-12-22T15:12:36Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2041718,
+            1.2572343
+          ],
+          [
+            101.2038553,
+            1.257147
+          ],
+          [
+            101.2036702,
+            1.2570988
+          ],
+          [
+            101.2034798,
+            1.2570586
+          ],
+          [
+            101.2033457,
+            1.2570371
+          ],
+          [
+            101.2032008,
+            1.2570237
+          ],
+          [
+            101.2030399,
+            1.257021
+          ],
+          [
+            101.2028843,
+            1.2570317
+          ],
+          [
+            101.2026899,
+            1.2570499
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-459518014",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 459518014,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 2,
+        "timestamp": "2016-12-14T07:38:00Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2026899,
+            1.2570499
+          ],
+          [
+            101.202592,
+            1.257072
+          ],
+          [
+            101.2023157,
+            1.2571578
+          ],
+          [
+            101.2020019,
+            1.2572543
+          ],
+          [
+            101.201766,
+            1.2573513
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-207166470",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 207166470,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 6,
+        "timestamp": "2020-06-04T07:49:12Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.201766,
+            1.2573513
+          ],
+          [
+            101.2018651,
+            1.257627
+          ],
+          [
+            101.201873,
+            1.2576422
+          ],
+          [
+            101.2018878,
+            1.2576706
+          ],
+          [
+            101.2019965,
+            1.2578791
+          ],
+          [
+            101.2020664,
+            1.2580003
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-1413723726",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 1413723726,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 2,
+        "timestamp": "2025-07-10T08:02:11Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2020664,
+            1.2580003
+          ],
+          [
+            101.2021789,
+            1.2581955
+          ],
+          [
+            101.2022225,
+            1.2582636
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-459521553",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 459521553,
+        "highway": "residential",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 2,
+        "timestamp": "2025-07-10T08:01:31Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.2022225,
+            1.2582636
+          ],
+          [
+            101.2023559,
+            1.2584717
+          ],
+          [
+            101.2024203,
+            1.2585495
+          ],
+          [
+            101.2024416,
+            1.2585647
+          ],
+          [
+            101.2024766,
+            1.2585897
+          ],
+          [
+            101.2027153,
+            1.2586916
+          ],
+          [
+            101.2030533,
+            1.2588659
+          ],
+          [
+            101.2032706,
+            1.2589973
+          ],
+          [
+            101.2034744,
+            1.2591314
+          ],
+          [
+            101.2036809,
+            1.259295
+          ],
+          [
+            101.2037855,
+            1.2594237
+          ],
+          [
+            101.2038419,
+            1.259547
+          ],
+          [
+            101.2038687,
+            1.2596516
+          ],
+          [
+            101.2038687,
+            1.2598098
+          ],
+          [
+            101.2038459,
+            1.2600002
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-173255886",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 173255886,
+        "highway": "tertiary",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 13,
+        "timestamp": "2020-12-31T10:04:31Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.1947872,
+            1.2621746
+          ],
+          [
+            101.1957283,
+            1.2619158
+          ],
+          [
+            101.1968024,
+            1.2616293
+          ],
+          [
+            101.1979211,
+            1.2613379
+          ],
+          [
+            101.2004155,
+            1.2606662
+          ],
+          [
+            101.201947,
+            1.2602626
+          ],
+          [
+            101.2023935,
+            1.2601397
+          ],
+          [
+            101.2026992,
+            1.2600539
+          ],
+          [
+            101.2029086,
+            1.2600105
+          ],
+          [
+            101.2030991,
+            1.2599863
+          ],
+          [
+            101.2033015,
+            1.259977
+          ],
+          [
+            101.2034934,
+            1.2599783
+          ],
+          [
+            101.2038459,
+            1.2600002
+          ],
+          [
+            101.204161,
+            1.2600847
+          ],
+          [
+            101.2044978,
+            1.260166
+          ],
+          [
+            101.2050856,
+            1.2603031
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-890620876",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 890620876,
+        "highway": "unclassified",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": null,
+        "version": 2,
+        "timestamp": "2025-01-31T05:17:11Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.1947872,
+            1.2621746
+          ],
+          [
+            101.1949094,
+            1.2626345
+          ],
+          [
+            101.1950243,
+            1.2630849
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-814870028",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 814870028,
+        "highway": "tertiary",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": "yes",
+        "version": 10,
+        "timestamp": "2026-01-05T03:31:12Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.1947381,
+            1.2621881
+          ],
+          [
+            101.1946027,
+            1.2621755
+          ],
+          [
+            101.1943399,
+            1.2622376
+          ],
+          [
+            101.1942985,
+            1.2622459
+          ],
+          [
+            101.1941708,
+            1.2622385
+          ],
+          [
+            101.1940125,
+            1.2622368
+          ],
+          [
+            101.1939837,
+            1.2622388
+          ],
+          [
+            101.1938423,
+            1.2622758
+          ],
+          [
+            101.1937072,
+            1.2623144
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-814870023",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 814870023,
+        "highway": "tertiary",
+        "name": null,
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": "yes",
+        "version": 11,
+        "timestamp": "2026-01-05T03:31:12Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.1937219,
+            1.2623887
+          ],
+          [
+            101.1938815,
+            1.262356
+          ],
+          [
+            101.193974,
+            1.2623452
+          ],
+          [
+            101.1940572,
+            1.2623426
+          ],
+          [
+            101.1941899,
+            1.2623506
+          ],
+          [
+            101.1942705,
+            1.2623488
+          ],
+          [
+            101.1943696,
+            1.2623359
+          ],
+          [
+            101.1944407,
+            1.2623198
+          ],
+          [
+            101.1946206,
+            1.2622605
+          ],
+          [
+            101.1947381,
+            1.2621881
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "osm-route-way-814870022",
+      "properties": {
+        "role": "osm_route_road_centerline",
+        "osm_id": 814870022,
+        "highway": "tertiary",
+        "name": "Gate 3 PT CPI",
+        "ref": null,
+        "surface": "asphalt",
+        "foot": null,
+        "access": "yes",
+        "version": 10,
+        "timestamp": "2026-01-05T03:31:12Z",
+        "source": "OpenStreetMap",
+        "license": "ODbL-1.0"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.1935984,
+            1.2624192
+          ],
+          [
+            101.1936678,
+            1.2624021
+          ],
+          [
+            101.1937219,
+            1.2623887
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "cafe-to-gate-3-osm-pedestrian-route",
+      "properties": {
+        "role": "reference_pedestrian_route",
+        "source": "FOSSGIS routed-foot service using OpenStreetMap data",
+        "license": "ODbL-1.0",
+        "profile": "foot",
+        "router_distance_m": 2629.8,
+        "router_duration_s": 2103.9,
+        "osm_way_ids_in_route_order": [
+          888708329,
+          660701766,
+          306110873,
+          888708315,
+          206964790,
+          206964962,
+          206964790,
+          207165839,
+          459518014,
+          207166470,
+          1413723726,
+          459521553,
+          173255886,
+          890620876,
+          814870028,
+          814870023,
+          814870022
+        ],
+        "osm_road_snapshot_timestamp": "2026-12-30T02:25:15Z",
+        "max_route_to_osm_centerline_m": 0.07819729271931591,
+        "screenshot_distance_m": 2600.0,
+        "screenshot_duration_min": 35.0,
+        "screenshot_route_label": "via Jl. Rangau - Duri",
+        "screenshot_reference": "User-provided Google Maps walking-directions screenshot; route geometry not imported",
+        "retrieved_at_utc": "2026-12-30T02:26:48+00:00"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            101.203281,
+            1.25127
+          ],
+          [
+            101.203308,
+            1.251316
+          ],
+          [
+            101.203323,
+            1.251387
+          ],
+          [
+            101.203295,
+            1.251427
+          ],
+          [
+            101.203242,
+            1.251438
+          ],
+          [
+            101.203099,
+            1.251441
+          ],
+          [
+            101.202873,
+            1.251438
+          ],
+          [
+            101.202871,
+            1.251249
+          ],
+          [
+            101.202873,
+            1.251161
+          ],
+          [
+            101.202873,
+            1.251111
+          ],
+          [
+            101.202941,
+            1.251071
+          ],
+          [
+            101.202985,
+            1.251037
+          ],
+          [
+            101.203111,
+            1.250931
+          ],
+          [
+            101.203157,
+            1.250892
+          ],
+          [
+            101.203537,
+            1.251375
+          ],
+          [
+            101.203654,
+            1.251569
+          ],
+          [
+            101.2037,
+            1.251704
+          ],
+          [
+            101.203751,
+            1.251903
+          ],
+          [
+            101.203859,
+            1.252413
+          ],
+          [
+            101.20388,
+            1.252501
+          ],
+          [
+            101.203953,
+            1.252771
+          ],
+          [
+            101.204006,
+            1.252929
+          ],
+          [
+            101.204053,
+            1.253068
+          ],
+          [
+            101.20415,
+            1.253253
+          ],
+          [
+            101.204321,
+            1.25354
+          ],
+          [
+            101.204404,
+            1.253644
+          ],
+          [
+            101.204531,
+            1.253802
+          ],
+          [
+            101.204647,
+            1.253944
+          ],
+          [
+            101.204749,
+            1.254034
+          ],
+          [
+            101.204669,
+            1.254112
+          ],
+          [
+            101.204596,
+            1.254184
+          ],
+          [
+            101.204381,
+            1.254417
+          ],
+          [
+            101.204298,
+            1.25451
+          ],
+          [
+            101.204102,
+            1.254728
+          ],
+          [
+            101.203984,
+            1.25486
+          ],
+          [
+            101.203832,
+            1.255034
+          ],
+          [
+            101.203638,
+            1.255257
+          ],
+          [
+            101.20359,
+            1.255312
+          ],
+          [
+            101.20345,
+            1.255474
+          ],
+          [
+            101.203312,
+            1.255638
+          ],
+          [
+            101.203046,
+            1.255955
+          ],
+          [
+            101.203027,
+            1.255978
+          ],
+          [
+            101.202911,
+            1.256133
+          ],
+          [
+            101.202828,
+            1.256369
+          ],
+          [
+            101.202815,
+            1.256428
+          ],
+          [
+            101.20275,
+            1.256718
+          ],
+          [
+            101.20269,
+            1.25705
+          ],
+          [
+            101.202592,
+            1.257072
+          ],
+          [
+            101.202316,
+            1.257158
+          ],
+          [
+            101.202002,
+            1.257254
+          ],
+          [
+            101.201766,
+            1.257351
+          ],
+          [
+            101.201865,
+            1.257627
+          ],
+          [
+            101.201873,
+            1.257642
+          ],
+          [
+            101.201888,
+            1.257671
+          ],
+          [
+            101.201997,
+            1.257879
+          ],
+          [
+            101.202066,
+            1.258
+          ],
+          [
+            101.202179,
+            1.258196
+          ],
+          [
+            101.202223,
+            1.258264
+          ],
+          [
+            101.202356,
+            1.258472
+          ],
+          [
+            101.20242,
+            1.25855
+          ],
+          [
+            101.202442,
+            1.258565
+          ],
+          [
+            101.202477,
+            1.25859
+          ],
+          [
+            101.202715,
+            1.258692
+          ],
+          [
+            101.203053,
+            1.258866
+          ],
+          [
+            101.203271,
+            1.258997
+          ],
+          [
+            101.203474,
+            1.259131
+          ],
+          [
+            101.203681,
+            1.259295
+          ],
+          [
+            101.203786,
+            1.259424
+          ],
+          [
+            101.203842,
+            1.259547
+          ],
+          [
+            101.203869,
+            1.259652
+          ],
+          [
+            101.203869,
+            1.25981
+          ],
+          [
+            101.203846,
+            1.26
+          ],
+          [
+            101.203493,
+            1.259978
+          ],
+          [
+            101.203302,
+            1.259977
+          ],
+          [
+            101.203099,
+            1.259986
+          ],
+          [
+            101.202909,
+            1.260011
+          ],
+          [
+            101.202699,
+            1.260054
+          ],
+          [
+            101.202394,
+            1.26014
+          ],
+          [
+            101.201947,
+            1.260263
+          ],
+          [
+            101.200416,
+            1.260666
+          ],
+          [
+            101.197921,
+            1.261338
+          ],
+          [
+            101.196802,
+            1.261629
+          ],
+          [
+            101.195728,
+            1.261916
+          ],
+          [
+            101.194787,
+            1.262175
+          ],
+          [
+            101.194738,
+            1.262188
+          ],
+          [
+            101.194621,
+            1.262261
+          ],
+          [
+            101.194441,
+            1.26232
+          ],
+          [
+            101.19437,
+            1.262336
+          ],
+          [
+            101.194271,
+            1.262349
+          ],
+          [
+            101.19419,
+            1.262351
+          ],
+          [
+            101.194057,
+            1.262343
+          ],
+          [
+            101.193974,
+            1.262345
+          ],
+          [
+            101.193882,
+            1.262356
+          ],
+          [
+            101.193722,
+            1.262389
+          ],
+          [
+            101.193675,
+            1.2624
+          ]
+        ]
+      }
+    }
+  ]
+}
