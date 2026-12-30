@@ -498,6 +498,83 @@ mod tests {
     }
 
     #[test]
+    fn unupgraded_sprint_outpaces_an_ordinary_chase_and_returns_to_the_cafe() {
+        let mut sim = Sim::new(1);
+        let outward = player::heading(world::SPAWN_YAW);
+        let return_distance = 40.0;
+        let route_radius = return_distance + world::CAFE_SAFE_ZONE.hz;
+        let return_start = [outward[0] * route_radius, 0.0, outward[2] * route_radius];
+        assert!((world::safe_distance(return_start) - return_distance).abs() < 1e-4);
+        sim.player.pos = return_start;
+        let chaser_position = [
+            return_start[0] + outward[0] * 12.0,
+            return_start[1],
+            return_start[2] + outward[1] * 12.0,
+        ];
+        sim.monkeys = MonkeySystem::new(3);
+        assert!(sim.monkeys.configure_roamer(0, chaser_position));
+        sim.player.stamina = 100.0;
+        let return_yaw = return_start[0].atan2(return_start[2]);
+        sim.player.camera_yaw = return_yaw;
+        sim.player.yaw = return_yaw;
+        sim.economy.carried = 10;
+        sim.input = InputState {
+            move_y: 1.0,
+            flags: player::INPUT_SPRINT_FLAG,
+            ..InputState::default()
+        };
+
+        sim.step_monkeys(false, 0, false);
+        let slot = sim
+            .monkeys
+            .monkeys()
+            .iter()
+            .position(|monkey| monkey.active)
+            .expect("ordinary chaser should be active");
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::Alert);
+        for _ in 0..30 {
+            if sim.monkeys.monkeys()[slot].state == MonkeyState::Chase {
+                break;
+            }
+            sim.step_monkeys(false, 0, false);
+        }
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::Chase);
+
+        let start_player = sim.player.pos;
+        let start_monkey = sim.monkeys.monkeys()[slot].position;
+        let start_gap = distance(start_player, start_monkey);
+        sim.frame(STEP_DT);
+        let player_speed = distance(start_player, sim.player.pos) / STEP_DT;
+        let monkey_speed = distance(start_monkey, sim.monkeys.monkeys()[slot].position) / STEP_DT;
+        let speed_margin = player_speed - monkey_speed;
+        assert!((player_speed - 6.75).abs() < 0.05);
+        assert!((monkey_speed - 4.8).abs() < 0.05);
+        assert!(
+            (speed_margin - 1.95).abs() < 0.1,
+            "measured chase margin should be 1.95 m/s: player={player_speed:.2}, monkey={monkey_speed:.2}, margin={speed_margin:.2}"
+        );
+        assert!(distance(sim.player.pos, sim.monkeys.monkeys()[slot].position) > start_gap);
+
+        let mut returned = false;
+        for _ in 0..600 {
+            if world::is_safe(sim.player.pos) {
+                returned = true;
+                break;
+            }
+            sim.frame(STEP_DT);
+        }
+        assert!(
+            returned,
+            "sprinting route should return to the cafe safe zone"
+        );
+        assert_eq!(sim.economy.carried, 0);
+        assert!(sim.economy.banked >= 10);
+        assert!(sim.player.stamina > 0.0);
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::BoundaryHalt);
+        assert!(!world::is_safe(sim.monkeys.monkeys()[slot].position));
+    }
+
+    #[test]
     fn banana_aim_assist_selects_a_nearby_active_roamer() {
         let mut sim = Sim::new(9);
         sim.player.camera_yaw = 0.0;

@@ -2,6 +2,7 @@ export interface InputWriter {
   setMove(x: number, y: number): void
   addLook(dx: number, dy: number): void
   setButton(bit: number, down: boolean): void
+  setSprint(down: boolean): void
   clearAll(): void
 }
 
@@ -406,6 +407,10 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     }
     keys.add(code)
     applyKeyboardMove()
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      writer.setSprint(true)
+    }
+    if (movementCodes.includes(code)) fireFirstMove()
     if (event.repeat) return
     if (code === 'Space') {
       try {
@@ -413,12 +418,8 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
       } catch {
         /* ignore */
       }
-    } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
-      try {
-        writer.setButton(1, true)
-      } catch {
-        /* ignore */
-      }
+    } else if (code === 'KeyB' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      tapButton(1, 90)
     } else if (code === 'KeyE') {
       try {
         writer.setButton(3, true)
@@ -466,11 +467,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
         /* ignore */
       }
     } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
-      try {
-        writer.setButton(1, false)
-      } catch {
-        /* ignore */
-      }
+      writer.setSprint(keys.has('ShiftLeft') || keys.has('ShiftRight'))
     } else if (code === 'KeyE') {
       if (interactTimer) {
         clearTimeout(interactTimer)

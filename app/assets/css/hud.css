@@ -251,7 +251,6 @@ button {
   transform: scale(0.94);
 }
 
-/* Boss header, retreat pill, progress chip */
 .pd-boss-header {
   position: absolute;
   top: calc(var(--sa-top) + 60px);
@@ -281,15 +280,57 @@ button {
   pointer-events: none;
 }
 
-.pd-progress-chip {
+.pd-objective {
   position: absolute;
   top: calc(var(--sa-top) + 64px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(16, 22, 20, 0.82);
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
   pointer-events: none;
+}
+
+.pd-objective-heading,
+.pd-objective-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+
+.pd-objective-title {
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.pd-objective-progress {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pd-objective-next {
+  color: #9ca3af;
+}
+
+.pd-objective-action {
+  color: #d1fae5;
+}
+
+.pd-objective-ready .pd-objective-title {
+  color: #5eead4;
 }
 
 /* Compass stack */

@@ -1,6 +1,15 @@
 use crate::types::{angle_delta, distance, InputState, STEP_DT as DT};
 use crate::world::{RESPAWN_POS, SPAWN_POS, SPAWN_YAW};
 
+pub const INPUT_TOUCH_FLAG: u32 = 1;
+pub const INPUT_SPRINT_FLAG: u32 = 8;
+
+const WALK_SPEED: f32 = 4.5;
+const RUN_SPEED: f32 = WALK_SPEED * 1.5;
+const SKATE_SPEED: f32 = 10.2;
+const RUN_STAMINA_DRAIN_PER_SECOND: f32 = 12.0;
+const SKATE_STAMINA_DRAIN_PER_SECOND: f32 = 18.0;
+
 pub struct Player {
     pub pos: [f32; 3],
     pub yaw: f32,
@@ -97,7 +106,12 @@ impl Player {
         let x = finite(input.move_x).clamp(-1.0, 1.0);
         let z = finite(input.move_y).clamp(-1.0, 1.0);
         let strength = x.hypot(z).min(1.0);
-        self.move_horizontal(x, z, strength, upgrades, look_active);
+        let sprint_requested = if input.flags & INPUT_TOUCH_FLAG != 0 {
+            strength >= 0.85
+        } else {
+            input.flags & INPUT_SPRINT_FLAG != 0
+        };
+        self.move_horizontal(x, z, strength, upgrades, look_active, sprint_requested);
         self.jump_buffer = if edges & 1 != 0 {
             0.1
         } else {
@@ -130,15 +144,16 @@ impl Player {
         strength: f32,
         upgrades: u32,
         look_active: bool,
+        sprint_requested: bool,
     ) {
         let moving = strength > 0.01;
-        let sprint = moving && self.stamina > 0.0 && (strength >= 0.85 || self.skating);
+        let sprint = moving && self.stamina > 0.0 && (sprint_requested || self.skating);
         let top = if sprint && self.skating {
-            10.2
+            SKATE_SPEED
         } else if sprint {
-            6.8
+            RUN_SPEED
         } else {
-            4.5
+            WALK_SPEED
         };
         self.speed = if moving { top * strength } else { 0.0 };
         if moving {
@@ -165,7 +180,12 @@ impl Player {
         }
         let upgraded = upgrades & 16 != 0;
         if sprint {
-            self.stamina = (self.stamina - 18.0 * DT * if upgraded { 0.75 } else { 1.0 }).max(0.0);
+            let drain = if self.skating {
+                SKATE_STAMINA_DRAIN_PER_SECOND
+            } else {
+                RUN_STAMINA_DRAIN_PER_SECOND
+            };
+            self.stamina = (self.stamina - drain * DT * if upgraded { 0.75 } else { 1.0 }).max(0.0);
             self.exhausted = 0.8;
         } else {
             self.exhausted = (self.exhausted - DT).max(0.0);
@@ -464,18 +484,107 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diagonal_input_stays_within_the_sprint_speed_cap() {
+    fn diagonal_touch_input_stays_within_the_sprint_speed_cap() {
         let mut player = Player::default();
         player.controls(
             InputState {
                 move_x: 1.0,
+                move_y: 1.0,
+                flags: INPUT_TOUCH_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - RUN_SPEED).abs() < 1e-5);
+    }
+
+    #[test]
+    fn keyboard_w_walks_without_drain_and_shift_w_runs_at_one_and_a_half_speed() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
                 move_y: 1.0,
                 ..InputState::default()
             },
             0,
             0,
         );
-        assert!((player.speed - 6.8).abs() < 1e-5);
+        assert_eq!(player.speed, WALK_SPEED);
+        assert_eq!(player.stamina, 100.0);
+
+        player.controls(
+            InputState {
+                move_y: 1.0,
+                flags: INPUT_SPRINT_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert_eq!(player.speed, WALK_SPEED * 1.5);
+        assert!((100.0 - player.stamina - RUN_STAMINA_DRAIN_PER_SECOND * DT).abs() < 1e-5);
+    }
+
+    #[test]
+    fn touch_sprint_starts_at_eighty_five_percent() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                move_y: 0.84,
+                flags: INPUT_TOUCH_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - WALK_SPEED * 0.84).abs() < 1e-5);
+        assert_eq!(player.stamina, 100.0);
+
+        player.controls(
+            InputState {
+                move_y: 0.85,
+                flags: INPUT_TOUCH_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - RUN_SPEED * 0.85).abs() < 1e-5);
+        assert!(player.stamina < 100.0);
+    }
+
+    #[test]
+    fn full_unupgraded_sprint_last_eight_and_one_third_seconds() {
+        let mut player = Player::default();
+        let input = InputState {
+            move_y: 1.0,
+            flags: INPUT_SPRINT_FLAG,
+            ..InputState::default()
+        };
+        let mut steps = 0;
+        while player.stamina > 0.0 && steps < 600 {
+            player.controls(input, 0, 0);
+            steps += 1;
+        }
+        assert!(steps < 600);
+        assert!((steps as f32 * DT - 100.0 / RUN_STAMINA_DRAIN_PER_SECOND).abs() < 0.05);
+    }
+
+    #[test]
+    fn keyboard_shift_preserves_the_skate_toggle_and_speed() {
+        let mut player = Player::default();
+        let input = InputState {
+            move_y: 1.0,
+            flags: INPUT_SPRINT_FLAG,
+            ..InputState::default()
+        };
+        player.controls(input, 2, 1);
+        assert!(player.skating);
+        assert_eq!(player.speed, SKATE_SPEED);
+        assert!((100.0 - player.stamina - SKATE_STAMINA_DRAIN_PER_SECOND * DT).abs() < 1e-5);
+        player.controls(input, 0, 1);
+        assert_eq!(player.speed, SKATE_SPEED);
     }
 
     #[test]

@@ -79,8 +79,24 @@
     {{ strings.gateOpen }} - {{ meta.retreatSec }}{{ strings.seconds }} · {{ strings.cafeUnlocked }}
   </div>
 
-  <div v-if="showProgress" class="pd-pill pd-progress-chip pd-tabular">
-    {{ strings.bossProgress }} · {{ hud.totalBanked }}/300 · {{ meta.bountiesCleared }}/3
+  <div
+    v-if="objective"
+    class="pd-objective"
+    :class="{ 'pd-objective-ready': objective.kind === 'ready' }"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="pd-objective-heading">
+      <strong class="pd-objective-title">{{ objective.title }}</strong>
+      <span v-if="objective.kind === 'locked'" class="pd-objective-progress pd-tabular">
+        {{ objective.progress }}
+      </span>
+    </div>
+    <div class="pd-objective-action">
+      <span class="pd-objective-next">{{ strings.nextAction }}</span>
+      <span aria-hidden="true">·</span>
+      <span>{{ objective.action }}</span>
+    </div>
   </div>
 
   <div class="pd-compass-stack">
@@ -180,8 +196,17 @@
 
   <Transition name="pd-hint-fade">
     <div v-if="showHintsNow" class="pd-hints">
-      <span class="pd-pill pd-hint">{{ strings.dragMove }}</span>
-      <span class="pd-pill pd-hint">{{ strings.dragLook }}</span>
+      <template v-if="inputMode === 'touch'">
+        <span class="pd-pill pd-hint">{{ strings.dragMove }}</span>
+        <span class="pd-pill pd-hint">{{ strings.dragLook }}</span>
+      </template>
+      <template v-else>
+        <span v-if="showHints" class="pd-pill pd-hint">{{ strings.keyboardMove }}</span>
+        <span v-if="showHints" class="pd-pill pd-hint">{{ strings.keyboardSprint }}</span>
+        <span v-if="showKeyboardSkateHint" class="pd-pill pd-hint">
+          {{ strings.keyboardSkate }}
+        </span>
+      </template>
     </div>
   </Transition>
 </template>
@@ -218,6 +243,10 @@ export type MetaView = {
   bossWindupRatio: number
   activeMonkeys: number
 }
+
+type ObjectiveView =
+  | { kind: 'locked'; title: string; progress: string; action: string }
+  | { kind: 'ready'; title: string; action: string }
 
 const props = defineProps<{
   hud: HudView
@@ -265,10 +294,35 @@ const actionPointerIds = new Map<number, number>()
 const skating = computed(() => (props.hud.stateFlags & 4) !== 0)
 const primaryIcon = computed(() => (skating.value ? 'icon-ollie' : 'icon-jump'))
 const bossActive = computed(() => props.hud.bossPhase >= 1 && props.hud.bossPhase <= 3)
-const showProgress = computed(() => props.hud.bossPhase === 0 && (props.hud.stateFlags & 16) === 0)
+const objective = computed<ObjectiveView | null>(() => {
+  if (props.hud.bossPhase !== 0) return null
+
+  if ((props.hud.stateFlags & 16) !== 0) {
+    const action = props.hud.contextId === 4
+      ? props.inputMode === 'kbm'
+        ? props.strings.pressEToRingBell
+        : props.strings.tapToRingBell
+      : props.strings.goToCourtBell
+    return { kind: 'ready', title: props.strings.courtUnlocked, action }
+  }
+
+  const action = props.hud.carried > 0
+    ? props.strings.returnToCafeBank
+    : props.hud.totalBanked === 0 && props.meta.bountiesCleared === 0
+      ? props.strings.collectAndBank
+      : props.strings.bankMoreOrTag
+
+  return {
+    kind: 'locked',
+    title: props.strings.courtLocked,
+    progress: `${props.strings.bank} ${props.hud.totalBanked}/300 ${props.strings.or} ${props.strings.tag} ${props.meta.bountiesCleared}/3`,
+    action,
+  }
+})
 const showPrimaryCompass = computed(() => props.hud.carried > 0 && (props.hud.stateFlags & 1) === 0)
 const showSecondary = computed(() => props.meta.secondaryId !== 0)
-const showHintsNow = computed(() => props.showHints && props.inputMode === 'touch')
+const showKeyboardSkateHint = computed(() => props.inputMode === 'kbm' && (props.meta.upgradesMask & 1) !== 0)
+const showHintsNow = computed(() => props.showHints || showKeyboardSkateHint.value)
 const contextDisabled = computed(() => props.hud.contextId === 3 && (props.hud.stateFlags & 2) !== 0)
 
 watch(

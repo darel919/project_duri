@@ -173,6 +173,7 @@ let rotateQuery: MediaQueryList | null = null
 let lastHpForHaptics: number | null = null
 let pendingSaveWrite: SaveState | null = null
 let saveWriteTimer: ReturnType<typeof setTimeout> | null = null
+let sprintHeld = false
 
 function buzz(ms: number): void {
   try {
@@ -188,6 +189,7 @@ function writeFlags(): void {
   if (inputMode.value === 'touch') composed |= 1
   if (pauseOpen.value || !started.value || contextLost.value) composed |= 2
   if (shopOpen.value) composed |= 4
+  if (inputMode.value === 'kbm' && sprintHeld) composed |= 8
   if (rotateGuard.value) composed |= 16
   if (saveState.value.graphicsMode === 'low') composed |= 32
   bridge.input.setUint32(20, composed >>> 0, true)
@@ -210,12 +212,16 @@ function makeWriter(activeBridge: SimBridge): any {
       const next = down ? current | (1 << bit) : current & ~(1 << bit)
       activeBridge.input.setUint32(16, next >>> 0, true)
     },
+    setSprint(down: boolean): void {
+      sprintHeld = down
+    },
     clearAll(): void {
       activeBridge.input.setFloat32(0, 0, true)
       activeBridge.input.setFloat32(4, 0, true)
       activeBridge.input.setFloat32(8, 0, true)
       activeBridge.input.setFloat32(12, 0, true)
       activeBridge.input.setUint32(16, 0, true)
+      sprintHeld = false
     },
   }
 }

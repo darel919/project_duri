@@ -9,8 +9,8 @@ const DETECT_RADIUS: f32 = 13.0;
 const GREED_DETECT_RADIUS: f32 = 17.0;
 const FTUE_CHASE_DISTANCE_MIN: f32 = 15.0;
 const FTUE_CHASE_DISTANCE_MAX: f32 = 40.0;
-const CHASE_SPEED: f32 = 5.8;
-const FAST_CHASE_SPEED: f32 = 6.4;
+const CHASE_SPEED: f32 = 4.8;
+const BOSS_HELPER_CHASE_SPEED: f32 = 6.4;
 const MELEE_RANGE: f32 = 1.35;
 const MELEE_COOLDOWN: f32 = 1.4;
 const MELEE_WINDUP: f32 = 0.35;
@@ -229,8 +229,8 @@ impl Monkey {
 
     fn chase_speed(&self) -> f32 {
         match self.kind {
-            MonkeyKind::Roamer => CHASE_SPEED,
-            MonkeyKind::Bounty { .. } | MonkeyKind::BossHelper => FAST_CHASE_SPEED,
+            MonkeyKind::Roamer | MonkeyKind::Bounty { .. } => CHASE_SPEED,
+            MonkeyKind::BossHelper => BOSS_HELPER_CHASE_SPEED,
         }
     }
 }
@@ -1004,6 +1004,18 @@ mod tests {
         assert!(system.monkeys()[3..6].iter().all(|monkey| monkey.active));
         assert!(system.clear_bounty(2));
         assert_eq!(system.bounties_cleared(), 3);
+    }
+
+    #[test]
+    fn ordinary_chase_speed_has_a_clear_run_margin_and_keeps_helper_speed() {
+        let bounty = Monkey::new(0, 0);
+        let helper = Monkey::new(HELPER_START, 0);
+        let roamer = Monkey::new(ROAMER_START, 3);
+
+        assert_eq!(bounty.chase_speed(), 4.8);
+        assert_eq!(roamer.chase_speed(), 4.8);
+        assert!((6.75 - bounty.chase_speed() - 1.95).abs() < 1e-5);
+        assert_eq!(helper.chase_speed(), 6.4);
     }
 
     #[test]
