@@ -85,6 +85,14 @@ CAFE_COS, CAFE_SIN = 0.41368353, -0.9104208
 BUNG_COS, BUNG_SIN = 0.940, -0.341
 BUNG_YAW = math.atan2(BUNG_SIN, BUNG_COS)
 COURT_CX, COURT_CZ = 127.2, -57.8
+COURT_YAW = 0.0
+COURT_FIBA_LENGTH_M = 28.0
+COURT_FIBA_WIDTH_M = 15.0
+COURT_LINE_WIDTH_M = 0.05
+COURT_CENTERLINE_EXTENSION_M = 0.15
+COURT_HOOP_BACKBOARD_OFFSET_X_M = 13.0
+COURT_HOOP_RIM_OFFSET_X_M = 0.38
+COURT_HOOP_CENTER_OFFSET_X_M = COURT_HOOP_BACKBOARD_OFFSET_X_M + COURT_HOOP_RIM_OFFSET_X_M
 GATE_X, GATE_Z = 110.2, -50.075157
 BELL_X, BELL_Z = 108.83438, -49.454613
 CORRIDOR = (-30.0, 160.0, -90.0, 30.0)
@@ -719,6 +727,152 @@ def build_court() -> list[MeshData]:
     return [apron]
 
 
+def court_arc_points(
+    center_x: float,
+    center_z: float,
+    radius: float,
+    start_degrees: float,
+    end_degrees: float,
+    segments: int,
+) -> list[tuple[float, float]]:
+    return [
+        (
+            center_x + radius * math.cos(math.radians(start_degrees + (end_degrees - start_degrees) * index / segments)),
+            center_z + radius * math.sin(math.radians(start_degrees + (end_degrees - start_degrees) * index / segments)),
+        )
+        for index in range(segments + 1)
+    ]
+
+
+def court_circle_points(center_x: float, center_z: float, radius: float, segments: int) -> list[tuple[float, float]]:
+    return [
+        (
+            center_x + radius * math.cos(math.tau * index / segments),
+            center_z + radius * math.sin(math.tau * index / segments),
+        )
+        for index in range(segments)
+    ]
+
+
+def court_marking_paths() -> list[tuple[list[tuple[float, float]], bool]]:
+    half_length = COURT_FIBA_LENGTH_M * 0.5
+    half_width = COURT_FIBA_WIDTH_M * 0.5
+    half_line = COURT_LINE_WIDTH_M * 0.5
+    boundary_half_length = half_length + half_line
+    boundary_half_width = half_width + half_line
+    free_throw_depth = 5.8
+    free_throw_line_half_length = 1.8 - half_line
+    lane_half_width = 4.9 * 0.5 - half_line
+    three_point_radius = 6.75 - half_line
+    three_point_corner_z = half_width - 0.9 - half_line
+    three_point_angle = math.degrees(math.asin(three_point_corner_z / three_point_radius))
+    free_throw_x = half_length - free_throw_depth + half_line
+    paths: list[tuple[list[tuple[float, float]], bool]] = [
+        ([(-boundary_half_length, -boundary_half_width), (boundary_half_length, -boundary_half_width), (boundary_half_length, boundary_half_width), (-boundary_half_length, boundary_half_width)], True),
+        ([(0.0, -(boundary_half_width + COURT_CENTERLINE_EXTENSION_M + half_line)), (0.0, boundary_half_width + COURT_CENTERLINE_EXTENSION_M + half_line)], False),
+        (court_circle_points(0.0, 0.0, 1.8 - half_line, 48), True),
+    ]
+    for sign in (-1.0, 1.0):
+        lane_x = sign * free_throw_x
+        paths.append(([(sign * boundary_half_length, -lane_half_width), (lane_x, -lane_half_width)], False))
+        paths.append(([(sign * boundary_half_length, lane_half_width), (lane_x, lane_half_width)], False))
+        paths.append(([(lane_x, -free_throw_line_half_length), (lane_x, free_throw_line_half_length)], False))
+        basket_center_x = sign * COURT_HOOP_CENTER_OFFSET_X_M
+        if sign < 0.0:
+            free_throw_start, free_throw_end = -90.0, 90.0
+            three_point_start, three_point_end = -three_point_angle, three_point_angle
+            three_point_corners = [(sign * boundary_half_length, -three_point_corner_z)]
+            three_point_corners.extend(court_arc_points(
+                basket_center_x,
+                0.0,
+                three_point_radius,
+                three_point_start,
+                three_point_end,
+                28,
+            )[1:])
+            three_point_corners.append((sign * boundary_half_length, three_point_corner_z))
+        else:
+            free_throw_start, free_throw_end = 90.0, 270.0
+            three_point_start, three_point_end = 180.0 - three_point_angle, 180.0 + three_point_angle
+            three_point_corners = [(sign * boundary_half_length, three_point_corner_z)]
+            three_point_corners.extend(court_arc_points(
+                basket_center_x,
+                0.0,
+                three_point_radius,
+                three_point_start,
+                three_point_end,
+                28,
+            )[1:])
+            three_point_corners.append((sign * boundary_half_length, -three_point_corner_z))
+        paths.append((court_arc_points(lane_x, 0.0, 1.8 - half_line, free_throw_start, free_throw_end, 20), False))
+        paths.append((three_point_corners, False))
+        paths.append((court_arc_points(basket_center_x, 0.0, 1.3 - half_line, free_throw_start, free_throw_end, 16), False))
+    return paths
+
+
+def build_court_markings() -> MeshData:
+    positions: list[tuple[float, float, float]] = []
+    uvs: list[tuple[float, float]] = []
+    indices: list[int] = []
+    half_width = COURT_LINE_WIDTH_M * 0.5
+    for points, closed in court_marking_paths():
+        segment_count = len(points) if closed else len(points) - 1
+        if segment_count < 1:
+            continue
+        segment_normals = []
+        for index in range(segment_count):
+            start = points[index]
+            end = points[(index + 1) % len(points)]
+            dx = end[0] - start[0]
+            dz = end[1] - start[1]
+            length = math.hypot(dx, dz)
+            if length <= 1e-8:
+                raise ValueError("court marking paths must not contain zero-length segments")
+            segment_normals.append((-dz / length, dx / length))
+        path_start = len(positions)
+        for index, point in enumerate(points):
+            if closed or index > 0:
+                previous_normal = segment_normals[(index - 1) % segment_count]
+            else:
+                previous_normal = segment_normals[0]
+            if closed or index < len(points) - 1:
+                next_normal = segment_normals[index % segment_count]
+            else:
+                next_normal = segment_normals[-1]
+            miter_x = previous_normal[0] + next_normal[0]
+            miter_z = previous_normal[1] + next_normal[1]
+            miter_length = math.hypot(miter_x, miter_z)
+            if miter_length <= 1e-8:
+                miter_x, miter_z = next_normal
+                miter_length = 1.0
+            miter_x /= miter_length
+            miter_z /= miter_length
+            divisor = max(abs(miter_x * next_normal[0] + miter_z * next_normal[1]), 0.25)
+            offset_x = miter_x * half_width / divisor
+            offset_z = miter_z * half_width / divisor
+            positions.extend([
+                (point[0] + offset_x, 0.035, point[1] + offset_z),
+                (point[0] - offset_x, 0.035, point[1] - offset_z),
+            ])
+            uvs.extend([
+                (point[0] + offset_x, point[1] + offset_z),
+                (point[0] - offset_x, point[1] - offset_z),
+            ])
+        for index in range(segment_count):
+            next_index = (index + 1) % len(points)
+            start = path_start + index * 2
+            end = path_start + next_index * 2
+            indices.extend([start, end, start + 1, start + 1, end, end + 1])
+    markings = MeshData(
+        positions=np.asarray(positions, dtype=np.float32),
+        normals=np.tile(np.asarray([[0.0, 1.0, 0.0]], dtype=np.float32), (len(positions), 1)),
+        uvs=np.asarray(uvs, dtype=np.float32),
+        indices=np.asarray(indices, dtype=np.uint32),
+        material="hoop_white",
+    )
+    return xform(markings, COURT_CX, COURT_CZ, COURT_YAW)
+
+
 def build_fences() -> list[MeshData]:
     quads: list[MeshData] = []
     posts: list[MeshData] = []
@@ -751,7 +905,7 @@ def build_hoops() -> list[MeshData]:
     oranges: list[MeshData] = []
     nets: list[MeshData] = []
     for sign in (-1.0, 1.0):
-        board_x = COURT_CX + sign * 13.0
+        board_x = COURT_CX + sign * COURT_HOOP_BACKBOARD_OFFSET_X_M
         pole_x = board_x - sign * 1.35
         steel.append(vert_cyl(pole_x, COURT_CZ, 0.0, 3.9, 0.09, "steel_dark", sectors=8))
         steel.append(make_box(1.5, 0.12, 0.12, center=((pole_x + board_x) * 0.5, 3.82, COURT_CZ), material="steel_dark"))
@@ -761,7 +915,7 @@ def build_hoops() -> list[MeshData]:
         oranges.append(make_box(0.02, 0.05, 0.59, center=(face_x, 3.08, COURT_CZ), material="rim_orange"))
         oranges.append(make_box(0.02, 0.44, 0.05, center=(face_x, 3.3, COURT_CZ - 0.27), material="rim_orange"))
         oranges.append(make_box(0.02, 0.44, 0.05, center=(face_x, 3.3, COURT_CZ + 0.27), material="rim_orange"))
-        rim_x = board_x + sign * 0.38
+        rim_x = board_x + sign * COURT_HOOP_RIM_OFFSET_X_M
         rim_pts = [
             (rim_x + 0.23 * math.cos((i / 16.0) * math.tau), 3.05, COURT_CZ + 0.23 * math.sin((i / 16.0) * math.tau))
             for i in range(17)
@@ -1252,6 +1406,20 @@ def patch_world_glb_metadata(path: Path, road_segments: tuple[RoadSegment, ...])
         "source_road_way_ids": sorted({segment.osm_way_id for segment in road_segments}),
         "source_road_segment_count": len(road_segments),
         "road_width_estimates_m": OSM_ROAD_WIDTHS,
+        "court_markings": {
+            "node": "court_markings",
+            "layout_source": "PRD section 6.2 and FIBA Official Basketball Rules 2024 Rule 2",
+            "center_xz_m": [COURT_CX, COURT_CZ],
+            "yaw_rad": COURT_YAW,
+            "playing_dimensions_m": [COURT_FIBA_LENGTH_M, COURT_FIBA_WIDTH_M],
+            "line_width_m": COURT_LINE_WIDTH_M,
+            "hoop_center_offset_x_m": COURT_HOOP_CENTER_OFFSET_X_M,
+            "hoop_alignment": "Existing gameplay hoop position",
+            "openstreetmap_reference_way_id": 887556859,
+            "openstreetmap_reference_tags": {"leisure": "pitch", "sport": "basketball", "hoops": "2"},
+            "openstreetmap_polygon_used_for_placement": False,
+            "site_accuracy_status": "PRD design geometry; court line placement is not site-survey verified",
+        },
         "event_hall_dimensions_estimate_m": [10.8, 7.2, 2.8],
         "event_hall_placement": "Inside the existing PRD-anchored cafe shell; not georeferenced from the photograph",
         "event_hall_visual_reference": "Cakap Riau 2022-10-06 indoor-event photograph; qualitative cues only",
@@ -1281,7 +1449,16 @@ def update_manifest(glb_stats: dict, hdr_bytes: int, cafe_lightmap_bytes: int, c
         "bbox_min": glb_stats["bbox_min"],
         "bbox_max": glb_stats["bbox_max"],
         "size_m": glb_stats["size_m"],
-        "role": "Static Block 1 world with OSM road context and photo-informed cafe interior detail; estimated features remain unverified",
+        "court_markings": {
+            "node": "court_markings",
+            "playing_dimensions_m": [COURT_FIBA_LENGTH_M, COURT_FIBA_WIDTH_M],
+            "line_width_m": COURT_LINE_WIDTH_M,
+            "placement": "Locked PRD court center and yaw",
+            "layout_reference": "FIBA Official Basketball Rules 2024 Rule 2",
+            "hoop_alignment": "Existing gameplay hoop position",
+            "site_accuracy_status": "PRD design geometry; not site-survey verified",
+        },
+        "role": "Static Block 1 world with OSM road context, PRD-sized court markings, and photo-informed cafe interior detail; estimated features remain unverified",
         "route": "public/assets/block1/block1.glb",
     }
     hdr_entry = {
@@ -1391,6 +1568,8 @@ def main() -> None:
     add_group("cafe_shell", build_cafe())
     add_group("cafe_veranda", build_veranda())
     add_group("basketball_court", build_court())
+    court_markings = build_court_markings()
+    add_group("court_markings", [court_markings])
     add_group("court_fences", build_fences())
     add_group("hoops", build_hoops())
     add_group("corridor_boundary", build_boundary())
@@ -1487,6 +1666,13 @@ def main() -> None:
             "way_ids": sorted({segment.osm_way_id for segment in road_segments}),
             "segments_by_class": {road_class: sum(segment.highway == road_class for segment in road_segments) for road_class in OSM_ROAD_WIDTHS},
             "width_estimates_m": OSM_ROAD_WIDTHS,
+        },
+        "court_markings": {
+            "node": "court_markings",
+            "playing_dimensions_m": [COURT_FIBA_LENGTH_M, COURT_FIBA_WIDTH_M],
+            "line_width_m": COURT_LINE_WIDTH_M,
+            "paths": len(court_marking_paths()),
+            "triangles": len(court_markings.indices) // 3,
         },
         "manifest_total_bytes": summary["total_bytes"],
         "manifest_total_mb": summary["total_mb"],

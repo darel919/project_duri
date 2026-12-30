@@ -241,6 +241,42 @@ SFX_META = {
 }
 
 
+def named_node_bounds(gltf: dict, target_name: str) -> dict | None:
+    nodes = gltf.get("nodes", [])
+    meshes = gltf.get("meshes", [])
+    accessors = gltf.get("accessors", [])
+    targets = [index for index, node in enumerate(nodes) if node.get("name") == target_name]
+    if not targets:
+        return None
+    minimum = np.full(3, np.inf, dtype=np.float64)
+    maximum = np.full(3, -np.inf, dtype=np.float64)
+    pending = list(targets)
+    visited: set[int] = set()
+    found_mesh = False
+    while pending:
+        node_index = pending.pop()
+        if node_index in visited or not 0 <= node_index < len(nodes):
+            continue
+        visited.add(node_index)
+        node = nodes[node_index]
+        mesh_index = node.get("mesh")
+        if isinstance(mesh_index, int) and 0 <= mesh_index < len(meshes):
+            for primitive in meshes[mesh_index].get("primitives", []):
+                position_index = primitive.get("attributes", {}).get("POSITION")
+                if not isinstance(position_index, int) or not 0 <= position_index < len(accessors):
+                    continue
+                position = accessors[position_index]
+                if "min" not in position or "max" not in position:
+                    continue
+                minimum = np.minimum(minimum, np.asarray(position["min"], dtype=np.float64))
+                maximum = np.maximum(maximum, np.asarray(position["max"], dtype=np.float64))
+                found_mesh = True
+        pending.extend(node.get("children", []))
+    if not found_mesh:
+        return None
+    return {"min": minimum.tolist(), "max": maximum.tolist()}
+
+
 def inspect_glb(path: Path, allow_meshopt_decode: bool = True) -> dict:
     raw = path.read_bytes()
     assert len(raw) >= 28, f"{path.name}: too small"
@@ -401,6 +437,9 @@ def inspect_glb(path: Path, allow_meshopt_decode: bool = True) -> dict:
         "size_m": [round(float(bmax[i] - bmin[i]), 3) for i in range(3)],
         "y_range_m": [round(float(bmin[1]), 3), round(float(bmax[1]), 3)],
         "uv1_nodes": uv1_nodes,
+        "node_names": [node.get("name") for node in nodes if isinstance(node.get("name"), str)],
+        "court_markings_bounds": named_node_bounds(gltf, "court_markings"),
+        "asset_extras": gltf.get("asset", {}).get("extras", {}),
         "meshopt_compressed": MESHOPT_EXTENSION in extensions_used,
         "ktx2_compressed": ktx2_compressed,
         "compression": {
@@ -565,6 +604,28 @@ def main() -> None:
                 errors.append(f"MISSING KTX2 textures: {path.name}")
             if info["tris"] > 80000:
                 errors.append(f"OVER BUDGET {path.name}: {info['tris']} > 80000 tris")
+            if path.name == "block1.glb":
+                court_layout = info["asset_extras"].get("court_markings")
+                if "court_markings" not in info["node_names"]:
+                    errors.append("MISSING court_markings node in block1.glb")
+                if not isinstance(court_layout, dict):
+                    errors.append("MISSING court_markings metadata in block1.glb")
+                else:
+                    if court_layout.get("playing_dimensions_m") != [28.0, 15.0]:
+                        errors.append("INVALID court_markings playing dimensions in block1.glb")
+                    if abs(float(court_layout.get("line_width_m", 0.0)) - 0.05) > 1e-6:
+                        errors.append("INVALID court_markings line width in block1.glb")
+                    if court_layout.get("openstreetmap_reference_way_id") != 887556859:
+                        errors.append("INVALID court_markings OSM reference in block1.glb")
+                bounds = info["court_markings_bounds"]
+                if bounds is None:
+                    errors.append("MISSING court_markings geometry bounds in block1.glb")
+                else:
+                    actual_size = [bounds["max"][axis] - bounds["min"][axis] for axis in (0, 2)]
+                    expected_size = [28.10, 15.40]
+                    if not np.allclose(actual_size, expected_size, atol=0.08):
+                        errors.append(f"INVALID court_markings geometry bounds in block1.glb: {actual_size}")
+                    world_entry["court_markings_bounds_m"] = [round(float(value), 3) for value in actual_size]
             world_entry["uv1_nodes"] = {
                 name: {
                     "primitives": contract["primitive_count"],

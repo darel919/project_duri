@@ -17,6 +17,12 @@ The exact OSM ways used for the site comparison are `173664276` (cafe-tagged bui
 
 The playable-world generator reads `site-footprints.geojson` for highway `LineString` centerlines that intersect the existing corridor bounds. It clips centerlines in projected local meters and creates original road surfaces with estimated display widths. It does not import the OSM cafe or basketball-pitch footprint as a production surface, and it does not add design-anchor markers. The existing PRD court and cafe anchors remain authoritative for gameplay.
 
+The playable court now includes original 5 cm line geometry on the PRD's 28 m x 15 m playing area, centered at the locked gameplay court. OSM way `887556859` confirms the feature is tagged `sport=basketball`, `leisure=pitch`, and `hoops=2`, but its polygon is not used for placement: the documented centroid is 10.13 m from the locked PRD court center and its long axis is approximately perpendicular to the current gameplay layout. The line geometry is a design reference, not a traced or survey-verified court marking.
+
+## Court geometry reference
+
+FIBA, [Official Basketball Rules 2024, Rule 2](https://assets.fiba.basketball/image/upload/documents-corporate-fiba-official-rules-2024-v10a.pdf#page=6), supplies standard playing-area and line dimensions: a 28 m x 15 m court measured to the inner boundary edges, 5 cm lines, a 1.8 m center circle, 3.6 m free-throw lines, 4.9 m lane width, and a 6.75 m three-point arc. The generator uses these dimensions and adds the FIBA 0.15 m centerline extension. The center and free-throw geometry follow those dimensions; three-point and restricted-area arcs are centered on the existing gameplay hoop positions at +/-13.38 m from court center to preserve their alignment. The artwork therefore does not claim a fully regulation-compliant or as-built hoop layout. FIBA's text is a dimension reference only; no court diagram, site image, or geometry was copied.
+
 ## Visual references inspected but not imported
 
 | Source | What it supports | Use and rights status |

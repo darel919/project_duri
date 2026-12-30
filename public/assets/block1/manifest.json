@@ -26,6 +26,26 @@
         1.75
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "root",
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "arm_l",
+        "forearm_l",
+        "arm_r",
+        "forearm_r",
+        "thigh_l",
+        "shin_l",
+        "thigh_r",
+        "shin_r",
+        "player",
+        "player_root"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -68,6 +88,24 @@
         1.15
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "root",
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "tail_1",
+        "tail_2",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r",
+        "monkey",
+        "monkey_root"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -109,6 +147,29 @@
         3.6
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "root",
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "jaw",
+        "shoulder_l",
+        "arm_l",
+        "forearm_l",
+        "shoulder_r",
+        "arm_r",
+        "forearm_r",
+        "thigh_l",
+        "shin_l",
+        "thigh_r",
+        "shin_r",
+        "boss_monkey",
+        "boss_monkey_root"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -144,6 +205,11 @@
         0.708
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "snack_coin"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -175,6 +241,11 @@
         0.513
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "supply_crate"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -206,6 +277,11 @@
         0.489
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "stamina_mango"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -237,6 +313,11 @@
         0.362
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "court_coconut"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -268,6 +349,11 @@
         0.48
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "coin_drop_cluster"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -299,6 +385,11 @@
         0.154
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "skateboard"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -330,6 +421,11 @@
         0.391
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "banana_decoy"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -361,6 +457,11 @@
         0.45
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "water_blaster"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -392,6 +493,11 @@
         0.475
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "megaphone"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -423,6 +529,11 @@
         0.271
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "energy_can"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -454,6 +565,11 @@
         0.33
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "scout_drone"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -485,6 +601,11 @@
         0.3
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "twig_coconut_lob"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -516,6 +637,11 @@
         0.966
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "trash_bin"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -547,6 +673,11 @@
         2.069
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "boss_bell"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -578,6 +709,11 @@
         0.036
       ],
       "uv1_nodes": {},
+      "node_names": [
+        "bounty_bandana"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
       "meshopt_compressed": true,
       "ktx2_compressed": true,
       "compression": {
@@ -828,8 +964,8 @@
   "world": [
     {
       "file": "public/assets/block1/block1.glb",
-      "bytes": 3459996,
-      "tris": 72656,
+      "bytes": 3464036,
+      "tris": 73034,
       "materials": 42,
       "textures": 27,
       "bbox_min": [
@@ -847,7 +983,19 @@
         5.685,
         120.109
       ],
-      "role": "Static Block 1 world with OSM road context and photo-informed cafe interior detail; estimated features remain unverified",
+      "court_markings": {
+        "node": "court_markings",
+        "playing_dimensions_m": [
+          28.0,
+          15.0
+        ],
+        "line_width_m": 0.05,
+        "placement": "Locked PRD court center and yaw",
+        "layout_reference": "FIBA Official Basketball Rules 2024 Rule 2",
+        "hoop_alignment": "Existing gameplay hoop position",
+        "site_accuracy_status": "PRD design geometry; not site-survey verified"
+      },
+      "role": "Static Block 1 world with OSM road context, PRD-sized court markings, and photo-informed cafe interior detail; estimated features remain unverified",
       "route": "public/assets/block1/block1.glb",
       "meshopt_compressed": true,
       "ktx2_compressed": true,
@@ -860,6 +1008,10 @@
           "KHR_texture_basisu"
         ]
       },
+      "court_markings_bounds_m": [
+        28.094,
+        15.398
+      ],
       "uv1_nodes": {
         "basketball_court": {
           "primitives": 1,
@@ -940,8 +1092,8 @@
     "total_pwa_icons": 4,
     "total_world_assets": 4,
     "total_wasm_modules": 1,
-    "total_bytes": 9136357,
-    "total_mb": 8.71,
+    "total_bytes": 9140397,
+    "total_mb": 8.72,
     "mobile_15mb_budget_ok": true,
     "errors": []
   },
