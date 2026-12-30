@@ -10,7 +10,7 @@ import {
   type SpatialChunkDescriptor,
 } from './spatial-streaming'
 
-const DISTRICT_MANIFEST_URL = '/assets/district/duri-gate3/spatial-chunks.v1.json'
+const DISTRICT_MANIFEST_URL = '/assets/district/campsite/spatial-chunks.v1.json'
 const LOAD_RADIUS_METERS = 150
 const RETAIN_RADIUS_METERS = 250
 const UPDATE_INTERVAL_MS = 100

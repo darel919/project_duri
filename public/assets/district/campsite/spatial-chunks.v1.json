@@ -7,20 +7,20 @@
   },
   "chunks": [
     {
-      "id": "duri_gate3_xm005_zm005",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm005_zm005.glb",
+      "id": "campsite_xm005_zm005",
+      "url": "/assets/district/campsite/chunks/campsite_xm005_zm005.glb",
       "bounds": {
         "minX": -1066.0985009765625,
         "minZ": -1231.4180810546875,
         "maxX": -1023.99,
         "maxZ": -1219.1988623046875
       },
-      "assetBytes": 2556,
-      "residentBytes": 272368
+      "assetBytes": 2552,
+      "residentBytes": 272352
     },
     {
-      "id": "duri_gate3_xm004_zm005",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm004_zm005.glb",
+      "id": "campsite_xm004_zm005",
+      "url": "/assets/district/campsite/chunks/campsite_xm004_zm005.glb",
       "bounds": {
         "minX": -1024.01,
         "minZ": -1226.080068359375,
@@ -31,8 +31,8 @@
       "residentBytes": 277600
     },
     {
-      "id": "duri_gate3_xm003_zm005",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm003_zm005.glb",
+      "id": "campsite_xm003_zm005",
+      "url": "/assets/district/campsite/chunks/campsite_xm003_zm005.glb",
       "bounds": {
         "minX": -768.01,
         "minZ": -1159.7823388671875,
@@ -43,20 +43,20 @@
       "residentBytes": 271888
     },
     {
-      "id": "duri_gate3_xm002_zm005",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm002_zm005.glb",
+      "id": "campsite_xm002_zm005",
+      "url": "/assets/district/campsite/chunks/campsite_xm002_zm005.glb",
       "bounds": {
         "minX": -512.01,
         "minZ": -1092.5334375,
         "maxX": -255.99,
         "maxZ": -1023.99
       },
-      "assetBytes": 2320,
-      "residentBytes": 271424
+      "assetBytes": 2316,
+      "residentBytes": 271408
     },
     {
-      "id": "duri_gate3_xm002_zm004",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm002_zm004.glb",
+      "id": "campsite_xm002_zm004",
+      "url": "/assets/district/campsite/chunks/campsite_xm002_zm004.glb",
       "bounds": {
         "minX": -278.29936767578124,
         "minZ": -1024.01,
@@ -67,8 +67,8 @@
       "residentBytes": 269840
     },
     {
-      "id": "duri_gate3_xm001_zm005",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm001_zm005.glb",
+      "id": "campsite_xm001_zm005",
+      "url": "/assets/district/campsite/chunks/campsite_xm001_zm005.glb",
       "bounds": {
         "minX": -256.01,
         "minZ": -1024.38255859375,
@@ -79,44 +79,44 @@
       "residentBytes": 268992
     },
     {
-      "id": "duri_gate3_xm001_zm004",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm001_zm004.glb",
+      "id": "campsite_xm001_zm004",
+      "url": "/assets/district/campsite/chunks/campsite_xm001_zm004.glb",
       "bounds": {
         "minX": -256.01,
         "minZ": -1024.01,
         "maxX": 0.01,
         "maxZ": -767.99
       },
-      "assetBytes": 4968,
-      "residentBytes": 282016
+      "assetBytes": 4964,
+      "residentBytes": 282000
     },
     {
-      "id": "duri_gate3_xm001_zm003",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm001_zm003.glb",
+      "id": "campsite_xm001_zm003",
+      "url": "/assets/district/campsite/chunks/campsite_xm001_zm003.glb",
       "bounds": {
         "minX": -168.1124932861328,
         "minZ": -768.01,
         "maxX": -15.962954750061035,
         "maxZ": -511.99
       },
-      "assetBytes": 5508,
-      "residentBytes": 284176
+      "assetBytes": 5504,
+      "residentBytes": 284160
     },
     {
-      "id": "duri_gate3_xm001_zm002",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm001_zm002.glb",
+      "id": "campsite_xm001_zm002",
+      "url": "/assets/district/campsite/chunks/campsite_xm001_zm002.glb",
       "bounds": {
         "minX": -22.527599105834963,
         "minZ": -512.01,
         "maxX": 0.01,
         "maxZ": -485.32831787109376
       },
-      "assetBytes": 2024,
-      "residentBytes": 270240
+      "assetBytes": 2020,
+      "residentBytes": 270224
     },
     {
-      "id": "duri_gate3_xm001_zm001",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm001_zm001.glb",
+      "id": "campsite_xm001_zm001",
+      "url": "/assets/district/campsite/chunks/campsite_xm001_zm001.glb",
       "bounds": {
         "minX": -43.91933609008789,
         "minZ": -18.52794242858887,
@@ -127,20 +127,20 @@
       "residentBytes": 271104
     },
     {
-      "id": "duri_gate3_xm001_zp000",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xm001_zp000.glb",
+      "id": "campsite_xm001_zp000",
+      "url": "/assets/district/campsite/chunks/campsite_xm001_zp000.glb",
       "bounds": {
         "minX": -43.9677522277832,
         "minZ": -0.01,
         "maxX": 0.01,
         "maxZ": 47.59095932006836
       },
-      "assetBytes": 4064,
-      "residentBytes": 278400
+      "assetBytes": 4060,
+      "residentBytes": 278384
     },
     {
-      "id": "duri_gate3_xp000_zm004",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xp000_zm004.glb",
+      "id": "campsite_xp000_zm004",
+      "url": "/assets/district/campsite/chunks/campsite_xp000_zm004.glb",
       "bounds": {
         "minX": -0.01,
         "minZ": -966.021474609375,
@@ -151,8 +151,8 @@
       "residentBytes": 278448
     },
     {
-      "id": "duri_gate3_xp000_zm002",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xp000_zm002.glb",
+      "id": "campsite_xp000_zm002",
+      "url": "/assets/district/campsite/chunks/campsite_xp000_zm002.glb",
       "bounds": {
         "minX": -0.01,
         "minZ": -493.0974328613281,
@@ -163,8 +163,8 @@
       "residentBytes": 282512
     },
     {
-      "id": "duri_gate3_xp000_zm001",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xp000_zm001.glb",
+      "id": "campsite_xp000_zm001",
+      "url": "/assets/district/campsite/chunks/campsite_xp000_zm001.glb",
       "bounds": {
         "minX": 57.672632446289064,
         "minZ": -256.01,
@@ -175,16 +175,16 @@
       "residentBytes": 276016
     },
     {
-      "id": "duri_gate3_xp000_zp000",
-      "url": "/assets/district/duri-gate3/chunks/duri_gate3_xp000_zp000.glb",
+      "id": "campsite_xp000_zp000",
+      "url": "/assets/district/campsite/chunks/campsite_xp000_zp000.glb",
       "bounds": {
         "minX": -0.01,
         "minZ": 30.139000167846678,
         "maxX": 4.247396240234375,
         "maxZ": 35.43332077026367
       },
-      "assetBytes": 1928,
-      "residentBytes": 269856
+      "assetBytes": 1924,
+      "residentBytes": 269840
     }
   ]
 }
