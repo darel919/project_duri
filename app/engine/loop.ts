@@ -14,10 +14,12 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
   let isRunning = false
   let lastTs = 0
   const frameDts = new Float64Array(60)
+  const maxDprSampleGapMs = 250
   let frameIndex = 0
   let frameCount = 0
   let frameSum = 0
   let lowTime = 0
+  let previousFrameWasGap = false
   let currentDpr = 1.5
   try {
     if (typeof window !== 'undefined') currentDpr = Math.min(window.devicePixelRatio || 1, 1.5)
@@ -26,6 +28,14 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
   }
   const ladder: number[] = [1.5, 1.25, 1.0]
   let currentTier = 0
+
+  const resetFpsHistory = (): void => {
+    frameIndex = 0
+    frameCount = 0
+    frameSum = 0
+    lowTime = 0
+    previousFrameWasGap = false
+  }
 
   const tierForDpr = (dpr: number): number => {
     const index = ladder.indexOf(dpr)
@@ -55,13 +65,18 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
     } catch {
       mode = 'auto'
     }
-    if (mode === 'low') {
-      frameIndex = 0
-      frameCount = 0
-      frameSum = 0
-      lowTime = 0
+    const isPageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+    if (mode === 'low' || isPageHidden) {
+      resetFpsHistory()
       return
     }
+    const isFrameGap = rawMs > maxDprSampleGapMs
+    if (isFrameGap && !previousFrameWasGap) {
+      resetFpsHistory()
+      previousFrameWasGap = true
+      return
+    }
+    previousFrameWasGap = isFrameGap
 
     if (frameCount === frameDts.length) frameSum -= frameDts[frameIndex]!
     frameDts[frameIndex] = rawSec
@@ -110,10 +125,7 @@ export function createLoop(cb: LoopCallbacks): { start(): void; stop(): void; ru
       if (isRunning) return
       isRunning = true
       lastTs = 0
-      lowTime = 0
-      frameIndex = 0
-      frameCount = 0
-      frameSum = 0
+      resetFpsHistory()
       rafId = requestAnimationFrame(frame)
     },
     stop(): void {
