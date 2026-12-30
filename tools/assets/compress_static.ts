@@ -3,11 +3,11 @@ import { extname, resolve } from 'node:path'
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 
 const root = resolve(process.argv[2] ?? '.output/public')
-const supportedExtensions = new Set(['.wasm', '.js', '.css', '.glb'])
+const supportedExtensions: ReadonlySet<string> = new Set(['.wasm', '.js', '.css', '.glb'])
 
-async function collectFiles(directory) {
+async function collectFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true })
-  const files = []
+  const files: string[] = []
 
   for (const entry of entries) {
     const path = resolve(directory, entry.name)

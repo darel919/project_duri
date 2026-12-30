@@ -2,13 +2,15 @@
 
 The generated site in `.output/public` is served by the Caddy configuration in `deploy/Caddyfile`. Caddy can use the same config behind a Dokploy managed proxy by exposing port `8080` to that proxy.
 
+Use Bun 1.5 or later for Nuxt commands. Nuxt checks the runtime's Node compatibility version during builds; the generated Caddy site does not require Node at runtime.
+
 ## Build and precompress
 
 Generate the static output, then create Brotli and gzip sidecars for WASM, JavaScript, CSS, and GLB files:
 
 ```powershell
 bun run generate
-node tools/assets/compress_static.mjs .output/public
+bun tools/assets/compress_static.ts .output/public
 ```
 
 Caddy negotiates `br` and `gzip` from those sidecars and sets `Content-Encoding` and `Vary: Accept-Encoding`. Keep the uncompressed files beside their `.br` and `.gz` sidecars.
@@ -69,7 +71,7 @@ Expect the WASM response to have `Content-Type: application/wasm` and `Cache-Con
 
 ## Vercel preview
 
-`vercel.json` installs with `bun install --frozen-lockfile`, builds with `bun run generate`, and publishes `.output/public`. The generate script does not compile Rust; Vercel serves the committed `public/wasm/project_duri_sim.wasm` copied into the static output.
+`vercel.json` installs Bun 1.5.0 with the official Bun installer, prepends `$HOME/.bun/bin` to `PATH` for both commands, installs with `bun install --frozen-lockfile`, builds with `bun run generate`, and publishes `.output/public`. Vercel's `bunVersion` setting selects a Function runtime and does not pin the static build executable. The generate script does not compile Rust; Vercel serves the committed `public/wasm/project_duri_sim.wasm` copied into the static output.
 
 After changing `crates/sim`, rebuild and include the generated WASM in the same PR:
 
@@ -81,7 +83,7 @@ git add crates/sim public/wasm/project_duri_sim.wasm public/assets/block1/manife
 git commit -m "Update simulation WASM"
 ```
 
-`build:wasm` builds the release artifact for `wasm32-unknown-unknown`, runs `tools/assets/finalize_wasm.mjs`, and checks the 300 KB gzip budget. Install the Rust WASM target first; `wasm-opt` is used when available and the script falls back to the release artifact when it is missing. Then run the existing asset validator to regenerate `public/assets/block1/manifest.json` with the new WASM byte count. Confirm the generated binary and manifest are part of the PR before relying on its preview.
+`build:wasm` builds the release artifact for `wasm32-unknown-unknown`, runs `tools/assets/finalize_wasm.ts` with Bun, and checks the 300 KB gzip budget. Install the Rust WASM target first; `wasm-opt` is used when available and the script falls back to the release artifact when it is missing. Then run the existing asset validator to regenerate `public/assets/block1/manifest.json` with the new WASM byte count. Confirm the generated binary and manifest are part of the PR before relying on its preview.
 
 After the PR preview is ready, set its origin and inspect the responses for mutable assets. Copy a fingerprinted `/_nuxt/` asset URL from the actual preview HTML, since its generated name can differ from a local build:
 

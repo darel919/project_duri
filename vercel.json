@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "bun install --frozen-lockfile",
-  "buildCommand": "bun run generate",
+  "installCommand": "curl -fsSL https://bun.com/install | bash -s \"bun-v1.5.0\" && export PATH=\"$HOME/.bun/bin:$PATH\" && bun install --frozen-lockfile",
+  "buildCommand": "export PATH=\"$HOME/.bun/bin:$PATH\" && bun run generate",
   "outputDirectory": ".output/public",
   "routes": [
     {

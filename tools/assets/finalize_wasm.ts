@@ -9,7 +9,7 @@ const output = resolve('public/wasm/project_duri_sim.wasm')
 mkdirSync(dirname(output), { recursive: true })
 
 const optimized = spawnSync('wasm-opt', ['-Oz', '--enable-bulk-memory', input, '-o', output], { stdio: 'inherit' })
-if (optimized.error?.code === 'ENOENT') {
+if (optimized.error && 'code' in optimized.error && optimized.error.code === 'ENOENT') {
   copyFileSync(input, output)
   process.stdout.write('wasm-opt unavailable; using the optimized Rust release artifact.\n')
 } else if (optimized.error) {

@@ -2,20 +2,24 @@
   "name": "project_duri",
   "private": true,
   "type": "module",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "scripts": {
-    "dev": "nuxt dev",
-    "generate": "nuxt generate",
-    "build:wasm": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release && node tools/assets/finalize_wasm.mjs",
+    "dev": "bun node_modules/nuxt/bin/nuxt.mjs dev",
+    "generate": "bun node_modules/nuxt/bin/nuxt.mjs generate",
+    "build:wasm": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release && bun tools/assets/finalize_wasm.ts",
     "build:wasm:raw": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release",
-    "check": "nuxt prepare && vue-tsc --noEmit -p .nuxt/tsconfig.json"
+    "check": "bun node_modules/nuxt/bin/nuxt.mjs prepare && bun node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p .nuxt/tsconfig.json && bun node_modules/typescript/bin/tsc --noEmit -p tsconfig.tools.json"
   },
   "dependencies": {
-    "nuxt": "^4.0.0",
-    "vue": "^3.5.0",
-    "three": "0.188.0"
+    "nuxt": "^4.7.1",
+    "three": "0.188.0",
+    "vue": "^3.5.48"
   },
   "devDependencies": {
-    "vue-tsc": "^2.2.0",
-    "typescript": "^5.7.0"
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3",
+    "vue-tsc": "^3.4.5"
   }
 }
