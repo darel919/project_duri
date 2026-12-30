@@ -4,6 +4,7 @@ import {
   parseSpatialChunkManifestJson,
   SpatialChunkStreamer,
   SPATIAL_CHUNK_COORDINATE_FRAME,
+  SPATIAL_CHUNK_RETRY_BASE_DELAY_MS,
   SPATIAL_WORLD_ORIGIN_WGS84,
   type SpatialChunkManifest,
 } from './spatial-streaming.ts'
@@ -117,6 +118,49 @@ async function verifyBoundedAssetFetch(): Promise<void> {
   assert(rejectedOversize, 'asset fetch rejects data beyond the declared byte budget')
 }
 
+async function verifyStreamFetchTimeout(): Promise<void> {
+  let requestSignal: AbortSignal | undefined
+  let timedOut = false
+  try {
+    await fetchSpatialChunkBytes(
+      { ...createManifest().chunks[0]!, assetBytes: 3 },
+      new AbortController().signal,
+      async (_input, init) => {
+        requestSignal = init?.signal ?? undefined
+        return new Response(new ReadableStream<Uint8Array>({ start() {} }))
+      },
+      5,
+    )
+  } catch (error) {
+    timedOut = error instanceof Error && error.message.includes('timed out')
+  }
+  assert(timedOut, 'stalled streamed asset fetch rejects at its deadline')
+  assert(requestSignal?.aborted, 'stalled streamed asset fetch aborts its request')
+}
+
+async function verifyStreamFetchAbort(): Promise<void> {
+  const controller = new AbortController()
+  let requestSignal: AbortSignal | undefined
+  let aborted = false
+  const pending = fetchSpatialChunkBytes(
+    { ...createManifest().chunks[0]!, assetBytes: 3 },
+    controller.signal,
+    async (_input, init) => {
+      requestSignal = init?.signal ?? undefined
+      return new Response(new ReadableStream<Uint8Array>({ start() {} }))
+    },
+    1000,
+  ).then(
+    () => false,
+    () => true,
+  )
+  await flushMicrotasks()
+  controller.abort()
+  aborted = await pending
+  assert(aborted, 'caller abort rejects the streamed asset fetch')
+  assert(requestSignal?.aborted, 'caller abort reaches the active request')
+}
+
 async function verifyBoundedDeterministicStreaming(): Promise<void> {
   const starts: string[] = []
   const attached: string[] = []
@@ -162,38 +206,102 @@ async function verifyBoundedDeterministicStreaming(): Promise<void> {
   equal(streamer.getResidentBytes(), 0, 'dispose releases all resident bytes')
 }
 
-async function verifyExplicitRetry(): Promise<void> {
+async function verifyBoundedAutomaticRetry(): Promise<void> {
   const attached: string[] = []
   const detached: string[] = []
   const disposed: string[] = []
   const errors: string[] = []
-  let attempts = 0
+  const starts: string[] = []
+  const pending: Array<{
+    readonly id: string
+    readonly resolve: (payload: TestPayload) => void
+    readonly reject: (reason?: unknown) => void
+  }> = []
+  const manifest = createManifest()
   const streamer = new SpatialChunkStreamer<TestPayload>(
-    { ...createManifest(), chunks: [createManifest().chunks[0]] },
+    { ...manifest, chunks: manifest.chunks.slice(0, 2) },
     {
-      ...createOptions(() => {
-        attempts += 1
-        return attempts === 1 ? Promise.reject(new Error('network failed')) : Promise.resolve({ id: 'cafe' })
+      ...createOptions((id) => {
+        starts.push(id)
+        return new Promise((resolve, reject) => pending.push({ id, resolve, reject }))
       }, attached, detached, disposed),
       onChunkError: (id) => errors.push(id),
     },
   )
   streamer.update(0, 0, 0)
+  listEqual(starts, ['cafe'], 'nearest chunk starts first')
+  pending[0]!.reject(new Error('network failed'))
   await flushMicrotasks()
-  equal(attempts, 1, 'failed chunk is not retried automatically')
-  listEqual(errors, ['cafe'], 'load failure is reported')
+  listEqual(starts, ['cafe', 'east'], 'the next chunk starts while the failed chunk backs off')
+  equal(streamer.getLoadingChunkId(), 'east', 'retry backoff does not hold the serial pump')
+  pending[1]!.resolve({ id: 'east' })
+  await flushMicrotasks()
+
+  streamer.update(0, 0, SPATIAL_CHUNK_RETRY_BASE_DELAY_MS - 50)
+  streamer.update(0, 0, SPATIAL_CHUNK_RETRY_BASE_DELAY_MS - 1)
+  equal(starts.length, 2, 'first retry waits for its backoff')
+  const firstRetryAt = SPATIAL_CHUNK_RETRY_BASE_DELAY_MS + 50
+  streamer.update(0, 0, firstRetryAt)
+  listEqual(starts, ['cafe', 'east', 'cafe'], 'first automatic retry starts after its backoff')
+  pending[2]!.reject(new Error('network failed again'))
+  await flushMicrotasks()
+
+  const secondRetryAt = firstRetryAt + SPATIAL_CHUNK_RETRY_BASE_DELAY_MS * 2
+  streamer.update(0, 0, secondRetryAt - 100)
+  streamer.update(0, 0, secondRetryAt - 1)
+  equal(starts.length, 3, 'second retry also waits for its longer backoff')
+  streamer.update(0, 0, secondRetryAt)
+  listEqual(starts, ['cafe', 'east', 'cafe', 'cafe'], 'second automatic retry starts after exponential backoff')
+  pending[3]!.reject(new Error('network failed permanently'))
+  await flushMicrotasks()
+  equal(starts.length, 4, 'automatic retries stop after the bounded attempt count')
+  listEqual(errors, ['cafe'], 'exhausted retries report the unavailable chunk once')
+
   streamer.retryFailed()
   await flushMicrotasks()
-  equal(attempts, 2, 'explicit retry starts the failed chunk')
+  equal(starts.length, 5, 'explicit retry remains available after automatic retries')
+  pending[4]!.resolve({ id: 'cafe' })
+  await flushMicrotasks()
   assert(streamer.isChunkResident('cafe'), 'explicit retry can make the chunk resident')
   streamer.dispose()
+}
+
+async function verifyDisposeDuringLoad(): Promise<void> {
+  const attached: string[] = []
+  const detached: string[] = []
+  const disposed: string[] = []
+  const errors: string[] = []
+  let requestSignal: AbortSignal | undefined
+  const manifest = createManifest()
+  const streamer = new SpatialChunkStreamer<TestPayload>(
+    { ...manifest, chunks: [manifest.chunks[0]!] },
+    {
+      ...createOptions(() => Promise.resolve({ id: 'unused' }), attached, detached, disposed),
+      loadChunk: (_chunk, signal) => {
+        requestSignal = signal
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      },
+      onChunkError: (id) => errors.push(id),
+    },
+  )
+  streamer.update(0, 0, 0)
+  streamer.dispose()
+  await flushMicrotasks()
+  assert(requestSignal?.aborted, 'disposing the streamer aborts its active load')
+  listEqual(attached, [], 'disposed active load never attaches a payload')
+  listEqual(errors, [], 'disposed active load is not reported as a chunk failure')
 }
 
 async function run(): Promise<void> {
   verifyManifestBoundary()
   await verifyBoundedAssetFetch()
   await verifyBoundedDeterministicStreaming()
-  await verifyExplicitRetry()
+  await verifyBoundedAutomaticRetry()
+  await verifyStreamFetchTimeout()
+  await verifyStreamFetchAbort()
+  await verifyDisposeDuringLoad()
   console.log('spatial streaming checks passed')
 }
 

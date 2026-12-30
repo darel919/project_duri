@@ -6,6 +6,9 @@ export const SPATIAL_MAX_CHUNK_COUNT = 4096
 export const SPATIAL_MAX_CHUNK_ASSET_BYTES = 6 * 1024 * 1024
 export const SPATIAL_MAX_CHUNK_RESIDENT_BYTES = 96 * 1024 * 1024
 export const SPATIAL_MAX_RESIDENT_CHUNKS = 16
+export const SPATIAL_CHUNK_FETCH_TIMEOUT_MS = 10_000
+export const SPATIAL_CHUNK_MAX_LOAD_ATTEMPTS = 3
+export const SPATIAL_CHUNK_RETRY_BASE_DELAY_MS = 250
 
 export interface SpatialChunkBounds {
   readonly minX: number
@@ -50,6 +53,7 @@ const STATE_IDLE = 0
 const STATE_LOADING = 1
 const STATE_RESIDENT = 2
 const STATE_FAILED = 3
+const STATE_RETRY_WAIT = 4
 const MAX_LOCAL_DISTANCE_METERS = 100_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -162,48 +166,93 @@ export async function fetchSpatialChunkBytes(
   chunk: SpatialChunkDescriptor,
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
+  timeoutMs = SPATIAL_CHUNK_FETCH_TIMEOUT_MS,
 ): Promise<ArrayBuffer> {
   if (!isAssetUrl(chunk.url) || !Number.isSafeInteger(chunk.assetBytes) || chunk.assetBytes < 1 || chunk.assetBytes > SPATIAL_MAX_CHUNK_ASSET_BYTES) {
     throw new Error(`Invalid streamed chunk metadata: ${chunk.id}`)
   }
-  const response = await fetcher(chunk.url, { signal })
-  if (!response.ok) throw new Error(`Spatial chunk request failed: ${chunk.id} ${response.status}`)
-  const contentLength = response.headers.get('content-length')
-  if (contentLength !== null) {
-    const length = Number(contentLength)
-    if (Number.isFinite(length) && length > chunk.assetBytes) throw new Error(`Spatial chunk exceeds its declared byte length: ${chunk.id}`)
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
+    throw new Error('Invalid spatial chunk fetch timeout')
   }
-  if (!response.body) throw new Error(`Spatial chunk response has no stream: ${chunk.id}`)
-  const reader = response.body.getReader()
-  const bytes = new Uint8Array(chunk.assetBytes)
-  let offset = 0
-  try {
-    while (true) {
-      const result = await reader.read()
-      if (result.done) break
-      const block = result.value
-      if (offset + block.byteLength > bytes.byteLength) {
-        try {
-          await reader.cancel()
-        } catch {
-          void 0
-        }
-        throw new Error(`Spatial chunk exceeds its declared byte length: ${chunk.id}`)
-      }
-      bytes.set(block, offset)
-      offset += block.byteLength
+  const controller = new AbortController()
+  let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  let timeout: ReturnType<typeof setTimeout> | null = null
+  let rejectAbort: (reason?: unknown) => void = () => undefined
+  let rejectTimeout: (reason?: unknown) => void = () => undefined
+  const aborted = new Promise<never>((_resolve, reject) => {
+    rejectAbort = reject
+  })
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    rejectTimeout = reject
+  })
+  const abortRequest = (reason: unknown): void => {
+    controller.abort(reason)
+    if (activeReader !== null) void activeReader.cancel(reason).catch(() => undefined)
+  }
+  const handleAbort = (): void => {
+    const reason = signal.reason ?? new Error(`Spatial chunk request aborted: ${chunk.id}`)
+    abortRequest(reason)
+    rejectAbort(reason)
+  }
+  signal.addEventListener('abort', handleAbort, { once: true })
+  if (signal.aborted) handleAbort()
+  timeout = setTimeout(() => {
+    const error = new Error(`Spatial chunk request timed out: ${chunk.id}`)
+    abortRequest(error)
+    rejectTimeout(error)
+  }, timeoutMs)
+
+  const readBytes = async (): Promise<ArrayBuffer> => {
+    const response = await fetcher(chunk.url, { signal: controller.signal })
+    if (!response.ok) throw new Error(`Spatial chunk request failed: ${chunk.id} ${response.status}`)
+    const contentLength = response.headers.get('content-length')
+    if (contentLength !== null) {
+      const length = Number(contentLength)
+      if (Number.isFinite(length) && length > chunk.assetBytes) throw new Error(`Spatial chunk exceeds its declared byte length: ${chunk.id}`)
     }
-  } finally {
-    reader.releaseLock()
+    if (!response.body) throw new Error(`Spatial chunk response has no stream: ${chunk.id}`)
+    const reader = response.body.getReader()
+    activeReader = reader
+    const bytes = new Uint8Array(chunk.assetBytes)
+    let offset = 0
+    try {
+      while (true) {
+        const result = await reader.read()
+        if (result.done) break
+        const block = result.value
+        if (offset + block.byteLength > bytes.byteLength) {
+          try {
+            await reader.cancel()
+          } catch {
+            void 0
+          }
+          throw new Error(`Spatial chunk exceeds its declared byte length: ${chunk.id}`)
+        }
+        bytes.set(block, offset)
+        offset += block.byteLength
+      }
+    } finally {
+      activeReader = null
+      reader.releaseLock()
+    }
+    if (offset !== bytes.byteLength) throw new Error(`Spatial chunk byte length mismatch: ${chunk.id}`)
+    return bytes.buffer
   }
-  if (offset !== bytes.byteLength) throw new Error(`Spatial chunk byte length mismatch: ${chunk.id}`)
-  return bytes.buffer
+
+  try {
+    return await Promise.race([readBytes(), aborted, timedOut])
+  } finally {
+    if (timeout !== null) clearTimeout(timeout)
+    signal.removeEventListener('abort', handleAbort)
+  }
 }
 
 export class SpatialChunkStreamer<T extends object> {
   private readonly manifest: SpatialChunkManifest
   private readonly options: SpatialChunkStreamOptions<T>
   private readonly state: Uint8Array
+  private readonly loadAttempts: Uint8Array
+  private readonly retryAtMs: Float64Array
   private readonly payloads: Array<T | undefined>
   private readonly desiredIndices: Int32Array
   private readonly desiredFlags: Uint8Array
@@ -215,6 +264,7 @@ export class SpatialChunkStreamer<T extends object> {
   private loadingAbort: AbortController | null = null
   private currentX = 0
   private currentZ = 0
+  private currentNowMs = 0
   private lastUpdateMs = 0
   private hasPosition = false
   private hasUpdateTime = false
@@ -225,6 +275,8 @@ export class SpatialChunkStreamer<T extends object> {
     this.validateOptions(options)
     this.options = options
     this.state = new Uint8Array(this.manifest.chunks.length)
+    this.loadAttempts = new Uint8Array(this.manifest.chunks.length)
+    this.retryAtMs = new Float64Array(this.manifest.chunks.length)
     this.payloads = new Array<T | undefined>(this.manifest.chunks.length)
     this.desiredIndices = new Int32Array(options.maxResidentChunks)
     this.desiredFlags = new Uint8Array(this.manifest.chunks.length)
@@ -269,6 +321,7 @@ export class SpatialChunkStreamer<T extends object> {
     this.currentX = x
     this.currentZ = z
     this.hasPosition = true
+    this.currentNowMs = nowMs
     if (this.hasUpdateTime && nowMs >= this.lastUpdateMs && nowMs - this.lastUpdateMs < this.options.updateIntervalMs) return
     this.lastUpdateMs = nowMs
     this.hasUpdateTime = true
@@ -280,7 +333,11 @@ export class SpatialChunkStreamer<T extends object> {
   retryFailed(): void {
     if (this.disposed) return
     for (let index = 0; index < this.state.length; index += 1) {
-      if (this.state[index] === STATE_FAILED) this.state[index] = STATE_IDLE
+      if (this.state[index] === STATE_FAILED) {
+        this.state[index] = STATE_IDLE
+        this.loadAttempts[index] = 0
+        this.retryAtMs[index] = 0
+      }
     }
     if (!this.hasPosition) return
     this.refreshDesired()
@@ -334,7 +391,11 @@ export class SpatialChunkStreamer<T extends object> {
         let bestDistanceSq = Number.POSITIVE_INFINITY
         for (let index = 0; index < this.manifest.chunks.length; index += 1) {
           const state = this.state[index]
-          if (state === STATE_FAILED || this.desiredFlags[index] === 1) continue
+          if (
+            state === STATE_FAILED ||
+            (state === STATE_RETRY_WAIT && this.currentNowMs < this.retryAtMs[index]!) ||
+            this.desiredFlags[index] === 1
+          ) continue
           if (pass === 0 ? state !== STATE_RESIDENT : state === STATE_RESIDENT) continue
           const chunk = this.manifest.chunks[index]!
           if (chunk.residentBytes > this.options.maxResidentBytes || bytes + chunk.residentBytes > this.options.maxResidentBytes) continue
@@ -375,6 +436,8 @@ export class SpatialChunkStreamer<T extends object> {
     const payload = this.payloads[index]
     this.payloads[index] = undefined
     this.state[index] = STATE_IDLE
+    this.loadAttempts[index] = 0
+    this.retryAtMs[index] = 0
     this.residentCount -= 1
     this.residentBytes -= chunk.residentBytes
     if (payload === undefined) return
@@ -390,7 +453,10 @@ export class SpatialChunkStreamer<T extends object> {
     if (this.disposed || this.loadingIndex >= 0) return
     for (let desired = 0; desired < this.desiredCount; desired += 1) {
       const index = this.desiredIndices[desired] as number
-      if (this.state[index] === STATE_IDLE) {
+      if (
+        this.state[index] === STATE_IDLE ||
+        (this.state[index] === STATE_RETRY_WAIT && this.currentNowMs >= this.retryAtMs[index]!)
+      ) {
         this.startLoad(index)
         return
       }
@@ -403,6 +469,8 @@ export class SpatialChunkStreamer<T extends object> {
     this.loadingIndex = index
     this.loadingAbort = controller
     this.state[index] = STATE_LOADING
+    this.retryAtMs[index] = 0
+    this.loadAttempts[index] = this.loadAttempts[index]! + 1
     let pending: Promise<T>
     try {
       pending = this.options.loadChunk(chunk, controller.signal)
@@ -424,6 +492,8 @@ export class SpatialChunkStreamer<T extends object> {
     this.loadingIndex = -1
     this.loadingAbort = null
     this.state[index] = STATE_IDLE
+    this.loadAttempts[index] = 0
+    this.retryAtMs[index] = 0
     this.refreshDesired()
     this.evictUndesired()
     if (this.desiredFlags[index] !== 1) {
@@ -457,9 +527,19 @@ export class SpatialChunkStreamer<T extends object> {
     if (this.loadingIndex !== index) return
     this.loadingIndex = -1
     this.loadingAbort = null
-    this.state[index] = this.disposed ? STATE_IDLE : STATE_FAILED
-    if (!this.disposed) {
+    const attempts = this.loadAttempts[index]!
+    if (this.disposed) {
+      this.state[index] = STATE_IDLE
+      this.retryAtMs[index] = 0
+    } else if (attempts >= SPATIAL_CHUNK_MAX_LOAD_ATTEMPTS) {
+      this.state[index] = STATE_FAILED
+      this.retryAtMs[index] = 0
       this.reportError(index, error)
+    } else {
+      this.state[index] = STATE_RETRY_WAIT
+      this.retryAtMs[index] = this.currentNowMs + SPATIAL_CHUNK_RETRY_BASE_DELAY_MS * 2 ** (attempts - 1)
+    }
+    if (!this.disposed) {
       this.refreshDesired()
       this.evictUndesired()
     }
