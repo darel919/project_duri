@@ -44,3 +44,11 @@ python tools/data/validate_block1_route.py --refresh-route
 ```
 
 The route refresh uses the pedestrian profile exposed by `routing.openstreetmap.de` and route-bounds plus 120 m court entrance/barrier queries at `overpass-api.de`. The court query also refreshes the current pitch geometry. The GeoJSON records both router outputs, snapped endpoints, Overpass timestamps, route-to-road way IDs, and centerline deviation. The saved geometry provides an offline review snapshot; a later live refresh may differ as OSM and routing data change. Recheck the court endpoint and update the access status before treating the route as reaching the pitch.
+
+## Route building and landcover evidence
+
+`build_block1_route_footprints.py` queries and saves a sanitized Overpass snapshot around both committed pedestrian routes, then derives complete OSM polygons whose distance to either stored centerline is at most 100 m. The snapshot and output are under `docs/evidence/block1-route/`. Run the script without arguments to rebuild the saved evidence offline. Pass `--refresh` to query current OSM data and replace the snapshot.
+
+`extract_worldcover_route_landcover.py` downloads the checksum-pinned ESA WorldCover 10 m 2021 v200 tile and writes its class cells whose centers are within 100 m of either route. The output cells are source raster grid cells, not individual tree or building outlines. This tool requires `rasterio` in the Python environment. Use a separate geospatial environment so its dependencies do not change the project asset-builder environment.
+
+See `docs/evidence/block1-route/source-register.md` for provenance, licenses, coverage counts, hashes, elevation findings, and uncertainty. The public BIG DEMNAS service reports approximately 8.3 m grid spacing but returned no-data at the three recorded route reference samples. No elevation surface or survey values are included.
