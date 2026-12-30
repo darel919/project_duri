@@ -19,8 +19,8 @@ from gltf_builder import GlbBuilder, MeshData, PbrMaterial
 
 SOURCE_PATH = REPO_ROOT / "tools" / "data" / "block1-geospatial-reference.geojson"
 BLOCK1_MANIFEST_PATH = REPO_ROOT / "public" / "assets" / "block1" / "manifest.json"
-OUTPUT_ROOT = REPO_ROOT / "public" / "assets" / "district" / "phr-gate3"
-OUTPUT_URL_PREFIX = "/assets/district/phr-gate3/chunks"
+OUTPUT_ROOT = REPO_ROOT / "public" / "assets" / "district" / "duri-gate3"
+OUTPUT_URL_PREFIX = "/assets/district/duri-gate3/chunks"
 MANIFEST_NAME = "spatial-chunks.v1.json"
 COORDINATE_FRAME = "three-y-up-x-east-z-south"
 CHUNK_SIZE_METERS = 256.0
@@ -271,7 +271,7 @@ def cell_id(cell_x: int, cell_z: int) -> str:
     def axis_label(value: int) -> str:
         return f"{'p' if value >= 0 else 'm'}{abs(value):03d}"
 
-    return f"phr_gate3_x{axis_label(cell_x)}_z{axis_label(cell_z)}"
+    return f"duri_gate3_x{axis_label(cell_x)}_z{axis_label(cell_z)}"
 
 
 def mesh_from_triangles(triangles: list[tuple[Point2, Point2, Point2]]) -> MeshData:
