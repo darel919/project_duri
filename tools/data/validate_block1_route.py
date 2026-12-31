@@ -13,8 +13,10 @@ from urllib.request import Request, urlopen
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(REPO_ROOT / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from geo_to_local import M_PER_DEG_LAT, M_PER_DEG_LON, ORIGIN_LAT, ORIGIN_LON, wgs84_to_local_xz
+from owner_itinerary import merge_owner_itinerary, validate_owner_itinerary
 
 
 DATA_PATH = Path(__file__).resolve().parent / "block1-geospatial-reference.geojson"
@@ -638,6 +640,7 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
     if metadata.get("osm_license") != "ODbL-1.0":
         raise ValueError("OpenStreetMap license metadata is missing")
     indexed = feature_index(document)
+    validate_owner_itinerary(document)
     required = (
         "cafe-seating-origin",
         "cafe-google-place-pin",
@@ -851,6 +854,7 @@ def validate_collection(document: dict) -> dict[str, float | int | str]:
 
 
 def refresh_data() -> None:
+    previous_document = read_json(DATA_PATH)
     gate_lat, gate_lon, _, _ = decode_plus_code(recover_short_code(GATE_PLUS_CODE, REFERENCE_PLUS_CODE))
     court_lat, court_lon, _, _ = decode_plus_code(recover_short_code(COURT_PLUS_CODE, REFERENCE_PLUS_CODE))
     cafe_route = fetch_route((ORIGIN_LON, ORIGIN_LAT), (gate_lon, gate_lat))
@@ -871,6 +875,7 @@ def refresh_data() -> None:
         road_snapshot,
         court_entry,
     )
+    document = merge_owner_itinerary(document, previous_document)
     DATA_PATH.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -883,7 +888,23 @@ def main() -> int:
             refresh_data()
         document = read_json(DATA_PATH)
         metrics = validate_collection(document)
+        indexed = feature_index(document)
+        owner_cafe_route = indexed["cafe-to-gate-3-owner-foot"]["properties"]
+        runtime_cafe_route = indexed["cafe-to-gate-3-osm-pedestrian-route"]["properties"]
         print("PASS: Block 1 geospatial references and route checks")
+        print(
+            "Owner Cafe-to-Gate 3 foot route: "
+            f"{owner_cafe_route['router_distance_m']:.1f} m versus "
+            f"{owner_cafe_route['screenshot_distance_m']:.0f} m screenshot; "
+            f"{len(owner_cafe_route['osm_way_ids_in_route_order'])} ordered ways; "
+            f"same sequence as runtime={runtime_cafe_route['owner_route_way_sequence_matches']}"
+        )
+        print(
+            "Owner route comparison: "
+            f"Gate 3 to Gate 4 {indexed['gate-3-to-gate-4-owner-foot']['properties']['alignment_status']}; "
+            f"Gate 4 to Wisma Antara {indexed['gate-4-to-wisma-antar-inferred-foot']['properties']['alignment_status']}; "
+            f"Wisma Antara to Cafe {indexed['wisma-antar-to-cafe-owner-foot']['properties']['alignment_status']}"
+        )
         print(f"PRD cafe origin to OSM cafe building edge: {metrics['cafe_origin_to_osm_building_edge_m']:.2f} m")
         print(
             "PRD cafe map pin to OSM cafe building footprint: "

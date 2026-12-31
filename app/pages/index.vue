@@ -49,7 +49,7 @@
       <button v-if="loadFailed" type="button" class="pd-reload-btn" @click="reloadGame">
         {{ STRINGS.reloadGame }}
       </button>
-      <p v-if="loadFailed && loadErrorDetail" class="pd-load-error-detail" role="alert">{{ loadErrorDetail }}</p>
+      <p v-if="candidateMode && loadFailed && loadErrorDetail" class="pd-load-error-detail" role="alert">{{ loadErrorDetail }}</p>
     </div>
 
     <div v-if="!started && !loading" class="pd-overlay">

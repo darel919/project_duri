@@ -114,6 +114,13 @@ class MappedBuilding:
     roof_material_is_estimate: bool
 
 
+@dataclass(frozen=True)
+class MappedGolfCourse:
+    identifier: str
+    osm_id: int
+    ring: tuple[Point2, ...]
+
+
 @dataclass
 class ChunkGeometry:
     triangles_by_material: dict[str, list[Triangle3]] = field(default_factory=dict)
@@ -198,6 +205,21 @@ def read_mapped_buildings(document: dict) -> list[MappedBuilding]:
             roof_material_is_estimate="roof:material" not in tags,
         ))
     return buildings
+
+
+def read_mapped_golf_courses(document: dict) -> list[MappedGolfCourse]:
+    courses = []
+    for feature in sorted(document.get("features", []), key=lambda entry: str(entry.get("id", ""))):
+        properties = feature.get("properties", {})
+        tags = properties.get("tags", {})
+        if not isinstance(tags, dict) or tags.get("leisure") != "golf_course":
+            continue
+        identifier = feature.get("id")
+        osm_id = properties.get("osm_id")
+        if not isinstance(identifier, str) or not isinstance(osm_id, int):
+            raise ValueError("mapped golf course is missing its stable OSM identifier")
+        courses.append(MappedGolfCourse(identifier, osm_id, local_outer_ring(feature)))
+    return courses
 
 
 def read_ground_cover_cells(document: dict) -> list[GroundCoverCell]:
@@ -758,7 +780,7 @@ def candidate_ledger(
     road_plan: RoadRenderPlan,
     buildings: list[MappedBuilding],
     ground_cover_cells: list[GroundCoverCell],
-    output_root: Path,
+    golf_courses: list[MappedGolfCourse],
     source_metadata: dict,
 ) -> dict:
     road_features, width_mismatches, road_omissions = road_ledger_records(road_plan)
@@ -784,6 +806,15 @@ def candidate_ledger(
         for field_name in ("source_way", "source_range", "width_m", "width_source", "clip_bounds"):
             feature.pop(field_name)
         features.append(feature)
+    for course in golf_courses:
+        features.append(polygon_ownership_ledger_feature(
+            f"osm-golf-course-{course.osm_id}",
+            "golf_course_area",
+            "OpenStreetMap",
+            course.osm_id,
+            triangulate_polygon(course.ring),
+            ["elevation", "course_layout", "course_boundary_accuracy"],
+        ))
     features.sort(key=lambda feature: (str(feature["feature_type"]), str(feature["id"])))
     omissions = [
         {
@@ -793,6 +824,18 @@ def candidate_ledger(
         },
         *road_omissions,
     ]
+    sources = [
+        {"name": "shared road source", "path": path, "sha256": digest}
+        for path, digest in road_plan.source_files
+    ]
+    sources.extend(
+        {"name": "site context source", "path": path, "sha256": digest}
+        for path, digest in road_plan.site_context_files
+    )
+    sources.extend((
+        source_metadata["evidenceSources"]["openStreetMapFootprints"],
+        source_metadata["evidenceSources"]["esaWorldCover"],
+    ))
     return {
         "schema_version": 1,
         "site_hash": road_plan.site_hash,
@@ -810,15 +853,7 @@ def candidate_ledger(
             "district_chunks": "outside_block1_owner_xz_m",
             "seam_contact": "shared boundary is allowed; positive-area overlap is rejected",
         },
-        "sources": [
-            {
-                "name": "shared OSM road compiler",
-                "coordinate_frame": road_plan.coordinate_frame,
-                "site_hash": road_plan.site_hash,
-            },
-            source_metadata["evidenceSources"]["openStreetMapFootprints"],
-            source_metadata["evidenceSources"]["esaWorldCover"],
-        ],
+        "sources": sources,
         "width_mismatches": width_mismatches,
         "elevation": {
             "status": "unknown",
@@ -840,13 +875,19 @@ def mesh_bounds(mesh: MeshData) -> dict[str, float]:
     }
 
 
-def validate_block1_clearance(mesh: MeshData, block1: Rect, geometry_name: str) -> None:
+def validate_block1_clearance(
+    mesh: MeshData,
+    block1: Rect,
+    geometry_name: str,
+    allow_seam_contact: bool = False,
+) -> None:
     min_x, max_x, min_z, max_z = block1
+    epsilon = BLOCK1_CLEARANCE_EPSILON_METERS if allow_seam_contact else 0.0
     inside = (
-        (mesh.positions[:, 0] > min_x + BLOCK1_CLEARANCE_EPSILON_METERS)
-        & (mesh.positions[:, 0] < max_x - BLOCK1_CLEARANCE_EPSILON_METERS)
-        & (mesh.positions[:, 2] > min_z + BLOCK1_CLEARANCE_EPSILON_METERS)
-        & (mesh.positions[:, 2] < max_z - BLOCK1_CLEARANCE_EPSILON_METERS)
+        (mesh.positions[:, 0] > min_x + epsilon)
+        & (mesh.positions[:, 0] < max_x - epsilon)
+        & (mesh.positions[:, 2] > min_z + epsilon)
+        & (mesh.positions[:, 2] < max_z - epsilon)
     )
     if bool(np.any(inside)):
         raise ValueError(f"generated {geometry_name} geometry overlaps the legacy Block 1 world bounds")
@@ -859,7 +900,12 @@ def validate_triangles_clearance(triangles: list[Triangle2], block1: Rect, geome
             raise ValueError(f"generated {geometry_name} triangles cross the legacy Block 1 world bounds")
 
 
-def validate_wall_clearance(triangles: list[Triangle3], block1: Rect, building_id: str) -> None:
+def validate_wall_clearance(
+    triangles: list[Triangle3],
+    block1: Rect,
+    building_id: str,
+    allow_seam_contact: bool = False,
+) -> None:
     min_x, max_x, min_z, max_z = block1
     for triangle in triangles:
         xz_points = [(point[0], point[2]) for point in triangle]
@@ -871,9 +917,10 @@ def validate_wall_clearance(triangles: list[Triangle3], block1: Rect, building_i
                 continue
             midpoint_x = (clipped[0][0] + clipped[1][0]) * 0.5
             midpoint_z = (clipped[0][1] + clipped[1][1]) * 0.5
+            epsilon = BLOCK1_CLEARANCE_EPSILON_METERS if allow_seam_contact else 0.0
             if (
-                min_x + BLOCK1_CLEARANCE_EPSILON_METERS < midpoint_x < max_x - BLOCK1_CLEARANCE_EPSILON_METERS
-                and min_z + BLOCK1_CLEARANCE_EPSILON_METERS < midpoint_z < max_z - BLOCK1_CLEARANCE_EPSILON_METERS
+                min_x + epsilon < midpoint_x < max_x - epsilon
+                and min_z + epsilon < midpoint_z < max_z - epsilon
             ):
                 raise ValueError(f"generated building wall crosses the legacy Block 1 world bounds: {building_id}")
 
@@ -1068,9 +1115,12 @@ def build(args: argparse.Namespace) -> dict:
     validation = validate_collection(source)
     routes, gate, roads = source_features(source)
     buildings = read_mapped_buildings(footprints_document)
+    golf_courses = read_mapped_golf_courses(footprints_document) if candidate else []
     ground_cover_cells = read_ground_cover_cells(worldcover_document)
     if not buildings:
         raise ValueError("source has no mapped building footprints")
+    if candidate and not golf_courses:
+        raise ValueError("candidate source has no mapped golf course polygon")
     if not ground_cover_cells:
         raise ValueError("source has no supported grassland or tree-cover cells")
     route_points = [
@@ -1166,6 +1216,13 @@ def build(args: argparse.Namespace) -> dict:
         "elevationStatus": "unverified; base Y=0 is a modeling baseline, not measured ground elevation",
     }
     if candidate:
+        source_metadata["mappedGolfCourseAreas"] = {
+            "sourceFeatureIds": [course.identifier for course in golf_courses],
+            "osmWayIds": [course.osm_id for course in golf_courses],
+            "renderedAs": "low green surface beneath WorldCover cells and mapped roads",
+            "boundaryStatus": "mapped reference, not independently surveyed",
+        }
+    if candidate:
         source_metadata["siteHash"] = road_plan.site_hash
         source_metadata["roadRenderNode"] = "district_site_roads"
         source_metadata["roadOwnershipBoundsXZMeters"] = list(BLOCK1_OWNERSHIP_BOUNDS)
@@ -1178,7 +1235,19 @@ def build(args: argparse.Namespace) -> dict:
         legacy_block1[2] - BLOCK1_EXCLUSION_MARGIN_METERS,
         legacy_block1[3] + BLOCK1_EXCLUSION_MARGIN_METERS,
     )
-    road_cells = cells_for_triangles(triangles, block1)
+    road_cells_by_material = {}
+    if candidate:
+        for edge in road_plan.edges:
+            material = "route_concrete" if edge.surface == "concrete" else ROAD_MATERIAL
+            edge_cells = cells_for_triangles(list(edge.district_triangles), block1)
+            for cell_key, edge_triangles in edge_cells.items():
+                road_cells_by_material.setdefault(material, {}).setdefault(cell_key, []).extend(edge_triangles)
+    else:
+        road_cells_by_material[ROAD_MATERIAL] = cells_for_triangles(triangles, block1)
+    road_cells = {
+        cell_key: [triangle for cells in road_cells_by_material.values() for triangle in cells.get(cell_key, [])]
+        for cell_key in {key for cells in road_cells_by_material.values() for key in cells}
+    }
     if not road_cells:
         raise ValueError("route geometry has no streamed area outside legacy Block 1")
     validate_triangles_clearance(
@@ -1188,10 +1257,22 @@ def build(args: argparse.Namespace) -> dict:
     )
     chunk_geometry: dict[tuple[int, int], ChunkGeometry] = {}
     road_surface_y = CANDIDATE_ROAD_SURFACE_Y if candidate else ROAD_SURFACE_Y
-    add_surface_triangles(chunk_geometry, road_cells, ROAD_MATERIAL, road_surface_y)
+    for material, material_cells in road_cells_by_material.items():
+        add_surface_triangles(chunk_geometry, material_cells, material, road_surface_y)
     ground_triangles_by_class: dict[str, list[Triangle2]] = {"grassland": [], "tree_cover": []}
     for cell in ground_cover_cells:
         ground_triangles_by_class[cell.class_name].extend(triangulate_polygon(cell.ring))
+    golf_course_cells: dict[tuple[int, int], list[Triangle2]] = {}
+    for course in golf_courses:
+        golf_course_cells_for_feature = cells_for_triangles(triangulate_polygon(course.ring), block1)
+        for cell_key, cell_triangles in golf_course_cells_for_feature.items():
+            golf_course_cells.setdefault(cell_key, []).extend(cell_triangles)
+    validate_triangles_clearance(
+        [triangle for group in golf_course_cells.values() for triangle in group],
+        legacy_block1,
+        "mapped golf course",
+    )
+    add_surface_triangles(chunk_geometry, golf_course_cells, "osm_golf_course_area", -0.02)
     clipped_ground_by_class: dict[str, dict[tuple[int, int], list[Triangle2]]] = {}
     for class_name in sorted(ground_triangles_by_class):
         clipped = cells_for_triangles(ground_triangles_by_class[class_name], block1)
@@ -1219,13 +1300,21 @@ def build(args: argparse.Namespace) -> dict:
         building_roof_triangle_count += len(clipped_roof_triangles)
         wall_cells = building_wall_cells(building, block1)
         for cell_key, wall_triangles in sorted(wall_cells.items()):
-            validate_wall_clearance(wall_triangles, legacy_block1, building.identifier)
+            validate_wall_clearance(
+                wall_triangles,
+                legacy_block1,
+                building.identifier,
+                allow_seam_contact=candidate,
+            )
             chunk = chunk_geometry.setdefault(cell_key, ChunkGeometry())
             chunk.triangles_by_material.setdefault(BUILDING_WALL_MATERIAL, []).extend(wall_triangles)
             building_wall_triangle_count += len(wall_triangles)
     if not chunk_geometry:
         raise ValueError("source geometry has no streamed area outside legacy Block 1")
-    output_root = args.output_dir.resolve()
+    requested_output_root = getattr(args, "output_dir", None)
+    if candidate and requested_output_root is not None and requested_output_root.resolve() != CANDIDATE_OUTPUT_ROOT.resolve():
+        raise ValueError("candidate output is fixed under public/assets/site-candidate")
+    output_root = (CANDIDATE_OUTPUT_ROOT if candidate else requested_output_root or OUTPUT_ROOT).resolve()
     output_url_prefix = CANDIDATE_OUTPUT_URL_PREFIX if candidate else OUTPUT_URL_PREFIX
     chunk_dir = output_root / "chunks"
     chunk_dir.mkdir(parents=True, exist_ok=True)
@@ -1241,9 +1330,17 @@ def build(args: argparse.Namespace) -> dict:
         ROAD_MATERIAL: PbrMaterial(name=ROAD_MATERIAL, base_color_factor=(0.18, 0.19, 0.20, 1.0), metallic_factor=0.0, roughness_factor=0.94),
         GRASSLAND_MATERIAL: PbrMaterial(name=GRASSLAND_MATERIAL, base_color_factor=(0.29, 0.43, 0.19, 1.0), metallic_factor=0.0, roughness_factor=0.98),
         TREE_COVER_MATERIAL: PbrMaterial(name=TREE_COVER_MATERIAL, base_color_factor=(0.14, 0.29, 0.15, 1.0), metallic_factor=0.0, roughness_factor=0.98),
+        "osm_golf_course_area": PbrMaterial(name="osm_golf_course_area", base_color_factor=(0.25, 0.39, 0.17, 1.0), metallic_factor=0.0, roughness_factor=0.98),
         BUILDING_WALL_MATERIAL: PbrMaterial(name=BUILDING_WALL_MATERIAL, base_color_factor=(0.57, 0.53, 0.45, 1.0), metallic_factor=0.0, roughness_factor=0.9),
         BUILDING_ROOF_MATERIAL: PbrMaterial(name=BUILDING_ROOF_MATERIAL, base_color_factor=(0.24, 0.26, 0.27, 1.0), metallic_factor=0.0, roughness_factor=0.88),
     }
+    if candidate:
+        material_specs["route_concrete"] = PbrMaterial(
+            name="route_concrete",
+            base_color_factor=(0.48, 0.47, 0.43, 1.0),
+            metallic_factor=0.0,
+            roughness_factor=0.9,
+        )
     for (cell_x, cell_z), geometry in sorted(chunk_geometry.items()):
         identifier = cell_id(cell_x, cell_z)
         meshes = []
@@ -1252,9 +1349,9 @@ def build(args: argparse.Namespace) -> dict:
             mesh = mesh_from_3d_triangles(geometry.triangles_by_material[material], material)
             if len(mesh.indices) == 0:
                 continue
-            validate_block1_clearance(mesh, legacy_block1, material)
+            validate_block1_clearance(mesh, legacy_block1, material, allow_seam_contact=candidate)
             builder.add_material(material_specs[material])
-            node_name = "district_site_roads" if candidate and material == ROAD_MATERIAL else f"campsite_{material}"
+            node_name = "district_site_roads" if candidate and material in (ROAD_MATERIAL, "route_concrete") else f"campsite_{material}"
             builder.add_static_mesh(node_name, [mesh])
             meshes.append(mesh)
         if not meshes:
@@ -1293,7 +1390,8 @@ def build(args: argparse.Namespace) -> dict:
         total_triangles += int(stats["tris"])
         estimated_surface_area += sum(
             abs(signed_area([(point[0], point[2]) for point in triangle]))
-            for triangle in geometry.triangles_by_material.get(ROAD_MATERIAL, [])
+            for material in (ROAD_MATERIAL, "route_concrete")
+            for triangle in geometry.triangles_by_material.get(material, [])
         )
         if asset_bytes > MAX_CHUNK_ASSET_BYTES:
             raise ValueError(f"generated chunk exceeds the asset byte limit: {identifier}")
@@ -1305,21 +1403,25 @@ def build(args: argparse.Namespace) -> dict:
         "originWgs84": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
         "chunks": descriptors,
     }
-    ledger_path = output_root / "ledger.json"
-    ledger_bytes = None
+    ledger = None
     if candidate:
-        manifest["site_hash"] = road_plan.site_hash
-        manifest["world"] = [candidate_world_entry(output_root, road_plan.site_hash)]
-        manifest["ledger_url"] = "/assets/site-candidate/ledger.json"
-        ledger = candidate_ledger(road_plan, buildings, ground_cover_cells, output_root, source_metadata)
-        ledger_bytes = (json.dumps(ledger, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
-        if len(ledger_bytes) > MAX_LEDGER_BYTES:
-            raise ValueError("candidate feature ledger exceeds its JSON size budget")
+        manifest.update({
+            "site_hash": road_plan.site_hash,
+            "world": [candidate_world_entry(output_root, road_plan.site_hash)],
+            "ledger_url": "/assets/site-candidate/ledger.json",
+        })
+        ledger = candidate_ledger(road_plan, buildings, ground_cover_cells, golf_courses, source_metadata)
     validate_manifest(manifest, candidate=candidate)
     manifest_path = output_root / MANIFEST_NAME
     manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     if len(manifest_bytes) > MAX_MANIFEST_BYTES:
         raise ValueError("generated spatial manifest exceeds its JSON size budget")
+    ledger_path = output_root / "ledger.json" if candidate else None
+    ledger_bytes = None
+    if ledger is not None:
+        ledger_bytes = (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        if len(ledger_bytes) > MAX_LEDGER_BYTES:
+            raise ValueError("generated candidate feature ledger exceeds its JSON size budget")
     largest_chunks = sorted(chunk_stats, key=lambda item: (-item["triangles"], item["id"]))[:MAX_RESIDENT_CHUNKS]
     max_resident_triangles = sum(item["triangles"] for item in largest_chunks)
     largest_draw_call_chunks = sorted(chunk_stats, key=lambda item: (-item["drawCalls"], item["id"]))[:MAX_RESIDENT_CHUNKS]
@@ -1333,15 +1435,17 @@ def build(args: argparse.Namespace) -> dict:
     if max_resident_set_bytes > MAX_RESIDENT_SET_BYTES:
         raise ValueError("largest resident chunk set exceeds the runtime resident-byte budget")
     manifest_path.write_bytes(manifest_bytes)
-    if ledger_bytes is not None:
+    if ledger_path is not None and ledger_bytes is not None:
         ledger_path.write_bytes(ledger_bytes)
     expected_chunk_names = {f"{item['id']}.glb" for item in descriptors}
     generated_chunk_pattern = re.compile(r"^campsite_x[pm]\d{3}_z[pm]\d{3}\.glb$")
-    for stale_path in sorted(chunk_dir.iterdir()):
-        if stale_path.is_file() and generated_chunk_pattern.fullmatch(stale_path.name) and stale_path.name not in expected_chunk_names:
-            stale_path.unlink()
+    if not candidate:
+        for stale_path in sorted(chunk_dir.iterdir()):
+            if stale_path.is_file() and generated_chunk_pattern.fullmatch(stale_path.name) and stale_path.name not in expected_chunk_names:
+                stale_path.unlink()
     report = {
         "manifest": str(manifest_path),
+        **({"site_hash": road_plan.site_hash, "ledger": str(ledger_path), "ledgerBytes": len(ledger_bytes or b"")} if candidate else {}),
         "source": {
             "file": str(SOURCE_PATH),
             "routeSource": route_properties.get("source"),
@@ -1375,6 +1479,7 @@ def build(args: argparse.Namespace) -> dict:
             "mappedBuildingCount": len(buildings),
             "groundCoverCellCounts": {key: cover_class_counts[key] for key in sorted(cover_class_counts)},
             "selectedGroundCoverCellCount": len(ground_cover_cells),
+            "mappedGolfCourseCount": len(golf_courses),
         },
         "estimates": {
             "roadWidthsMetersByHighwayClass": {
@@ -1411,6 +1516,7 @@ def build(args: argparse.Namespace) -> dict:
                 for class_triangles in clipped_ground_by_class.values()
                 for group in class_triangles.values()
             ),
+            "mappedGolfCourseTriangles": sum(len(group) for group in golf_course_cells.values()),
             "buildingRoofTriangles": building_roof_triangle_count,
             "buildingWallTriangles": building_wall_triangle_count,
             "maxResidentSetTriangles": max_resident_triangles,

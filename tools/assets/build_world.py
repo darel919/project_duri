@@ -1540,9 +1540,11 @@ def update_manifest(glb_stats: dict, hdr_bytes: int, cafe_lightmap_bytes: int, c
     return summary
 
 
-def register_materials(builder: GlbBuilder, textures: dict) -> None:
+def register_materials(builder: GlbBuilder, textures: dict, candidate: bool = False) -> None:
     builder.add_material(tex_mat("ground_grass", (0.34, 0.44, 0.24), *textures["grass"], roughness=0.95))
     builder.add_material(tex_mat("road_asphalt", (0.33, 0.30, 0.26), *textures["road"], roughness=0.92))
+    if candidate:
+        builder.add_material(flat_mat("road_concrete", (0.58, 0.57, 0.53), roughness=0.92))
     builder.add_material(tex_mat("asphalt_court", (0.30, 0.37, 0.43), *textures["court"], roughness=0.6))
     builder.add_material(tex_mat("stucco_cafe", (0.93, 0.89, 0.81), *textures["stucco"], roughness=0.85))
     builder.add_material(tex_mat("roof_tile", (0.58, 0.27, 0.19), *textures["roof"], roughness=0.8))
@@ -1609,7 +1611,7 @@ def main() -> None:
             raise ValueError("site-footprints.geojson contains no road segments in the playable corridor")
     textures, texture_stats = make_all_textures()
     builder = GlbBuilder("block1")
-    register_materials(builder, textures)
+    register_materials(builder, textures, candidate)
     node_ids: list[int] = []
 
     def add_group(name: str, parts: list[MeshData]) -> None:
@@ -1618,9 +1620,14 @@ def main() -> None:
     ground = planar_uv(make_box(190.0, 0.04, 120.0, center=(65.0, -0.04, -30.0), material="ground_grass"), 8.0)
     if candidate:
         add_group("ground", [ground])
-        candidate_roads = road_mesh(road_plan.block1_triangles, "road_asphalt")
-        if candidate_roads is not None:
-            add_group("site_candidate_roads", [candidate_roads])
+        candidate_road_meshes = []
+        for edge in road_plan.edges:
+            material = "road_concrete" if edge.surface == "concrete" else "road_asphalt"
+            candidate_roads = road_mesh(edge.block1_triangles, material)
+            if candidate_roads is not None:
+                candidate_road_meshes.append(candidate_roads)
+        if candidate_road_meshes:
+            add_group("site_candidate_roads", candidate_road_meshes)
     else:
         road = make_box(ROAD_LEN, 0.04, 7.0, center=(0.0, -0.02, 0.0), material="road_asphalt")
         road.rotate_euler(ry=ROAD_YAW)

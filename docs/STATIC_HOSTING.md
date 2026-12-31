@@ -71,9 +71,9 @@ Expect the WASM response to have `Content-Type: application/wasm` and `Cache-Con
 
 ## Vercel preview
 
-`vercel.json` installs Bun 1.5.0 with the official Bun installer, prepends `$HOME/.bun/bin` to `PATH` for both commands, installs with `bun install --frozen-lockfile`, builds with `bun run generate`, and publishes `.output/public`. Vercel's `bunVersion` setting selects a Function runtime and does not pin the static build executable. The generate script does not compile Rust; Vercel serves the committed `public/wasm/project_duri_sim.wasm` copied into the static output.
+`vercel.json` installs Bun 1.5.0 with the official Bun installer, prepends `$HOME/.bun/bin` to `PATH` for both commands, installs with `bun install --frozen-lockfile`, builds with `bun run generate`, and publishes `.output/public`. Vercel's `bunVersion` setting selects a Function runtime and does not pin the static build executable. The generate script compiles the Rust simulation for `wasm32-unknown-unknown`, finalizes the WASM into `public/wasm/project_duri_sim.wasm`, and then creates the static output. The config does not provision Rust or the `wasm32-unknown-unknown` target, so the preview build depends on both already being available in the Vercel build image.
 
-After changing `crates/sim`, rebuild and include the generated WASM in the same PR:
+After changing `crates/sim`, the static generate command rebuilds the WASM automatically. To rebuild it without generating the full site, run:
 
 ```powershell
 bun run build:wasm

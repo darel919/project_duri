@@ -1,15 +1,29 @@
 # Block 1 route footprints and elevation source check
 
-Checked 2026-12-30 UTC. This evidence covers the committed Cafe-to-Gate 3 pedestrian route and the Gate 3-to-court pedestrian approach in `tools/data/block1-geospatial-reference.geojson`. It does not change runtime geometry or establish survey accuracy.
+Checked 2026-12-31 UTC. The owner-corrected Cafe-to-Gate 3 route was compared with the runtime route. Both use the same ordered 17 OSM ways. The runtime keeps its locked-origin start and existing geometry, which also preserves saved route cursors. Its Gate 3-to-court approach ends at the nearest routable road to the Plus Code cell; it does not identify a court entrance. The separate Gate 3-to-Gate 4, Gate 4-to-Wisma Antara, and Wisma Antara-to-Cafe comparisons are retained as evidence only.
 
 ## Route coverage
 
 | Route | Stored length | Vertices |
 | --- | ---: | ---: |
-| Cafe to Gate 3 | 2,629.8 m | 95 |
-| Gate 3 to court approach | 2,389.0 m | 88 |
+| Cafe to Gate 3, locked origin | 2,629.8 m | 95 |
+| Gate 3 to court road approach | 2,389.0 m | 88 |
 
-Both data products use a 100 m half-width around these stored route centerlines. The OSM query envelope is about 1,490.71 m by 1,512.49 m, or 2.255 km². These are route and query coverage measurements, not evidence that the map data is complete.
+The owner Cafe-to-Gate 3 routed-foot result is 2,596.1 m with 91 raw vertices. Its snapped start is 19.47 m from the owner cafe pin; the pin is about 37.4 m from the locked gameplay origin. Its 17 ordered OSM way ids match the runtime Cafe-to-Gate 3 route exactly. The screenshot's rounded 2.6 km therefore supports the existing route while leaving the fixed origin unchanged. The owner-pinned Gate 3-to-court route is 2,390.8 m and shares the runtime approach's 21 ordered OSM ways.
+
+The previously extracted footprints and WorldCover cells retain their original 100 m corridor and source bounds. They were not regenerated for the owner itinerary. The route-way snapshot in `tools/data/block1-geospatial-reference.geojson` additionally covers the owner-supplied route endpoints and is not evidence that all roads or access points are mapped.
+
+| Owner screenshot leg | Screenshot profile and distance | Independent routed-foot distance | Pinned-way alignment | Runtime guidance |
+| --- | --- | ---: | --- | --- |
+| Cafe to Gate 3, via Kerinci | Foot, 2.6 km | 2,596.1 m | 2.81 m maximum offset | Existing route uses the same 17 ordered OSM ways from the locked origin |
+| Gate 3 to Gate 4, via Jalan Aman | Car, 2.5 km | 2,081.5 m | 15.15 m maximum offset | Excluded; car maneuvers are not used for walkers |
+| Gate 4 to Wisma Antara | No screenshot route | 544.9 m | 43.06 m maximum offset | Excluded; inferred connector, unverified |
+| Wisma Antara to Cafe | Car, 800 m | 641.7 m | 43.06 m maximum offset | Excluded; car maneuvers are not used for walkers |
+| Gate 3 to court road approach | No screenshot route | 2,390.8 m | 2.81 m maximum offset | Existing approach uses the same 21 ordered OSM ways; court entrance remains unverified |
+
+Owner screenshot files are identified by attachment suffixes `f2b3602f-b8c9-411d-85bf-c6cd0c8d3aa2.png`, `ed0ceaee-6f60-4902-888b-6763edc6eac8.png`, and `055b8927-25c8-43da-b6e7-5531afea4e68.png`. Directions for car-profile screenshots were not copied into walking guidance. Gate, cafe, and Wisma points remain unsurveyed route references.
+
+The owner routes are pinned in `tools/data/block1-geospatial-reference.geojson` with routed-foot geometry, router inputs and snaps, route way ids, source versions, and centerline offsets. The route service returned 2,596.1 m for Cafe to Gate 3 and 2,390.8 m for Gate 3 to the court road approach. Their local projected geometry lengths are 2,595.225 m and 2,389.872 m. The runtime continues using its existing uncompressed, locked-origin route coordinates.
 
 ## OpenStreetMap vector data
 
@@ -19,8 +33,11 @@ Both data products use a 100 m half-width around these stored route centerlines.
 
 Source: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), retrieved through the [Overpass API](https://overpass-api.de/api/interpreter). License: ODbL-1.0. OSM does not publish per-feature positional accuracy or a completeness guarantee. An unmapped feature is not evidence that the real feature is absent.
 
+The owner itinerary uses an additional Overpass road-way response timestamped `2026-12-31T05:51:35Z` alongside routed-foot results retrieved at `2026-12-31T05:47:41Z` and `2026-12-31T05:51:35Z`. Route ways that deviate by more than 5 m from the recorded routed geometry remain explicitly unverified and are not used for gameplay guidance.
+
 Integrity:
 
+- `block1-geospatial-reference.geojson` SHA-256: `80870f8535fd4256bc80d06dde4e7c2d7516457d439446a9024bc979b15962fb`
 - `overpass-snapshot.json` SHA-256: `5c45bcc2274c2ab6d4b02f9149999b520191e5e8bef0b07df2192c1fb2bc4dd4`
 - `footprints.geojson` SHA-256: `8a6f766908ad9b9c1bd5065240376eb7f9be73af64a4af133116872a9b086a66`
 

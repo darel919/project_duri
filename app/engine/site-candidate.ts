@@ -55,7 +55,8 @@ function displayValue(value: unknown): string | null {
   if (text) return text
   if (typeof value !== 'object' || value === null) return null
   try {
-    return JSON.stringify(value)
+    const result = JSON.stringify(value)
+    return typeof result === 'string' ? result : null
   } catch {
     return null
   }
@@ -160,7 +161,9 @@ function ledgerEntry(value: unknown, index: number, fallbackState: SiteLedgerSta
     id,
     source: source || 'unspecified',
     sourceRange: sourceRange ?? 'unknown',
-    owner: asText(value.owner) ?? 'unknown',
+    owner: Array.isArray(value.owner)
+      ? value.owner.map(asText).filter((entry): entry is string => entry !== null).join(', ') || 'unknown'
+      : asText(value.owner) ?? 'unknown',
     state: ledgerState(value.state ?? value.status ?? value.disposition, fallbackState),
     reason: reason ?? 'Reason not provided by candidate bundle.',
     elevation: ledgerElevation(value),

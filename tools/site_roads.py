@@ -214,6 +214,7 @@ def _road_edge(feature: dict[str, Any]) -> dict[str, Any]:
     access = _tag_value(properties, "access")
     foot = _tag_value(properties, "foot")
     pedestrian_status = _pedestrian_traversal_status(access, foot)
+    surface = _tag_value(properties, "surface")
     cumulative = 0.0
     source_ranges = []
     for first, second in zip(points, points[1:]):
@@ -248,7 +249,7 @@ def _road_edge(feature: dict[str, Any]) -> dict[str, Any]:
         "confidence": "provisional_highway_width_estimate",
         "allowed_shoulders_m": 0.0,
         "gameplay_exclusion": None,
-        "surface": _tag_value(properties, "surface") or "unknown",
+        "surface": surface or "unknown",
         "sidewalk": _tag_value(properties, "sidewalk"),
         "curb": _tag_value(properties, "kerb") or _tag_value(properties, "curb"),
         "elevation_profile_m": None,
@@ -596,6 +597,12 @@ def _merge_road_edges(
                 continue
             if existing["road_class"] != edge["road_class"]:
                 raise ValueError(f"OSM way {source_way} has conflicting highway classes across snapshots")
+            existing_surface = existing["surface"]
+            edge_surface = edge["surface"]
+            if existing_surface == "unknown":
+                existing["surface"] = edge_surface
+            elif edge_surface != "unknown" and existing_surface != edge_surface:
+                raise ValueError(f"OSM way {source_way} has conflicting surfaces across snapshots")
             first = existing["centerline"]
             second = edge["centerline"]
             if len(first) != len(second) or any(
@@ -656,6 +663,7 @@ def compile_site_roads(
         "gameplay_regions": gameplay_regions,
         "node_snap_tolerance_m": NODE_SNAP_TOLERANCE_METERS,
         "nodes": nodes,
+        "omissions": [],
         "width_transitions": width_transitions,
         "width_junction_exceptions": width_junction_exceptions,
         "edges": edges,
