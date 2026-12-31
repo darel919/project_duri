@@ -2,18 +2,40 @@
 mod geometry;
 
 pub(crate) use self::geometry::{
+    CANDIDATE_ROAD_EDGE_CLASS_IDS, CANDIDATE_ROAD_EDGE_COUNT,
+    CANDIDATE_ROAD_EDGE_SEGMENT_RANGES, CANDIDATE_ROAD_EDGE_SOURCE_RANGES,
+    CANDIDATE_ROAD_EDGE_SOURCE_WAYS, CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES,
+    CANDIDATE_ROAD_EDGE_WIDTHS_M,
+    CANDIDATE_CAFE_FOOTPRINT, CANDIDATE_CAFE_FOOTPRINT_STATUS, CANDIDATE_COURT_FOOTPRINT,
+    CANDIDATE_COURT_FOOTPRINT_STATUS, CANDIDATE_ROAD_BOUNDARIES,
+    CANDIDATE_ROAD_BOUNDARY_BOUNDS, CANDIDATE_ROAD_SEGMENT_BOUNDS,
+    CANDIDATE_ROAD_SEGMENT_COUNT, CANDIDATE_ROAD_SEGMENTS, CANDIDATE_ROAD_TRIANGLE_BOUNDS,
+    CANDIDATE_ROAD_TRIANGLE_COUNT, CANDIDATE_ROAD_TRIANGLES,
+    CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT, CANDIDATE_ROAD_WIDTH_TRANSITION_EDGE_PAIRS,
+    CANDIDATE_ROAD_WIDTH_TRANSITION_WIDTHS_M,
     CAMPSITE_ROUTE_HALF_WIDTH_M, CAMPSITE_ROUTE_SEGMENTS, CAMPSITE_ROUTE_SEGMENT_BOUNDS,
-    GATE3_ROUTE_SEGMENT_COUNT, TOTAL_ROUTE_SEGMENT_COUNT,
+    GATE3_ROUTE_SEGMENT_COUNT, SITE_HASH_HEX, TOTAL_ROUTE_SEGMENT_COUNT,
 };
 
 #[cfg(test)]
 pub(crate) use self::geometry::{
     CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE, CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE,
 };
-const ROUTE_TRACKING_RADIUS: f32 = CAMPSITE_ROUTE_HALF_WIDTH_M - crate::collision::PLAYER_RADIUS;
+const ROUTE_TRACKING_RADIUS: f32 = 1.65;
 
 const _: () = assert!(CAMPSITE_ROUTE_SEGMENTS.len() == TOTAL_ROUTE_SEGMENT_COUNT);
 const _: () = assert!(TOTAL_ROUTE_SEGMENT_COUNT <= u8::MAX as usize);
+const _: () = assert!(CANDIDATE_ROAD_SEGMENTS.len() == CANDIDATE_ROAD_SEGMENT_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_TRIANGLES.len() == CANDIDATE_ROAD_TRIANGLE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_EDGE_SEGMENT_RANGES.len() == CANDIDATE_ROAD_EDGE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES.len() == CANDIDATE_ROAD_EDGE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_EDGE_SOURCE_WAYS.len() == CANDIDATE_ROAD_EDGE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_EDGE_SOURCE_RANGES.len() == CANDIDATE_ROAD_EDGE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_EDGE_CLASS_IDS.len() == CANDIDATE_ROAD_EDGE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_EDGE_WIDTHS_M.len() == CANDIDATE_ROAD_EDGE_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_WIDTH_TRANSITION_EDGE_PAIRS.len() == CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_WIDTH_TRANSITION_WIDTHS_M.len() == CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT);
+const _: () = assert!(CANDIDATE_ROAD_BOUNDARIES.len() == CANDIDATE_ROAD_BOUNDARY_BOUNDS.len());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RouteStage {
@@ -165,5 +187,77 @@ mod tests {
                 .stage(),
             RouteStage::Complete
         );
+    }
+
+    #[test]
+    fn candidate_site_metadata_keeps_width_classes_and_shared_way_splits() {
+        assert_eq!(SITE_HASH_HEX.len(), 64);
+        assert!(SITE_HASH_HEX
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte)));
+        assert!(CANDIDATE_ROAD_EDGE_CLASS_IDS.contains(&1));
+        assert!(CANDIDATE_ROAD_EDGE_CLASS_IDS.contains(&2));
+        assert!(CANDIDATE_ROAD_EDGE_CLASS_IDS.contains(&3));
+        assert!(CANDIDATE_ROAD_EDGE_CLASS_IDS.contains(&4));
+        assert!(CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT > 0);
+        assert!(CANDIDATE_ROAD_SEGMENTS
+            .iter()
+            .any(|segment| (segment[4] - segment[5]).abs() > 0.1));
+        for (edge_index, range) in CANDIDATE_ROAD_EDGE_SEGMENT_RANGES.iter().enumerate() {
+            let source_range = CANDIDATE_ROAD_EDGE_SOURCE_RANGES[edge_index];
+            assert_eq!(range[1] - range[0], source_range[1] - source_range[0] + 1);
+            assert!(CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES[edge_index][0]
+                < CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES[edge_index][1]);
+            match CANDIDATE_ROAD_EDGE_CLASS_IDS[edge_index] {
+                1 => assert_eq!(CANDIDATE_ROAD_EDGE_WIDTHS_M[edge_index], 4.0),
+                2 | 4 => assert_eq!(CANDIDATE_ROAD_EDGE_WIDTHS_M[edge_index], 5.0),
+                3 => assert_eq!(CANDIDATE_ROAD_EDGE_WIDTHS_M[edge_index], 6.0),
+                _ => assert_eq!(CANDIDATE_ROAD_EDGE_WIDTHS_M[edge_index], 5.0),
+            }
+        }
+        for (transition_index, pair) in CANDIDATE_ROAD_WIDTH_TRANSITION_EDGE_PAIRS
+            .iter()
+            .enumerate()
+        {
+            let first_range = CANDIDATE_ROAD_EDGE_SEGMENT_RANGES[pair[0] as usize];
+            let second_range = CANDIDATE_ROAD_EDGE_SEGMENT_RANGES[pair[1] as usize];
+            let first_segments = &CANDIDATE_ROAD_SEGMENTS[first_range[0] as usize..first_range[1] as usize];
+            let second_segments = &CANDIDATE_ROAD_SEGMENTS[second_range[0] as usize..second_range[1] as usize];
+            let endpoints = [
+                (first_segments[0][0], first_segments[0][1], first_segments[0][4]),
+                (first_segments.last().unwrap()[2], first_segments.last().unwrap()[3], first_segments.last().unwrap()[5]),
+            ];
+            let connected = second_segments.iter().flat_map(|segment| {
+                [
+                    (segment[0], segment[1], segment[4]),
+                    (segment[2], segment[3], segment[5]),
+                ]
+            }).any(|(x, z, width)| {
+                endpoints.iter().any(|(other_x, other_z, other_width)| {
+                    (x - *other_x).hypot(z - *other_z) <= 0.002
+                        && (width - *other_width).abs() <= 0.002
+                        && (width - CANDIDATE_ROAD_WIDTH_TRANSITION_WIDTHS_M[transition_index]).abs() <= 0.002
+                })
+            });
+            assert!(connected);
+        }
+    }
+
+    #[test]
+    fn objective_cursor_stays_narrow_and_ordered_across_candidate_roads() {
+        let segment = CAMPSITE_ROUTE_SEGMENTS[0];
+        let dx = segment[2] - segment[0];
+        let dz = segment[3] - segment[1];
+        let length = dx.hypot(dz);
+        let position = [
+            (segment[0] + segment[2]) * 0.5 - dz / length * (ROUTE_TRACKING_RADIUS + 0.2),
+            0.0,
+            (segment[1] + segment[3]) * 0.5 + dx / length * (ROUTE_TRACKING_RADIUS + 0.2),
+        ];
+        let mut progress = RouteProgress::default();
+        progress.advance(position);
+        assert_eq!(progress.to_packed_cursor(), 0);
+        progress.advance([segment[2], 0.0, segment[3]]);
+        assert!(progress.to_packed_cursor() > 0);
     }
 }

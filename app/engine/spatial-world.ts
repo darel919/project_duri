@@ -9,6 +9,8 @@ import {
   SPATIAL_MAX_RESIDENT_CHUNKS,
   type SpatialChunkDescriptor,
 } from './spatial-streaming'
+import { readGltfRootSiteHash } from './site-candidate'
+import { setComparisonTint } from './site-comparison'
 
 const DISTRICT_MANIFEST_URL = '/assets/district/campsite/spatial-chunks.v1.json'
 const LOAD_RADIUS_METERS = 150
@@ -35,7 +37,43 @@ interface SpatialScene {
 
 export interface SpatialWorldHandle {
   update(x: number, z: number, nowMs: number): void
+  readonly ready: Promise<void>
+  status(): SpatialWorldSnapshot
+  setDisplay(
+    visible: boolean,
+    tintColor?: number | null,
+    depthOffset?: number,
+    sourceColors?: Readonly<Record<string, number>>,
+  ): void
+  retryFailed(): void
   dispose(): void
+}
+
+export interface SpatialWorldSnapshot {
+  readonly manifestState: 'loading' | 'ready' | 'failed'
+  readonly activeChunkId: string | null
+  readonly activeOwnerId: string | null
+  readonly loadingChunkId: string | null
+  readonly residentChunkIds: readonly string[]
+  readonly failedChunkIds: readonly string[]
+  readonly chunkErrors: readonly { id: string; message: string }[]
+  readonly manifestError: string | null
+}
+
+export interface SpatialWorldOptions {
+  readonly manifestUrl?: string
+  readonly expectedSiteHash?: string
+  readonly requireManifest?: boolean
+  readonly initiallyVisible?: boolean
+  readonly baseOwner?: {
+    readonly id: string
+    readonly bounds: {
+      readonly minX: number
+      readonly minZ: number
+      readonly maxX: number
+      readonly maxZ: number
+    }
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -145,20 +183,32 @@ function getScene(document: GLTFDocument): GLTFSceneNode | undefined {
   return document.scene ?? document.scenes?.[0]
 }
 
-function loadChunk(loader: GLTFLoader, chunk: SpatialChunkDescriptor, signal: AbortSignal): Promise<SpatialChunkPayload> {
+function loadChunk(
+  loader: GLTFLoader,
+  chunk: SpatialChunkDescriptor,
+  signal: AbortSignal,
+  expectedSiteHash?: string,
+): Promise<SpatialChunkPayload> {
   return fetchSpatialChunkBytes(chunk, signal).then(async (bytes) => {
     const document = await loader.parseAsync(bytes, chunk.url.slice(0, chunk.url.lastIndexOf('/') + 1))
+    if (expectedSiteHash !== undefined && readGltfRootSiteHash(document) !== expectedSiteHash) {
+      throw new Error(`Spatial chunk site_hash does not match candidate bundle: ${chunk.id}`)
+    }
     const root = getScene(document)
     if (!root) throw new Error(`Empty spatial GLTF: ${chunk.id}`)
     return createPayload(root)
   })
 }
 
-export function createSpatialWorldHandle(scene: SpatialScene): SpatialWorldHandle {
+export function createSpatialWorldHandle(
+  scene: SpatialScene,
+  options: SpatialWorldOptions = {},
+): SpatialWorldHandle {
   const loader = new GLTFLoader()
+  const manifestUrl = options.manifestUrl ?? DISTRICT_MANIFEST_URL
   const manifestController = new AbortController()
   let manifestTimeout: ReturnType<typeof setTimeout> | null = setTimeout(
-    () => manifestController.abort(),
+    () => manifestController.abort(new Error(`Spatial chunk manifest request timed out: ${manifestUrl}`)),
     MANIFEST_TIMEOUT_MS,
   )
   let streamer: SpatialChunkStreamer<SpatialChunkPayload> | null = null
@@ -167,6 +217,17 @@ export function createSpatialWorldHandle(scene: SpatialScene): SpatialWorldHandl
   let pendingNowMs = 0
   let hasPendingPosition = false
   let disposed = false
+  let visible = options.initiallyVisible ?? true
+  let tintColor: number | null = null
+  let tintDepthOffset = 0
+  let tintSourceColors: Readonly<Record<string, number>> | undefined
+  let activeX = 0
+  let activeZ = 0
+  let hasActivePosition = false
+  let manifestState: SpatialWorldSnapshot['manifestState'] = 'loading'
+  let manifestError: string | null = null
+  const attachedRoots = new Set<GLTFSceneNode>()
+  const chunkErrors = new Map<string, string>()
 
   const clearManifestTimeout = (): void => {
     if (manifestTimeout === null) return
@@ -176,10 +237,14 @@ export function createSpatialWorldHandle(scene: SpatialScene): SpatialWorldHandl
 
   const initialize = async (): Promise<void> => {
     try {
-      const response = await fetch(DISTRICT_MANIFEST_URL, { signal: manifestController.signal })
+      const response = await fetch(manifestUrl, { signal: manifestController.signal })
       if (!response.ok) throw new Error(`Spatial chunk manifest request failed: ${response.status}`)
       const manifest = parseSpatialChunkManifestJson(await readManifestText(response))
+      if (options.expectedSiteHash !== undefined && manifest.siteHash !== options.expectedSiteHash) {
+        throw new Error('Spatial chunk manifest site_hash does not match candidate bundle')
+      }
       if (disposed || manifestController.signal.aborted) return
+      manifestState = 'ready'
       streamer = new SpatialChunkStreamer<SpatialChunkPayload>(manifest, {
         loadRadiusMeters: LOAD_RADIUS_METERS,
         retainRadiusMeters: RETAIN_RADIUS_METERS,
@@ -187,30 +252,51 @@ export function createSpatialWorldHandle(scene: SpatialScene): SpatialWorldHandl
         maxResidentChunks: SPATIAL_MAX_RESIDENT_CHUNKS,
         maxResidentBytes: MAX_RESIDENT_BYTES,
         maxChunkAssetBytes: SPATIAL_MAX_CHUNK_ASSET_BYTES,
-        loadChunk: (chunk, signal) => loadChunk(loader, chunk, signal),
-        attachChunk: (_chunk, payload) => scene.add(payload.root),
-        detachChunk: (_chunk, payload) => scene.remove(payload.root),
+        loadChunk: (chunk, signal) => loadChunk(loader, chunk, signal, options.expectedSiteHash),
+        attachChunk: (chunk, payload) => {
+          payload.root.visible = visible
+          setComparisonTint(payload.root, tintColor, tintDepthOffset, tintSourceColors)
+          scene.add(payload.root)
+          attachedRoots.add(payload.root)
+          chunkErrors.delete(chunk.id)
+        },
+        detachChunk: (_chunk, payload) => {
+          scene.remove(payload.root)
+          attachedRoots.delete(payload.root)
+        },
         disposeChunk: disposeResources,
-        onChunkError: (id, error) => console.error('Spatial chunk unavailable', id, error),
+        onChunkError: (id, error) => {
+          const message = error instanceof Error ? error.message : String(error)
+          chunkErrors.set(id, message)
+          console.error('Spatial chunk unavailable', id, error)
+        },
       })
       if (hasPendingPosition) {
         streamer.update(pendingX, pendingZ, pendingNowMs)
         hasPendingPosition = false
       }
     } catch (error) {
-      if (!disposed && !manifestController.signal.aborted) {
+      if (!disposed) {
+        manifestState = 'failed'
+        manifestError = error instanceof Error ? error.message : String(error)
         console.warn('Spatial streaming unavailable; continuing with Block 1 world', error)
+        if (options.requireManifest) throw error
       }
     } finally {
       clearManifestTimeout()
     }
   }
 
-  void initialize()
+  const ready = initialize()
+  if (!options.requireManifest) void ready.catch(() => undefined)
 
   return {
+    ready,
     update(x: number, z: number, nowMs: number): void {
       if (disposed || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(nowMs)) return
+      activeX = x
+      activeZ = z
+      hasActivePosition = true
       if (streamer) {
         streamer.update(x, z, nowMs)
         return
@@ -220,6 +306,45 @@ export function createSpatialWorldHandle(scene: SpatialScene): SpatialWorldHandl
       pendingNowMs = nowMs
       hasPendingPosition = true
     },
+    status(): SpatialWorldSnapshot {
+      const activeChunkId = hasActivePosition ? streamer?.getActiveChunkId(activeX, activeZ) ?? null : null
+      const baseOwner = options.baseOwner
+      const activeOwnerId = activeChunkId ?? (
+        hasActivePosition && baseOwner &&
+        activeX >= baseOwner.bounds.minX && activeX <= baseOwner.bounds.maxX &&
+        activeZ >= baseOwner.bounds.minZ && activeZ <= baseOwner.bounds.maxZ
+          ? baseOwner.id
+          : null
+      )
+      return {
+        manifestState,
+        activeChunkId,
+        activeOwnerId,
+        loadingChunkId: streamer?.getLoadingChunkId() ?? null,
+        residentChunkIds: streamer?.getResidentChunkIds() ?? [],
+        failedChunkIds: streamer?.getFailedChunkIds() ?? [],
+        chunkErrors: Array.from(chunkErrors, ([id, message]) => ({ id, message })),
+        manifestError,
+      }
+    },
+    setDisplay(
+      nextVisible: boolean,
+      nextTintColor?: number | null,
+      nextDepthOffset = 0,
+      nextSourceColors?: Readonly<Record<string, number>>,
+    ): void {
+      visible = nextVisible
+      if (nextTintColor !== undefined) tintColor = nextTintColor
+      tintDepthOffset = nextDepthOffset
+      tintSourceColors = nextSourceColors
+      for (const root of attachedRoots) {
+        root.visible = visible
+        setComparisonTint(root, tintColor, tintDepthOffset, tintSourceColors)
+      }
+    },
+    retryFailed(): void {
+      streamer?.retryFailed()
+    },
     dispose(): void {
       if (disposed) return
       disposed = true
@@ -227,6 +352,7 @@ export function createSpatialWorldHandle(scene: SpatialScene): SpatialWorldHandl
       manifestController.abort()
       streamer?.dispose()
       streamer = null
+      attachedRoots.clear()
       hasPendingPosition = false
     },
   }

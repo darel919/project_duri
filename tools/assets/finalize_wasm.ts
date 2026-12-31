@@ -4,7 +4,13 @@ import { spawnSync } from 'node:child_process'
 import { gzipSync } from 'node:zlib'
 
 const input = resolve('crates/sim/target/wasm32-unknown-unknown/release/project_duri_sim.wasm')
-const output = resolve('public/wasm/project_duri_sim.wasm')
+const candidate = process.argv.slice(2)
+if (candidate.length > 1 || (candidate.length === 1 && candidate[0] !== '--candidate')) {
+  throw new Error('Usage: finalize_wasm.ts [--candidate]')
+}
+const output = resolve(candidate.length === 1
+  ? 'public/assets/site-candidate/project_duri_sim.wasm'
+  : 'public/wasm/project_duri_sim.wasm')
 
 mkdirSync(dirname(output), { recursive: true })
 

@@ -8,9 +8,11 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 /* @ts-ignore */
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { loadCandidateBaseWorld } from './site-candidate'
 
 export interface Block1Assets {
   world: any | null
+  loadComparisonWorld(url: string, useReleaseLightmaps?: boolean): Promise<any>
   player: any
   monkey: any
   boss: any
@@ -38,6 +40,12 @@ export interface Block1Assets {
 }
 
 const BASE = '/assets/block1'
+
+export interface Block1AssetOptions {
+  readonly worldUrl?: string
+  readonly worldSiteHash?: string
+  readonly requireWorld?: boolean
+}
 
 type Ktx2WorkerState = 'pending' | 'disposed' | 'failed'
 
@@ -341,8 +349,16 @@ export function makeFallbackWorld(): any {
   return world
 }
 
-async function loadGltfScene(loader: any, url: string, cast: boolean, receive: boolean): Promise<any> {
-  const gltf: any = await loader.loadAsync(url)
+async function loadGltfScene(
+  loader: any,
+  url: string,
+  cast: boolean,
+  receive: boolean,
+  expectedSiteHash?: string,
+): Promise<any> {
+  const gltf: any = expectedSiteHash === undefined
+    ? await loader.loadAsync(url)
+    : await loadCandidateBaseWorld(url, expectedSiteHash, () => loader.loadAsync(url))
   const scene: any = gltf?.scene ?? gltf?.scenes?.[0] ?? null
   if (!scene) throw new Error(`Empty GLTF: ${url}`)
   const animations: any[] = Array.isArray(gltf.animations) ? gltf.animations : []
@@ -414,6 +430,7 @@ function attachLightmap(world: any, nodeName: string, texture: any): boolean {
 export async function loadBlock1Assets(
   onProgress?: (label: string, pct: number) => void,
   renderer?: any,
+  options: Block1AssetOptions = {},
 ): Promise<Block1Assets> {
   const gltfLoader: any = new GLTFLoader()
   const texLoader: any = new THREE.TextureLoader()
@@ -459,12 +476,15 @@ export async function loadBlock1Assets(
     load: () => Promise<T>,
     fallback: () => T,
     apply: (value: T) => void,
+    taskOptions: { required?: boolean; onError?: (error: unknown) => void } = {},
   ): void => {
     tasks.push(async () => {
       let value: T
       try {
         value = await load()
-      } catch {
+      } catch (error) {
+        taskOptions.onError?.(error)
+        if (taskOptions.required) throw error
         value = fallback()
       }
       apply(value)
@@ -587,23 +607,36 @@ export async function loadBlock1Assets(
   let world: any = null
   schedule(
     'block1.glb',
-    () => loadGltfScene(gltfLoader, `${BASE}/block1.glb`, false, true),
+    () => loadGltfScene(gltfLoader, options.worldUrl ?? `${BASE}/block1.glb`, false, true, options.worldSiteHash),
     () => null,
     (value) => { world = value },
+    { required: options.requireWorld === true },
   )
 
   await runBoundedAssetLoads(tasks)
 
   if (world) {
     tuneWorldMaterials(world)
-    attachLightmap(world, 'cafe_shell', cafeLightmap)
-    attachLightmap(world, 'basketball_court', courtLightmap)
+    if (options.worldSiteHash === undefined) {
+      attachLightmap(world, 'cafe_shell', cafeLightmap)
+      attachLightmap(world, 'basketball_court', courtLightmap)
+    }
+  }
+  const loadComparisonWorld = async (url: string, useReleaseLightmaps = true): Promise<any> => {
+    const comparisonWorld = await loadGltfScene(gltfLoader, url, false, true)
+    tuneWorldMaterials(comparisonWorld)
+    if (useReleaseLightmaps) {
+      attachLightmap(comparisonWorld, 'cafe_shell', cafeLightmap)
+      attachLightmap(comparisonWorld, 'basketball_court', courtLightmap)
+    }
+    return comparisonWorld
   }
 
   report('done', 100)
 
   return {
     world,
+    loadComparisonWorld,
     player: playerValue,
     monkey: monkeyValue,
     boss: bossValue,

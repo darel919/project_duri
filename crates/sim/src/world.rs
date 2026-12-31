@@ -347,12 +347,22 @@ pub fn vault_distance(position: [f32; 3], _sealed: bool) -> Option<f32> {
 }
 
 pub fn move_player(position: [f32; 3], delta: [f32; 3], sealed: bool) -> ([f32; 3], bool) {
+    move_player_with_candidate_site(position, delta, sealed, false)
+}
+
+pub(crate) fn move_player_with_candidate_site(
+    position: [f32; 3],
+    delta: [f32; 3],
+    sealed: bool,
+    candidate_site: bool,
+) -> ([f32; 3], bool) {
     let moved = move_actor(
         position,
         delta,
         collision::PLAYER_RADIUS,
         collision::PLAYER_HEIGHT,
         sealed,
+        candidate_site,
     );
     let requested_y = position[1] + delta[1];
     let grounded =
@@ -367,6 +377,7 @@ pub fn move_monkey(position: [f32; 3], target: [f32; 3], sealed: bool) -> [f32; 
         0.42,
         1.15,
         sealed,
+        false,
     )
 }
 
@@ -376,6 +387,7 @@ fn move_actor(
     radius: f32,
     height: f32,
     sealed: bool,
+    candidate_site: bool,
 ) -> [f32; 3] {
     let mut moved =
         collision::move_capsule(position, delta, delta[1], radius, height, &PROPS, &SOLIDS);
@@ -390,7 +402,17 @@ fn move_actor(
             &[COURT_GATE],
         );
     }
-    let [x, z] = constrain_to_ground_footprint(moved[0], moved[2], radius);
+    let [x, z] = if candidate_site {
+        crate::candidate_site::constrain(
+            moved[0],
+            moved[2],
+            radius,
+            [position[0], position[2]],
+            delta[0].hypot(delta[2]),
+        )
+    } else {
+        constrain_to_ground_footprint(moved[0], moved[2], radius)
+    };
     [x, moved[1].max(GROUND_HEIGHT), z]
 }
 

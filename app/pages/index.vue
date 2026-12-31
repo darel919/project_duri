@@ -5,6 +5,20 @@
       <div v-if="spriteSvg" class="pd-sprite-holder" v-html="spriteSvg"></div>
     </ClientOnly>
     <div v-if="debugEnabled" id="pd-debug" ref="debugRef" class="pd-debug"></div>
+    <SiteComparisonPanel
+      v-if="candidateMode"
+      :view="siteGeometryView"
+      :site-hash="candidateSiteHash"
+      :ledger="candidateLedger"
+      :ledger-error="candidateLedgerError"
+      :candidate-error="candidateLoadError"
+      :current-world-error="siteComparisonStatus.currentWorldError"
+      :legacy-status="siteComparisonStatus.legacyStatus"
+      :candidate-runtime="siteComparisonStatus.candidateRuntime"
+      :current-runtime="siteComparisonStatus.currentRuntime"
+      @view-change="changeSiteGeometryView"
+      @retry-failed="retryCandidateChunks"
+    />
 
     <GameHud
       v-if="started"
@@ -35,6 +49,7 @@
       <button v-if="loadFailed" type="button" class="pd-reload-btn" @click="reloadGame">
         {{ STRINGS.reloadGame }}
       </button>
+      <p v-if="loadFailed && loadErrorDetail" class="pd-load-error-detail" role="alert">{{ loadErrorDetail }}</p>
     </div>
 
     <div v-if="!started && !loading" class="pd-overlay">
@@ -91,13 +106,18 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { initSim } from '../engine/bridge'
 import type { SimBridge } from '../engine/bridge'
-import { loadSave, resetSaveStorage, writeSave } from '../engine/save'
+import { createDefaultSave, loadSave, resetSaveStorage, writeSave } from '../engine/save'
 import type { SaveState } from '../engine/save'
 import { createRenderer } from '../engine/renderer'
 import { loadBlock1Assets } from '../engine/assets'
 import { WorldSync } from '../engine/sync'
 import { createSpatialWorldHandle } from '../engine/spatial-world'
-import type { SpatialWorldHandle } from '../engine/spatial-world'
+import type { SpatialWorldSnapshot } from '../engine/spatial-world'
+import { RELEASE_SITE_WASM_URL, loadCandidateSiteLedger, loadCandidateSiteManifest } from '../engine/site-candidate'
+import type { CandidateSiteManifest, SiteLedgerReport } from '../engine/site-candidate'
+import type { SiteGeometryView } from '../engine/site-comparison'
+import { createSiteComparisonRuntime } from '../engine/site-comparison-runtime'
+import type { SiteComparisonRuntimeSnapshot } from '../engine/site-comparison-runtime'
 import { createPointerController } from '../engine/pointer'
 import { createLoop } from '../engine/loop'
 import { GameAudio } from '../engine/audio'
@@ -105,6 +125,7 @@ import { createDebugOverlay, createDebugTimingRecorder } from '../engine/debug'
 import type { DebugTimingRecorder } from '../engine/debug'
 import { STRINGS } from '../utils/strings'
 import GameHud from '../components/GameHud.vue'
+import SiteComparisonPanel from '../components/SiteComparisonPanel.vue'
 import type { HudView, MetaView } from '../components/GameHud.vue'
 import ShopModal from '../components/ShopModal.vue'
 import PauseModal from '../components/PauseModal.vue'
@@ -117,6 +138,7 @@ const canvasRef = ref<HTMLCanvasElement | null>(null)
 const debugRef = ref<HTMLElement | null>(null)
 const loading = ref(true)
 const loadFailed = ref(false)
+const loadErrorDetail = ref('')
 const loadPct = ref(0)
 const loadLabel = ref<string>(STRINGS.loading)
 const started = ref(false)
@@ -129,6 +151,28 @@ const contextLost = ref(false)
 const victory = ref(false)
 const victoryDismissed = ref(false)
 const debugEnabled = ref(false)
+const candidateMode = ref(false)
+const siteGeometryView = ref<SiteGeometryView>('candidate')
+const candidateSiteHash = ref('')
+const candidateLedger = ref<SiteLedgerReport | null>(null)
+const candidateLedgerError = ref<string | null>(null)
+const candidateLoadError = ref<string | null>(null)
+const emptySpatialWorldStatus: SpatialWorldSnapshot = {
+  manifestState: 'loading',
+  activeChunkId: null,
+  activeOwnerId: null,
+  loadingChunkId: null,
+  residentChunkIds: [],
+  failedChunkIds: [],
+  chunkErrors: [],
+  manifestError: null,
+}
+const siteComparisonStatus = ref<SiteComparisonRuntimeSnapshot>({
+  candidateRuntime: emptySpatialWorldStatus,
+  currentRuntime: emptySpatialWorldStatus,
+  currentWorldError: null,
+  legacyStatus: null,
+})
 let debugTimingRecorder: DebugTimingRecorder | null = null
 const saveState = ref<SaveState>(loadSave())
 
@@ -165,7 +209,10 @@ const staminaMax = computed(() => ((meta.upgradesMask & 16) !== 0 ? 150 : 100))
 let bridge: SimBridge | null = null
 let rendererHandle: any = null
 let syncHandle: any = null
-let spatialWorldHandle: SpatialWorldHandle | null = null
+let spatialWorldHandle: ReturnType<typeof createSpatialWorldHandle> | null = null
+let siteComparisonRuntime: ReturnType<typeof createSiteComparisonRuntime> | null = null
+let candidateSiteManifest: CandidateSiteManifest | null = null
+let siteStatusPollMs = 0
 let audioHandle: any = null
 let pointerHandle: any = null
 let loopHandle: any = null
@@ -232,6 +279,10 @@ function makeWriter(activeBridge: SimBridge): any {
 }
 
 function queueSaveWrite(snapshot: SaveState): void {
+  if (candidateMode.value) {
+    pendingSaveWrite = null
+    return
+  }
   pendingSaveWrite = { ...snapshot }
   if (saveWriteTimer !== null) return
   saveWriteTimer = setTimeout(() => {
@@ -247,7 +298,7 @@ function flushPendingSaveWrite(): void {
   saveWriteTimer = null
   const pending = pendingSaveWrite
   pendingSaveWrite = null
-  if (pending) writeSave(pending)
+  if (pending && !candidateMode.value) writeSave(pending)
 }
 
 function cancelPendingSaveWrite(): void {
@@ -483,8 +534,12 @@ function resetAll(): void {
   if (!bridge) return
   cancelPendingSaveWrite()
   bridge.resetSave()
-  resetSaveStorage()
-  saveState.value = loadSave()
+  if (candidateMode.value) {
+    saveState.value = createDefaultSave()
+  } else {
+    resetSaveStorage()
+    saveState.value = loadSave()
+  }
   bridge.applySave(saveState.value)
   try {
     rendererHandle?.setGraphicsMode?.(saveState.value.graphicsMode)
@@ -539,10 +594,53 @@ function onResize(): void {
   }
 }
 
+function refreshSiteComparisonStatus(): void {
+  if (siteComparisonRuntime) siteComparisonStatus.value = siteComparisonRuntime.snapshot()
+}
+
+async function changeSiteGeometryView(view: SiteGeometryView): Promise<void> {
+  if (!candidateMode.value) return
+  siteGeometryView.value = view
+  await siteComparisonRuntime?.setView(view)
+  refreshSiteComparisonStatus()
+}
+
+function retryCandidateChunks(): void {
+  siteComparisonRuntime?.retryCandidateChunks()
+  refreshSiteComparisonStatus()
+}
+
 async function boot(): Promise<void> {
   try {
     loadLabel.value = STRINGS.loading
-    bridge = await initSim('/wasm/project_duri_sim.wasm')
+    candidateLoadError.value = null
+    candidateSiteManifest = candidateMode.value ? await loadCandidateSiteManifest() : null
+    if (candidateSiteManifest) {
+      saveState.value = {
+        ...createDefaultSave(),
+        graphicsMode: saveState.value.graphicsMode,
+        audioEnabled: saveState.value.audioEnabled,
+      }
+      candidateSiteHash.value = candidateSiteManifest.siteHash
+      void loadCandidateSiteLedger(candidateSiteManifest.ledgerUrl, candidateSiteManifest.siteHash).then(
+        (ledger) => {
+          candidateLedger.value = ledger
+          candidateLedgerError.value = null
+        },
+        (error: unknown) => {
+          candidateLedgerError.value = error instanceof Error ? error.message : String(error)
+        },
+      )
+      bridge = await initSim(candidateSiteManifest.wasmUrl, {
+        candidateSiteId: 1,
+        expectedSiteHash: candidateSiteManifest.siteHash,
+      })
+      if (bridge.siteHash !== candidateSiteManifest.siteHash) {
+        throw new Error('Candidate WASM site hash does not match the candidate manifest')
+      }
+    } else {
+      bridge = await initSim(RELEASE_SITE_WASM_URL)
+    }
     bridge.applySave(saveState.value)
     const canvas = canvasRef.value
     if (!canvas) throw new Error('Game canvas is missing.')
@@ -556,10 +654,16 @@ async function boot(): Promise<void> {
         clearInput()
       },
     })
-    const assets: any = await loadBlock1Assets((label: string, pct: number) => {
+    const assets = await loadBlock1Assets((label: string, pct: number) => {
       loadLabel.value = label || STRINGS.loading
       loadPct.value = Math.max(0, Math.min(100, Math.round(pct)))
-    }, rendererHandle.renderer)
+    }, rendererHandle.renderer, candidateSiteManifest
+      ? {
+          worldUrl: candidateSiteManifest.worldUrl,
+          worldSiteHash: candidateSiteManifest.siteHash,
+          requireWorld: true,
+        }
+      : {})
     loadPct.value = 85
 
     try {
@@ -576,7 +680,31 @@ async function boot(): Promise<void> {
     }
 
     syncHandle = new WorldSync(rendererHandle, assets)
-    spatialWorldHandle = createSpatialWorldHandle(rendererHandle.scene)
+    if (candidateSiteManifest) {
+      const candidateSpatialWorld = createSpatialWorldHandle(rendererHandle.scene, {
+        manifestUrl: candidateSiteManifest.chunkManifestUrl,
+        expectedSiteHash: candidateSiteManifest.siteHash,
+        requireManifest: true,
+        initiallyVisible: true,
+        baseOwner: {
+          id: 'block1',
+          bounds: { minX: -30, minZ: -90, maxX: 160, maxZ: 30 },
+        },
+      })
+      await candidateSpatialWorld.ready
+      siteComparisonRuntime = createSiteComparisonRuntime({
+        scene: rendererHandle.scene,
+        candidateWorld: assets.world,
+        candidateSpatialWorld,
+        loadWorld: assets.loadComparisonWorld,
+        makeFallbackWorld: assets.makeFallbackWorld,
+        setCandidateWorldVisible: (visible) => syncHandle?.setWorldVisible?.(visible),
+      })
+      await siteComparisonRuntime.setView(siteGeometryView.value)
+      refreshSiteComparisonStatus()
+    } else {
+      spatialWorldHandle = createSpatialWorldHandle(rendererHandle.scene)
+    }
 
     audioHandle = new GameAudio()
     try {
@@ -616,7 +744,11 @@ async function boot(): Promise<void> {
         try {
           const transforms = bridge.transforms
           if (!transforms || transforms.length < 14) return
-          spatialWorldHandle?.update(transforms[0] ?? 0, transforms[2] ?? 0, now)
+          if (candidateMode.value) {
+            siteComparisonRuntime?.update(transforms[0] ?? 0, transforms[2] ?? 0, now)
+          } else {
+            spatialWorldHandle?.update(transforms[0] ?? 0, transforms[2] ?? 0, now)
+          }
           audioHandle?.setListenerTransform?.(
             transforms[8] ?? 0,
             transforms[9] ?? 0,
@@ -645,6 +777,10 @@ async function boot(): Promise<void> {
         if (now - lastPollMs >= 100) {
           pollHud()
           lastPollMs = now
+        }
+        if (candidateMode.value && now - siteStatusPollMs >= 500) {
+          refreshSiteComparisonStatus()
+          siteStatusPollMs = now
         }
         bridge?.drainSfx?.((event: { id: number; x: number; y: number; z: number }) => {
           try {
@@ -702,6 +838,8 @@ async function boot(): Promise<void> {
     console.error(error)
     loadFailed.value = true
     loadLabel.value = STRINGS.loadFailed
+    loadErrorDetail.value = error instanceof Error ? error.message : String(error)
+    if (candidateMode.value) candidateLoadError.value = loadErrorDetail.value
   }
 }
 
@@ -715,6 +853,8 @@ onMounted(() => {
   saveState.value = loadSave()
   const query = new URLSearchParams(window.location.search)
   debugEnabled.value = query.get('debug') === '1'
+  candidateMode.value = query.get('site') === 'candidate'
+  if (candidateMode.value) siteGeometryView.value = 'candidate'
   debugTimingRecorder = debugEnabled.value && query.get('timing') === '1' ? createDebugTimingRecorder() : null
   rotateQuery = window.matchMedia('(orientation: portrait) and (pointer: coarse)')
   applyRotate()
@@ -745,6 +885,8 @@ onUnmounted(() => {
   if (rotateQuery) rotateQuery.removeEventListener('change', applyRotate)
   spatialWorldHandle?.dispose()
   spatialWorldHandle = null
+  siteComparisonRuntime?.dispose()
+  siteComparisonRuntime = null
   try {
     syncHandle?.dispose?.()
   } catch {

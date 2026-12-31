@@ -2,6 +2,7 @@ mod audio;
 mod boss;
 mod cafe;
 mod campsite_route;
+mod candidate_site;
 pub mod collision;
 mod economy;
 mod monkey;
@@ -53,6 +54,7 @@ struct Sim {
     arena_attacks: boss::ArenaAttacks,
     coconut_cooldown: f32,
     route_progress: RouteProgress,
+    candidate_site: bool,
 }
 
 thread_local! {
@@ -86,6 +88,7 @@ impl Sim {
             arena_attacks: boss::ArenaAttacks::default(),
             coconut_cooldown: 0.0,
             route_progress: RouteProgress::default(),
+            candidate_site: false,
         }
     }
 
@@ -213,7 +216,12 @@ impl Sim {
 
     fn move_player(&mut self, input: InputState, edges: u32) {
         let delta = self.player.controls(input, edges, self.economy.upgrades);
-        let (pos, grounded) = world::move_player(self.player.pos, delta, self.boss.sealed());
+        let (pos, grounded) = world::move_player_with_candidate_site(
+            self.player.pos,
+            delta,
+            self.boss.sealed(),
+            self.candidate_site,
+        );
         self.player.moved(pos, grounded);
         self.footstep = (self.footstep - STEP_DT).max(0.0);
         if grounded && self.player.speed > 0.0 && self.footstep == 0.0 {
@@ -374,13 +382,37 @@ pub extern "C" fn sim_get_route_cursor() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn set_candidate_site(enabled: u32) {
+    SIM.with(|sim| sim.borrow_mut().candidate_site = enabled != 0);
+}
+
+#[no_mangle]
+pub extern "C" fn site_hash_ptr() -> *const u8 {
+    campsite_route::SITE_HASH_HEX.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn candidate_site_contains(x: f32, z: f32, radius: f32) -> u32 {
+    u32::from(candidate_site::road_contains(x, z, radius))
+}
+
+#[no_mangle]
+pub extern "C" fn candidate_walkable_contains(x: f32, z: f32, radius: f32) -> u32 {
+    u32::from(candidate_site::walkable_contains(x, z, radius))
+}
+
+#[no_mangle]
 pub extern "C" fn sim_reset_save() {
-    let (seed, cursor) = SIM.with(|sim| {
+    let (seed, cursor, candidate_site) = SIM.with(|sim| {
         let sim = sim.borrow();
-        (sim.seed, sim.audio.cursor)
+        (sim.seed, sim.audio.cursor, sim.candidate_site)
     });
     sim_init(seed);
-    SIM.with(|sim| sim.borrow_mut().audio.cursor = cursor);
+    SIM.with(|sim| {
+        let mut sim = sim.borrow_mut();
+        sim.audio.cursor = cursor;
+        sim.candidate_site = candidate_site;
+    });
 }
 
 macro_rules! pointer {
@@ -527,12 +559,27 @@ mod tests {
     #[test]
     fn reset_save_clears_route_cursor() {
         sim_init(1);
+        set_candidate_site(1);
         sim_apply_save(0, 0, (1_u32 << 8 | 128) << 6, 0, 0);
         assert_ne!(sim_get_route_cursor(), 0);
 
         sim_reset_save();
 
         assert_eq!(sim_get_route_cursor(), 0);
+        assert!(SIM.with(|sim| sim.borrow().candidate_site));
+        set_candidate_site(0);
+    }
+
+    #[test]
+    fn candidate_site_toggle_does_not_rewrite_ordered_route_progress() {
+        let mut sim = Sim::new(0);
+        let segment = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS[0];
+        sim.route_progress.advance([segment[2], 0.0, segment[3]]);
+        let route_cursor = sim.route_progress.to_packed_cursor();
+        sim.candidate_site = true;
+        assert_eq!(sim.route_progress.to_packed_cursor(), route_cursor);
+        sim.candidate_site = false;
+        assert_eq!(sim.route_progress.to_packed_cursor(), route_cursor);
     }
 
     #[test]

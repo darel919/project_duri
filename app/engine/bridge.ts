@@ -11,6 +11,8 @@ const sfxEventBytes = 16
 type SimExports = {
   memory: WebAssembly.Memory
   sim_init(seed: number): void
+  set_candidate_site?: (siteId: number) => void
+  site_hash_ptr?: () => number
   sim_step(dt: number): number
   sim_buy_upgrade(bit: number): number
   sim_apply_save(banked: number, totalBanked: number, upgradesMask: number, bounties: number, bossDefeated: number): void
@@ -38,6 +40,7 @@ type Views = {
 
 export type SfxEvent = { id: number; x: number; y: number; z: number }
 export type SimBridge = {
+  readonly siteHash: string | null
   readonly input: DataView
   readonly hud: DataView
   readonly meta: DataView
@@ -52,6 +55,11 @@ export type SimBridge = {
   getRouteCursor(): RouteCursor | null
   resetSave(): void
   drainSfx(cb: (event: SfxEvent) => void): void
+}
+
+export interface SimInitOptions {
+  readonly candidateSiteId?: number
+  readonly expectedSiteHash?: string
 }
 
 function buildViews(exports: SimExports): Views {
@@ -75,7 +83,10 @@ function decodeRouteCursor(packed: number): RouteCursor | null {
   return { segmentIndex, fraction }
 }
 
-export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<SimBridge> {
+export async function initSim(
+  wasmUrl = '/wasm/project_duri_sim.wasm',
+  options: SimInitOptions = {},
+): Promise<SimBridge> {
   const response = await fetch(wasmUrl)
   if (!response.ok) throw new Error(`Simulation WASM request failed (${response.status})`)
   const mime = response.headers.get('content-type')?.split(';')[0]?.trim()
@@ -83,6 +94,23 @@ export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<
     ? await WebAssembly.instantiateStreaming(response, {})
     : await WebAssembly.instantiate(await response.arrayBuffer(), {})
   const exports = instance.exports as unknown as SimExports
+  let siteHash: string | null = null
+  if (options.expectedSiteHash !== undefined) {
+    if (!/^[0-9a-f]{64}$/.test(options.expectedSiteHash)) throw new Error('Candidate site hash is invalid')
+    if (typeof exports.site_hash_ptr !== 'function') throw new Error('Candidate WASM is missing site_hash_ptr()')
+    if (typeof exports.set_candidate_site !== 'function') throw new Error('Candidate WASM is missing set_candidate_site()')
+    const pointer = exports.site_hash_ptr()
+    if (!Number.isSafeInteger(pointer) || pointer < 0 || pointer + 64 > exports.memory.buffer.byteLength) {
+      throw new Error('Candidate WASM site hash pointer is outside exported memory')
+    }
+    const bytes = new Uint8Array(exports.memory.buffer, pointer, 64)
+    siteHash = String.fromCharCode(...bytes)
+    if (!/^[0-9a-f]{64}$/.test(siteHash)) throw new Error('Candidate WASM site hash is not 64 lowercase hexadecimal bytes')
+    if (siteHash !== options.expectedSiteHash) throw new Error('Candidate WASM site hash does not match its manifest')
+    const siteId = options.candidateSiteId ?? 1
+    if (!Number.isSafeInteger(siteId) || siteId < 0 || siteId > 0xffffffff) throw new Error('Candidate site ID is invalid')
+    exports.set_candidate_site(siteId >>> 0)
+  }
   exports.sim_init(0)
   let views = buildViews(exports)
   let sfxReadCursor = exports.sim_sfx_write_idx() >>> 0
@@ -92,6 +120,7 @@ export async function initSim(wasmUrl = '/wasm/project_duri_sim.wasm'): Promise<
     }
   }
   return {
+    siteHash,
     get input() {
       ensureViews()
       return views.input

@@ -18,6 +18,15 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 from geo_to_local import ORIGIN_LAT, ORIGIN_LON, wgs84_to_local_xz
 from gltf_builder import GlbBuilder, MeshData, PbrMaterial
 from site_geometry import clip_segment
+from site_candidate_roads import (
+    BLOCK1_OWNERSHIP_BOUNDS,
+    ROAD_SURFACE_Y as CANDIDATE_ROAD_SURFACE_Y,
+    RoadRenderPlan,
+    compile_road_render_plan,
+    partition_triangle,
+    road_ledger_records,
+    triangle_area,
+)
 
 
 SOURCE_PATH = REPO_ROOT / "tools" / "data" / "block1-geospatial-reference.geojson"
@@ -25,7 +34,9 @@ FOOTPRINTS_PATH = REPO_ROOT / "docs" / "evidence" / "block1-route" / "footprints
 WORLDCOVER_PATH = REPO_ROOT / "docs" / "evidence" / "block1-route" / "worldcover-cells.geojson"
 BLOCK1_MANIFEST_PATH = REPO_ROOT / "public" / "assets" / "block1" / "manifest.json"
 OUTPUT_ROOT = REPO_ROOT / "public" / "assets" / "district" / "campsite"
+CANDIDATE_OUTPUT_ROOT = REPO_ROOT / "public" / "assets" / "site-candidate"
 OUTPUT_URL_PREFIX = "/assets/district/campsite/chunks"
+CANDIDATE_OUTPUT_URL_PREFIX = "/assets/site-candidate/chunks"
 MANIFEST_NAME = "spatial-chunks.v1.json"
 COORDINATE_FRAME = "three-y-up-x-east-z-south"
 CHUNK_SIZE_METERS = 256.0
@@ -38,6 +49,7 @@ BLOCK1_EXCLUSION_MARGIN_METERS = 0.1
 RESIDENT_OVERHEAD_BYTES = 256 * 1024
 RESIDENT_MULTIPLIER = 4
 MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_LEDGER_BYTES = 2 * 1024 * 1024
 MAX_CHUNK_COUNT = 4096
 MAX_CHUNK_ASSET_BYTES = 6 * 1024 * 1024
 MAX_CHUNK_RESIDENT_BYTES = 96 * 1024 * 1024
@@ -555,7 +567,7 @@ def read_block1_bounds() -> Rect:
     return block1
 
 
-def patch_glb_metadata(path: Path, source_metadata: dict) -> None:
+def patch_glb_metadata(path: Path, source_metadata: dict, site_hash: str | None = None) -> None:
     contents = path.read_bytes()
     if len(contents) < 28:
         raise ValueError(f"GLB is too small: {path.name}")
@@ -575,6 +587,8 @@ def patch_glb_metadata(path: Path, source_metadata: dict) -> None:
     document = json.loads(contents[json_start:json_end].decode("utf-8"))
     document["asset"]["copyright"] = "© OpenStreetMap contributors (ODbL-1.0); © ESA WorldCover project 2021 (CC BY 4.0)"
     document["asset"]["extras"] = source_metadata
+    if site_hash is not None:
+        document["extras"] = {"site_hash": site_hash}
     json_chunk = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     json_chunk += b" " * ((-len(json_chunk)) % 4)
     binary_chunk = contents[bin_start:bin_end]
@@ -585,6 +599,222 @@ def patch_glb_metadata(path: Path, source_metadata: dict) -> None:
     output.extend(struct.pack("<II", len(binary_chunk), 0x004E4942))
     output.extend(binary_chunk)
     path.write_bytes(output)
+
+
+def read_glb_document(path: Path) -> dict:
+    contents = path.read_bytes()
+    if len(contents) < 28:
+        raise ValueError(f"GLB is too small: {path.name}")
+    magic, version, total_length = struct.unpack_from("<III", contents, 0)
+    json_length, json_type = struct.unpack_from("<II", contents, 12)
+    if magic != 0x46546C67 or version != 2 or total_length != len(contents) or json_type != 0x4E4F534A:
+        raise ValueError(f"invalid GLB header: {path.name}")
+    json_end = 20 + json_length
+    if json_end + 8 > len(contents):
+        raise ValueError(f"invalid GLB JSON chunk length: {path.name}")
+    document = json.loads(contents[20:json_end].decode("utf-8"))
+    if not isinstance(document, dict):
+        raise ValueError(f"GLB JSON root is invalid: {path.name}")
+    return document
+
+
+def candidate_block1_ledger_features() -> list[dict]:
+    bounds = {
+        "minX": BLOCK1_OWNERSHIP_BOUNDS[0],
+        "maxX": BLOCK1_OWNERSHIP_BOUNDS[1],
+        "minZ": BLOCK1_OWNERSHIP_BOUNDS[2],
+        "maxZ": BLOCK1_OWNERSHIP_BOUNDS[3],
+    }
+    definitions = (
+        ("cafe-spawn-respawn", "gameplay_anchor", "Locked gameplay spawn and respawn coordinate retained at local origin", 0),
+        ("cafe-shell", "hero_landmark", "Existing PRD cafe shell geometry and placement retained", 0),
+        ("cafe-veranda", "hero_landmark", "Existing PRD veranda geometry and placement retained", 0),
+        ("basketball-court-apron", "hero_landmark", "Existing PRD court apron geometry and placement retained", 0),
+        ("basketball-court-playing-marks", "hero_landmark", "Existing 28 m by 15 m playing marks retained at the locked court anchor", 378),
+        ("basketball-court-hoops", "hero_landmark", "Existing gameplay hoop positions retained", 0),
+        ("basketball-court-fence-and-gate", "hero_landmark", "Existing court fence and dynamic gate opening retained", 0),
+    )
+    return [
+        {
+            "id": identifier,
+            "feature_type": feature_type,
+            "source": "PRD and existing Block 1 gameplay geometry",
+            "source_way": None,
+            "source_range": None,
+            "owner": ["block1"],
+            "status": "visible",
+            "reason": reason,
+            "width_m": None,
+            "width_source": None,
+            "clip_bounds": {"block1_owner_xz_m": bounds},
+            "unknowns": ["elevation", "site_geometry_accuracy"],
+            "elevation_status": "unknown",
+            "triangles": {"rendered": triangle_count},
+        }
+        for identifier, feature_type, reason, triangle_count in definitions
+    ]
+
+
+def candidate_world_entry(output_root: Path, site_hash: str) -> dict:
+    path = output_root / "block1.glb"
+    if not path.is_file():
+        raise ValueError("candidate Block 1 GLB is missing; build_world.py --candidate must run first")
+    document = read_glb_document(path)
+    extras = document.get("extras")
+    if not isinstance(extras, dict) or extras.get("site_hash") != site_hash:
+        raise ValueError("candidate Block 1 GLB has a mismatched root extras.site_hash")
+    bounds = {
+        "minX": BLOCK1_OWNERSHIP_BOUNDS[0],
+        "maxX": BLOCK1_OWNERSHIP_BOUNDS[1],
+        "minZ": BLOCK1_OWNERSHIP_BOUNDS[2],
+        "maxZ": BLOCK1_OWNERSHIP_BOUNDS[3],
+    }
+    return {
+        "id": "block1",
+        "file": "public/assets/site-candidate/block1.glb",
+        "url": "/assets/site-candidate/block1.glb",
+        "assetBytes": path.stat().st_size,
+        "bounds": bounds,
+        "site_hash": site_hash,
+    }
+
+
+def polygon_ownership_ledger_feature(
+    identifier: str,
+    feature_type: str,
+    source: str,
+    source_way: int | None,
+    source_triangles: list[Triangle2],
+    unknowns: list[str],
+) -> dict:
+    block1_triangles: list[Triangle2] = []
+    district_triangles: list[Triangle2] = []
+    for triangle in source_triangles:
+        block1_part, district_part = partition_triangle(triangle)
+        block1_triangles.extend(block1_part)
+        district_triangles.extend(district_part)
+    source_area = sum(triangle_area(triangle) for triangle in source_triangles)
+    block1_area = sum(triangle_area(triangle) for triangle in block1_triangles)
+    district_area = sum(triangle_area(triangle) for triangle in district_triangles)
+    if district_area <= ROAD_TRIANGLE_AREA_EPSILON:
+        status = "excluded"
+        owners = []
+        reason = "source polygon is fully inside the Block 1 owner bounds"
+    elif block1_area > ROAD_TRIANGLE_AREA_EPSILON:
+        status = "clipped"
+        owners = ["district_chunks"]
+        reason = "source polygon is clipped at the exact Block 1 ownership seam"
+    else:
+        status = "visible"
+        owners = ["district_chunks"]
+        reason = "source polygon is rendered by district chunks outside Block 1"
+    return {
+        "id": identifier,
+        "feature_type": feature_type,
+        "source": source,
+        "source_way": source_way,
+        "source_range": None,
+        "owner": owners,
+        "status": status,
+        "reason": reason,
+        "width_m": None,
+        "width_source": None,
+        "clip_bounds": {
+            "block1_owner_xz_m": {
+                "minX": BLOCK1_OWNERSHIP_BOUNDS[0],
+                "maxX": BLOCK1_OWNERSHIP_BOUNDS[1],
+                "minZ": BLOCK1_OWNERSHIP_BOUNDS[2],
+                "maxZ": BLOCK1_OWNERSHIP_BOUNDS[3],
+            },
+            "district_owner": "outside_block1_owner_xz_m",
+        },
+        "unknowns": unknowns,
+        "elevation_status": "unknown",
+        "triangles": {
+            "source": len(source_triangles),
+            "block1": len(block1_triangles),
+            "district": len(district_triangles),
+        },
+        "area_m2": {
+            "source": round(source_area, 6),
+            "block1": round(block1_area, 6),
+            "district": round(district_area, 6),
+        },
+    }
+
+
+def candidate_ledger(
+    road_plan: RoadRenderPlan,
+    buildings: list[MappedBuilding],
+    ground_cover_cells: list[GroundCoverCell],
+    output_root: Path,
+    source_metadata: dict,
+) -> dict:
+    road_features, width_mismatches, road_omissions = road_ledger_records(road_plan)
+    features = candidate_block1_ledger_features() + road_features
+    for building in buildings:
+        features.append(polygon_ownership_ledger_feature(
+            f"osm-building-{building.osm_id}",
+            "building_footprint",
+            "OpenStreetMap",
+            building.osm_id,
+            triangulate_polygon(building.ring),
+            ["elevation", "building_height", "building_materials"],
+        ))
+    for cell in ground_cover_cells:
+        features.append(polygon_ownership_ledger_feature(
+            cell.identifier,
+            "ground_cover_cell",
+            "ESA WorldCover",
+            None,
+            triangulate_polygon(cell.ring),
+            ["elevation", "individual_vegetation_placement"],
+        ))
+    features.sort(key=lambda feature: (str(feature["feature_type"]), str(feature["id"])))
+    omissions = [
+        {
+            "id": "legacy-synthetic-diagonal-road",
+            "source": "legacy Block 1 generator",
+            "reason": "the shared compiled road union owns the candidate road surface",
+        },
+        *road_omissions,
+    ]
+    return {
+        "schema_version": 1,
+        "site_hash": road_plan.site_hash,
+        "coordinate_frame": road_plan.coordinate_frame,
+        "ownership": {
+            "block1": {
+                "bounds_xz_m": {
+                    "minX": BLOCK1_OWNERSHIP_BOUNDS[0],
+                    "maxX": BLOCK1_OWNERSHIP_BOUNDS[1],
+                    "minZ": BLOCK1_OWNERSHIP_BOUNDS[2],
+                    "maxZ": BLOCK1_OWNERSHIP_BOUNDS[3],
+                },
+                "surface_y_m": CANDIDATE_ROAD_SURFACE_Y,
+            },
+            "district_chunks": "outside_block1_owner_xz_m",
+            "seam_contact": "shared boundary is allowed; positive-area overlap is rejected",
+        },
+        "sources": [
+            {
+                "name": "shared OSM road compiler",
+                "coordinate_frame": road_plan.coordinate_frame,
+                "site_hash": road_plan.site_hash,
+            },
+            source_metadata["evidenceSources"]["openStreetMapFootprints"],
+            source_metadata["evidenceSources"]["esaWorldCover"],
+        ],
+        "width_mismatches": width_mismatches,
+        "elevation": {
+            "status": "unknown",
+            "road_surface_y_modeling_baseline_m": CANDIDATE_ROAD_SURFACE_Y,
+            "ground_surface_y_modeling_baseline_m": GROUND_COVER_Y,
+            "building_base_y_modeling_baseline_m": BUILDING_BASE_Y,
+        },
+        "features": features,
+        "omissions": omissions,
+    }
 
 
 def mesh_bounds(mesh: MeshData) -> dict[str, float]:
@@ -625,9 +855,27 @@ def validate_wall_clearance(triangles: list[Triangle3], block1: Rect, building_i
                 raise ValueError(f"generated building wall crosses the legacy Block 1 world bounds: {building_id}")
 
 
-def validate_manifest(manifest: dict) -> None:
+def validate_manifest(manifest: dict, candidate: bool = False) -> None:
     if manifest.get("version") != 1 or manifest.get("coordinateFrame") != COORDINATE_FRAME:
         raise ValueError("generated spatial manifest has an unsupported schema")
+    if candidate:
+        site_hash = manifest.get("site_hash")
+        if not isinstance(site_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", site_hash):
+            raise ValueError("candidate manifest has an invalid site_hash")
+        world = manifest.get("world")
+        if not isinstance(world, list) or len(world) != 1:
+            raise ValueError("candidate manifest must contain one Block 1 world entry")
+        world_entry = world[0]
+        if (
+            not isinstance(world_entry, dict)
+            or world_entry.get("id") != "block1"
+            or world_entry.get("url") != "/assets/site-candidate/block1.glb"
+            or not isinstance(world_entry.get("assetBytes"), int)
+            or world_entry.get("site_hash") != site_hash
+        ):
+            raise ValueError("candidate manifest has an invalid Block 1 world entry")
+        if manifest.get("ledger_url") != "/assets/site-candidate/ledger.json":
+            raise ValueError("candidate manifest has an invalid ledger URL")
     origin = manifest.get("originWgs84", {})
     if origin != {"lat": ORIGIN_LAT, "lon": ORIGIN_LON}:
         raise ValueError("generated spatial manifest origin is inconsistent")
@@ -641,7 +889,8 @@ def validate_manifest(manifest: dict) -> None:
         bounds = chunk.get("bounds", {})
         if not isinstance(identifier, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}", identifier) or identifier in identifiers:
             raise ValueError(f"generated chunk has an invalid or duplicate id: {identifier}")
-        if not isinstance(url, str) or not url.startswith("/assets/") or not url.endswith(".glb") or len(url) > 256 or "\\" in url or "?" in url or "#" in url:
+        required_prefix = CANDIDATE_OUTPUT_URL_PREFIX if candidate else "/assets/"
+        if not isinstance(url, str) or not url.startswith(required_prefix) or not url.endswith(".glb") or len(url) > 256 or "\\" in url or "?" in url or "#" in url:
             raise ValueError(f"generated chunk has an invalid URL: {identifier}")
         if any(segment in (".", "..") for segment in url.split("/")):
             raise ValueError(f"generated chunk URL traverses a directory: {identifier}")
@@ -788,6 +1037,8 @@ def route_source_metadata(
 
 
 def build(args: argparse.Namespace) -> dict:
+    candidate = bool(getattr(args, "candidate", False))
+    road_plan = compile_road_render_plan() if candidate else None
     source = read_json(SOURCE_PATH)
     footprints_document = read_json(FOOTPRINTS_PATH)
     worldcover_document = read_json(WORLDCOVER_PATH)
@@ -811,15 +1062,20 @@ def build(args: argparse.Namespace) -> dict:
         raise ValueError("court approach has no unique road geometry beyond the Cafe-Gate 3 route")
     corridor_paths = [route_points[0], unique_approach_points]
     route_geometry_length = sum(line_length(points) for points in corridor_paths)
-    triangles: list[tuple[Point2, Point2, Point2]] = []
     road_classes: dict[str, int] = {}
     maximum_width_classification_offset = 0.0
-    for points in corridor_paths:
-        widths, segment_classes, maximum_offset = route_widths(points, roads)
-        triangles.extend(route_triangles(points, widths))
-        maximum_width_classification_offset = max(maximum_width_classification_offset, maximum_offset)
-        for highway, count in segment_classes.items():
-            road_classes[highway] = road_classes.get(highway, 0) + count
+    if candidate:
+        triangles = list(road_plan.district_triangles)
+        for edge in road_plan.edges:
+            road_classes[edge.road_class] = road_classes.get(edge.road_class, 0) + 1
+    else:
+        triangles: list[tuple[Point2, Point2, Point2]] = []
+        for points in corridor_paths:
+            widths, segment_classes, maximum_offset = route_widths(points, roads)
+            triangles.extend(route_triangles(points, widths))
+            maximum_width_classification_offset = max(maximum_width_classification_offset, maximum_offset)
+            for highway, count in segment_classes.items():
+                road_classes[highway] = road_classes.get(highway, 0) + count
     route_properties = routes[0]["properties"]
     approach_properties = routes[1]["properties"]
     route_lengths = [line_length(points) for points in route_points]
@@ -886,8 +1142,14 @@ def build(args: argparse.Namespace) -> dict:
         "baseYLocalModelingBaselineMeters": BUILDING_BASE_Y,
         "elevationStatus": "unverified; base Y=0 is a modeling baseline, not measured ground elevation",
     }
-    legacy_block1 = read_block1_bounds()
-    block1 = (
+    if candidate:
+        source_metadata["siteHash"] = road_plan.site_hash
+        source_metadata["roadRenderNode"] = "district_site_roads"
+        source_metadata["roadOwnershipBoundsXZMeters"] = list(BLOCK1_OWNERSHIP_BOUNDS)
+        source_metadata["roadSurfaceYModelingBaselineMeters"] = CANDIDATE_ROAD_SURFACE_Y
+        source_metadata["roadElevationStatus"] = "unknown; surface Y is a render baseline, not measured ground elevation"
+    legacy_block1 = BLOCK1_OWNERSHIP_BOUNDS if candidate else read_block1_bounds()
+    block1 = legacy_block1 if candidate else (
         legacy_block1[0] - BLOCK1_EXCLUSION_MARGIN_METERS,
         legacy_block1[1] + BLOCK1_EXCLUSION_MARGIN_METERS,
         legacy_block1[2] - BLOCK1_EXCLUSION_MARGIN_METERS,
@@ -902,7 +1164,8 @@ def build(args: argparse.Namespace) -> dict:
         "road",
     )
     chunk_geometry: dict[tuple[int, int], ChunkGeometry] = {}
-    add_surface_triangles(chunk_geometry, road_cells, ROAD_MATERIAL, ROAD_SURFACE_Y)
+    road_surface_y = CANDIDATE_ROAD_SURFACE_Y if candidate else ROAD_SURFACE_Y
+    add_surface_triangles(chunk_geometry, road_cells, ROAD_MATERIAL, road_surface_y)
     ground_triangles_by_class: dict[str, list[Triangle2]] = {"grassland": [], "tree_cover": []}
     for cell in ground_cover_cells:
         ground_triangles_by_class[cell.class_name].extend(triangulate_polygon(cell.ring))
@@ -940,6 +1203,7 @@ def build(args: argparse.Namespace) -> dict:
     if not chunk_geometry:
         raise ValueError("source geometry has no streamed area outside legacy Block 1")
     output_root = args.output_dir.resolve()
+    output_url_prefix = CANDIDATE_OUTPUT_URL_PREFIX if candidate else OUTPUT_URL_PREFIX
     chunk_dir = output_root / "chunks"
     chunk_dir.mkdir(parents=True, exist_ok=True)
     descriptors: list[dict] = []
@@ -965,11 +1229,12 @@ def build(args: argparse.Namespace) -> dict:
             mesh = mesh_from_3d_triangles(geometry.triangles_by_material[material], material)
             validate_block1_clearance(mesh, legacy_block1, material)
             builder.add_material(material_specs[material])
-            builder.add_static_mesh(f"campsite_{material}", [mesh])
+            node_name = "district_site_roads" if candidate and material == ROAD_MATERIAL else f"campsite_{material}"
+            builder.add_static_mesh(node_name, [mesh])
             meshes.append(mesh)
         output_path = chunk_dir / f"{identifier}.glb"
         stats = builder.write(output_path)
-        patch_glb_metadata(output_path, source_metadata)
+        patch_glb_metadata(output_path, source_metadata, road_plan.site_hash if candidate else None)
         asset_bytes = output_path.stat().st_size
         resident_bytes = math.ceil(asset_bytes * RESIDENT_MULTIPLIER + RESIDENT_OVERHEAD_BYTES)
         mesh_bounds_list = [mesh_bounds(mesh) for mesh in meshes]
@@ -982,7 +1247,7 @@ def build(args: argparse.Namespace) -> dict:
         draw_calls = len(meshes)
         descriptor = {
             "id": identifier,
-            "url": f"{OUTPUT_URL_PREFIX}/{identifier}.glb",
+            "url": f"{output_url_prefix}/{identifier}.glb",
             "bounds": bounds,
             "assetBytes": asset_bytes,
             "residentBytes": resident_bytes,

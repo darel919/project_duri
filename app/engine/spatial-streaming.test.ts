@@ -32,6 +32,7 @@ function createManifest(): SpatialChunkManifest {
   return {
     version: 1,
     coordinateFrame: SPATIAL_CHUNK_COORDINATE_FRAME,
+    siteHash: null,
     originWgs84: SPATIAL_WORLD_ORIGIN_WGS84,
     chunks: [
       { id: 'cafe', url: '/assets/komplek/chunks/cafe.glb', bounds: { minX: -10, minZ: -10, maxX: 10, maxZ: 10 }, assetBytes: 100, residentBytes: 12 },
@@ -95,6 +96,16 @@ function verifyManifestBoundary(): void {
     rejectedDuplicate = true
   }
   assert(rejectedDuplicate, 'duplicate chunk ids are rejected')
+}
+
+function verifyMissingChunkCoverage(): void {
+  const streamer = new SpatialChunkStreamer<TestPayload>(
+    createManifest(),
+    createOptions(async (id) => ({ id }), [], [], []),
+  )
+  equal(streamer.getActiveChunkId(0, 0), 'cafe', 'active player position resolves to its chunk')
+  equal(streamer.getActiveChunkId(900, 900), null, 'uncovered player position reports a missing chunk')
+  streamer.dispose()
 }
 
 async function verifyBoundedAssetFetch(): Promise<void> {
@@ -256,6 +267,7 @@ async function verifyBoundedAutomaticRetry(): Promise<void> {
   await flushMicrotasks()
   equal(starts.length, 4, 'automatic retries stop after the bounded attempt count')
   listEqual(errors, ['cafe'], 'exhausted retries report the unavailable chunk once')
+  listEqual(streamer.getFailedChunkIds(), ['cafe'], 'exhausted chunk appears in the failure snapshot')
 
   streamer.retryFailed()
   await flushMicrotasks()
@@ -297,6 +309,7 @@ async function verifyDisposeDuringLoad(): Promise<void> {
 async function run(): Promise<void> {
   verifyManifestBoundary()
   await verifyBoundedAssetFetch()
+  verifyMissingChunkCoverage()
   await verifyBoundedDeterministicStreaming()
   await verifyBoundedAutomaticRetry()
   await verifyStreamFetchTimeout()

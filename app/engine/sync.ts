@@ -395,6 +395,8 @@ export class WorldSync {
   private handle: RendererHandle
   private assets: Block1Assets
   private roots: any[] = []
+  private worldRoot: any = null
+  private worldShadowRoot: any = null
   private proceduralGeometries: any[] = []
   private proceduralMaterials: any[] = []
   private playerRig: Rig
@@ -479,6 +481,7 @@ export class WorldSync {
       world = null
     }
     if (world) {
+      this.worldRoot = world
       setCastReceive(world, assets.world ? false : true, true)
       scene.add(world)
       this.roots.push(world)
@@ -486,6 +489,7 @@ export class WorldSync {
         this.configureFoliageLod(world)
         const shadowCasters = this.makeWorldShadowCasters(world)
         if (shadowCasters) {
+          this.worldShadowRoot = shadowCasters
           scene.add(shadowCasters)
           this.roots.push(shadowCasters)
         }
@@ -1703,6 +1707,11 @@ export class WorldSync {
     }
   }
 
+  setWorldVisible(visible: boolean): void {
+    if (this.worldRoot) this.worldRoot.visible = visible
+    if (this.worldShadowRoot) this.worldShadowRoot.visible = visible
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -1718,6 +1727,8 @@ export class WorldSync {
       }
     }
     this.roots.length = 0
+    this.worldRoot = null
+    this.worldShadowRoot = null
     try {
       if (this.playerRig.mixer) this.playerRig.mixer.stopAllAction?.()
     } catch {

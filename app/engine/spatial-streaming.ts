@@ -28,6 +28,7 @@ export interface SpatialChunkDescriptor {
 export interface SpatialChunkManifest {
   readonly version: typeof SPATIAL_CHUNK_SCHEMA_VERSION
   readonly coordinateFrame: typeof SPATIAL_CHUNK_COORDINATE_FRAME
+  readonly siteHash: string | null
   readonly originWgs84: {
     readonly lat: number
     readonly lon: number
@@ -123,6 +124,10 @@ export function parseSpatialChunkManifest(value: unknown): SpatialChunkManifest 
   if (!Array.isArray(value.chunks) || value.chunks.length === 0 || value.chunks.length > SPATIAL_MAX_CHUNK_COUNT) {
     throw new Error('Invalid spatial chunk list')
   }
+  const siteHash = value.site_hash ?? null
+  if (siteHash !== null && (typeof siteHash !== 'string' || !/^[0-9a-f]{64}$/.test(siteHash))) {
+    throw new Error('Invalid spatial chunk site_hash')
+  }
 
   const ids = new Set<string>()
   const chunks = new Array<SpatialChunkDescriptor>(value.chunks.length)
@@ -145,6 +150,7 @@ export function parseSpatialChunkManifest(value: unknown): SpatialChunkManifest 
   return {
     version: SPATIAL_CHUNK_SCHEMA_VERSION,
     coordinateFrame: SPATIAL_CHUNK_COORDINATE_FRAME,
+    siteHash,
     originWgs84: { lat, lon },
     chunks,
   }
@@ -360,6 +366,32 @@ export class SpatialChunkStreamer<T extends object> {
 
   getLoadingChunkId(): string | null {
     return this.loadingIndex < 0 ? null : this.manifest.chunks[this.loadingIndex]!.id
+  }
+
+  getActiveChunkId(x: number, z: number): string | null {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null
+    let selected: SpatialChunkDescriptor | null = null
+    for (const chunk of this.manifest.chunks) {
+      if (x < chunk.bounds.minX || x > chunk.bounds.maxX || z < chunk.bounds.minZ || z > chunk.bounds.maxZ) continue
+      if (!selected || chunk.id < selected.id) selected = chunk
+    }
+    return selected?.id ?? null
+  }
+
+  getFailedChunkIds(): string[] {
+    const failed: string[] = []
+    for (let index = 0; index < this.state.length; index += 1) {
+      if (this.state[index] === STATE_FAILED) failed.push(this.manifest.chunks[index]!.id)
+    }
+    return failed
+  }
+
+  getResidentChunkIds(): string[] {
+    const resident: string[] = []
+    for (let index = 0; index < this.state.length; index += 1) {
+      if (this.state[index] === STATE_RESIDENT) resident.push(this.manifest.chunks[index]!.id)
+    }
+    return resident
   }
 
   dispose(): void {

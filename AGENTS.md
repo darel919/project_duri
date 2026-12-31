@@ -7,7 +7,7 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 - **Public Title:** `Komplek D`
 - **Internal Codename / Repo:** `project_duri`
 - **WASM Crate:** `project_duri_sim` (`crates/sim/`)
-- **Scope:** Block 1 vertical slice — a grounded 1:1 browser-based extraction & chase game set around Rock'an Cafe and the adjacent basketball court (`7623+PQC`) in Duri, Riau.
+- **Scope:** Block 1 vertical slice — a meter-scale browser-based extraction & chase game set around Rock'an Cafe and the adjacent basketball court (`7623+PQC`) in Duri, Riau.
 - **Target Platforms:** Mobile & tablet landscape web (touch first-class), desktop browser (lazy KB/M takeover).
 - **Licensing:**
   - Source code: **`AGPL-3.0-only`** (see [LICENSE](LICENSE) and `crates/sim/Cargo.toml`).
@@ -29,14 +29,15 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 | `tools/assets/` | Implemented | Reproducible pure-Python GLB builder, character/prop/VFX/UI generators, SFX synth + WinRT AAC encoder, software preview renderer, and asset validator. |
 | `docs/ASSET_FOLLOWUPS.md` | Active | Tracks pending `upgrade_skateboard.png` regeneration (quota-blocked), pending world/map assets (`block1.glb`, split UV2 lightmaps, world textures, `env_afternoon.hdr`), and optional M4 compression/upgrades. |
 
-**Not yet scaffolded:** Nuxt app config (`package.json`, `nuxt.config.ts`), `app/pages/index.vue`, HUD/modal Vue components (`GameHud.vue`, `ShopModal.vue`, `PauseModal.vue`), `app/assets/css/hud.css`, Three.js engine (`loop.ts`, `pointer.ts`, `renderer.ts`, `assets.ts`, `sync.ts`, `audio.ts`, `debug.ts`), and Block 1 world/map assets (`public/assets/block1/block1.glb`, lightmaps, `env_afternoon.hdr`).
+The Nuxt app, game HUD and Three.js engine are implemented. The default game loads `public/assets/block1/block1.glb` with lightmaps, afternoon HDR and streamed district chunks. The procedural fallback exists for load errors. The developer candidate uses its own asset root and site hash. See [candidate verification](docs/evidence/block1-site/fidelity-candidate.md) for source pins, status and build commands.
 
 ## 3. World Coordinate & Geo-Anchor Contract
 
-- **Units:** `1.0 unit = 1.0 m`, exact **1:1 real-world scale** (no map compression).
+- **Units:** `1.0 unit = 1.0 m`, with no map compression. Independent site verification is still pending.
 - **Axes:** glTF 2.0 / Three.js right-handed **`+Y` Up**, **`+X` East**, **`-Z` North** (`+Z` South). Character/prop forward is **`-Z`**.
-- **Locked Origin `(0.0, 0.0, 0.0)`:** WGS84 `(1.251290, 101.203248)` — Rock'an Cafe IRL customer seating (`SPAWN_POS = RESPAWN_POS`, `safe_zone = true`).
-- **Boss Arena (`7623+PQC`):** `COURT_CENTER = (+127.2, 0.0, -57.8)` (`139.7 m` ENE straight-line from seating).
+- **Locked Origin `(0.0, 0.0, 0.0)`:** WGS84 `(1.251290, 101.203248)` — reference coordinate datum and existing gameplay spawn near Rock'an Cafe (`SPAWN_POS = RESPAWN_POS`, `safe_zone = true`).
+- **Locked gameplay Boss Arena (`7623+PQC`):** `COURT_CENTER = (+127.2, 0.0, -57.8)` (`139.7 m` ENE straight-line from seating).
+- **Landmark promotion:** Keep the datum stable. Record proposed physical and gameplay changes with uncertainty in the candidate. Moving the locked anchors requires authorized evidence and a documented owner decision.
 - **Conversion:** Always compute WGS84 offsets in `f64` via `tools/geo_to_local.py` before emitting `f32` meters to `world.rs` or glTF.
 
 ## 4. Non-Negotiable Architecture & Performance Invariants

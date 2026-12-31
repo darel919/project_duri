@@ -1,13 +1,14 @@
 """Static Block 1 world GLB + afternoon sky HDR for Komplek D (project_duri).
 
 Outputs:
-- public/assets/block1/block1.glb : static world, glTF Y-up, 1 unit = 1 m.
+- public/assets/block1/block1.glb : default release output, glTF Y-up, 1 unit = 1 m.
+- public/assets/site-candidate/block1.glb : isolated shared-road candidate with --candidate.
   Deterministic source GLB with embedded procedural PNG PBR textures (albedo,
   ORM, and normal) plus split cafe and court lightmaps using TEXCOORD_1.
   Run tools/assets/run_m4_pipeline.ps1 after generation for runtime compression.
-- public/assets/block1/env_afternoon.hdr : 512x256 Radiance HDR equirect.
-- public/assets/block1/cafe_lightmap.png : 1024x1024 cafe lightmap.
-- public/assets/block1/court_lightmap.png : 512x512 court lightmap.
+- public/assets/site-candidate/env_afternoon.hdr : 512x256 Radiance HDR equirect.
+- public/assets/site-candidate/cafe_lightmap.png : 1024x1024 cafe lightmap.
+- public/assets/site-candidate/court_lightmap.png : 512x512 court lightmap.
 
 The PRD-locked layout and simulation collision remain unchanged. OSM road
 centerlines add visible context with estimated widths. A generic cafe event
@@ -17,6 +18,8 @@ deliberately NOT baked in: sync.ts builds the sliding gate from
 TransformSlots[16]; the world only leaves the gap in the west fence and adds
 frame posts. All transforms are baked into vertices (zero per-frame cost,
 single scene root node "block1").
+  The no-argument path retains the release builder and manifest update. Candidate
+  mode writes to a separate directory and uses the compiled road union.
 Yaw convention follows the builder rotate_euler Ry matrix, which matches
 three.js rotation.y: local (x, z) maps to
 (x*cos(a) + z*sin(a), -x*sin(a) + z*cos(a)).
@@ -29,6 +32,7 @@ import json
 import math
 import struct
 import sys
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from geo_to_local import wgs84_to_local_xz
 from site_geometry import clip_segment, road_strip_segment
+from site_candidate_roads import BLOCK1_OWNERSHIP_BOUNDS, ROAD_SURFACE_Y, RoadRenderPlan, compile_road_render_plan, road_mesh
 from gltf_builder import (
     GlbBuilder,
     MeshData,
@@ -60,6 +65,7 @@ from gltf_builder import (
 )
 
 BLOCK1_DIR = REPO_ROOT / "public" / "assets" / "block1"
+CANDIDATE_DIR = REPO_ROOT / "public" / "assets" / "site-candidate"
 OUT_GLB = BLOCK1_DIR / "block1.glb"
 OUT_HDR = BLOCK1_DIR / "env_afternoon.hdr"
 OUT_PREVIEW = Path(__file__).parent / "world_hdr_preview.png"
@@ -122,7 +128,7 @@ PLANAR_SCALES = {"roof_tile": 2.5, "roof_tile_dark": 2.5, "concrete": 4.0, "vera
 
 @dataclass(frozen=True, slots=True)
 class RoadSegment:
-    osm_way_id: int
+    osm_way_id: int | None
     highway: str
     width_m: float
     start_xz: tuple[float, float]
@@ -233,6 +239,23 @@ def grid_plane(x0, x1, z0, z1, cell, y, mat, uv_scale=8.0):
         indices=np.asarray(idx, dtype=np.uint32),
         material=mat,
     )
+
+
+def road_segments_for_foliage(plan: RoadRenderPlan) -> tuple[RoadSegment, ...]:
+    margin = 5.0
+    bounds = (
+        CORRIDOR[0] - margin,
+        CORRIDOR[1] + margin,
+        CORRIDOR[2] - margin,
+        CORRIDOR[3] + margin,
+    )
+    segments: list[RoadSegment] = []
+    for edge in plan.edges:
+        for start, end in zip(edge.centerline, edge.centerline[1:]):
+            clipped = clip_segment(start, end, bounds)
+            if clipped is not None and math.dist(*clipped) >= 0.05:
+                segments.append(RoadSegment(edge.source_way, edge.road_class, edge.width_m, clipped[0], clipped[1]))
+    return tuple(segments)
 
 
 def load_osm_road_segments() -> tuple[tuple[RoadSegment, ...], int]:
@@ -1099,7 +1122,7 @@ def make_foliage_billboard(x: float, z: float, trunk_h: float, lean_x: float, le
     return merge_meshes(cards, material="foliage_lod")
 
 
-def build_trees(road_segments: tuple[RoadSegment, ...]):
+def build_trees(road_segments: tuple[RoadSegment, ...], legacy_diagonal_clearance: bool = True):
     rng = np.random.default_rng(42)
     accepted: list[tuple[float, float]] = []
     placements: list[FoliagePlacement] = []
@@ -1108,7 +1131,7 @@ def build_trees(road_segments: tuple[RoadSegment, ...]):
         attempts += 1
         x = float(rng.uniform(-27.0, 157.0))
         z = float(rng.uniform(-87.0, 27.0))
-        if point_segment_distance(x, z, 0.0, 0.0, GATE_X, GATE_Z) < 6.5:
+        if legacy_diagonal_clearance and point_segment_distance(x, z, 0.0, 0.0, GATE_X, GATE_Z) < 6.5:
             continue
         if any(
             point_segment_distance(x, z, *segment.start_xz, *segment.end_xz) < segment.width_m * 0.5 + 2.0
@@ -1360,7 +1383,7 @@ def decode_hdr(path: Path) -> dict:
     }
 
 
-def write_hdr(path: Path) -> tuple[int, dict]:
+def write_hdr(path: Path, preview_path: Path = OUT_PREVIEW) -> tuple[int, dict]:
     col = build_sky_array()
     rgbe = float_to_rgbe(col)
     height, width = rgbe.shape[0], rgbe.shape[1]
@@ -1375,12 +1398,17 @@ def write_hdr(path: Path) -> tuple[int, dict]:
     path.write_bytes(data)
     disp = 1.0 - np.exp(-col * 1.15)
     preview = np.clip(disp * 255.0, 0, 255).astype(np.uint8)
-    Image.fromarray(preview, mode="RGB").save(OUT_PREVIEW)
+    preview_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(preview, mode="RGB").save(preview_path)
     stats = decode_hdr(path)
     return len(data), stats
 
 
-def patch_world_glb_metadata(path: Path, road_segments: tuple[RoadSegment, ...]) -> None:
+def patch_world_glb_metadata(
+    path: Path,
+    road_segments: tuple[RoadSegment, ...],
+    road_plan: RoadRenderPlan | None = None,
+) -> None:
     data = path.read_bytes()
     magic, version, total = struct.unpack_from("<III", data, 0)
     if magic != 0x46546C67 or version != 2 or total != len(data):
@@ -1398,12 +1426,12 @@ def patch_world_glb_metadata(path: Path, road_segments: tuple[RoadSegment, ...])
     json_index = next(i for i, (kind, _) in enumerate(chunks) if kind == 0x4E4F534A)
     gltf = json.loads(chunks[json_index][1].decode("utf-8"))
     gltf["asset"]["copyright"] = "OpenStreetMap contributors, ODbL-1.0; original procedural asset by Komplek D"
-    gltf["asset"]["extras"] = {
+    metadata = {
         "source_dataset": "OpenStreetMap contributors",
         "source_license": "ODbL-1.0",
         "source_snapshot_sha256": hashlib.sha256(OSM_SNAPSHOT.read_bytes()).hexdigest().upper(),
         "source_geojson_sha256": hashlib.sha256(SITE_GEOJSON.read_bytes()).hexdigest().upper(),
-        "source_road_way_ids": sorted({segment.osm_way_id for segment in road_segments}),
+        "source_road_way_ids": sorted({segment.osm_way_id for segment in road_segments if segment.osm_way_id is not None}),
         "source_road_segment_count": len(road_segments),
         "road_width_estimates_m": OSM_ROAD_WIDTHS,
         "court_markings": {
@@ -1426,6 +1454,18 @@ def patch_world_glb_metadata(path: Path, road_segments: tuple[RoadSegment, ...])
         "locked_prd_landmarks_preserved": True,
         "site_accuracy_status": "unverified procedural approximation",
     }
+    if road_plan is not None:
+        gltf["extras"] = {"site_hash": road_plan.site_hash}
+        metadata.update({
+            "site_hash": road_plan.site_hash,
+            "source_road_edge_ids": [edge.identifier for edge in road_plan.edges],
+            "rendered_road_node": "site_candidate_roads",
+            "road_ownership_bounds_xz_m": list(BLOCK1_OWNERSHIP_BOUNDS),
+            "road_surface_y_modeling_baseline_m": ROAD_SURFACE_Y,
+            "elevation_status": "unknown; surface Y is a render baseline, not measured ground elevation",
+            "road_width_source": "shared site road compiler; highway-class estimate",
+        })
+    gltf["asset"]["extras"] = metadata
     encoded = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
     encoded += b" " * ((-len(encoded)) % 4)
     chunks[json_index] = (0x4E4F534A, encoded)
@@ -1439,7 +1479,7 @@ def patch_world_glb_metadata(path: Path, road_segments: tuple[RoadSegment, ...])
 
 def update_manifest(glb_stats: dict, hdr_bytes: int, cafe_lightmap_bytes: int, court_lightmap_bytes: int) -> dict:
     data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    previous_world = sum(int(e.get("bytes", 0)) for e in data.get("world", []) if isinstance(e, dict))
+    previous_world = sum(int(entry.get("bytes", 0)) for entry in data.get("world", []) if isinstance(entry, dict))
     glb_entry = {
         "file": "public/assets/block1/block1.glb",
         "bytes": int(glb_stats["bytes"]),
@@ -1546,10 +1586,27 @@ def register_materials(builder: GlbBuilder, textures: dict) -> None:
 
 
 def main() -> None:
-    BLOCK1_DIR.mkdir(parents=True, exist_ok=True)
-    road_segments, duplicate_road_segments = load_osm_road_segments()
-    if not road_segments:
-        raise ValueError("site-footprints.geojson contains no road segments in the playable corridor")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--candidate", action="store_true")
+    candidate = parser.parse_args().candidate
+    output_dir = CANDIDATE_DIR if candidate else BLOCK1_DIR
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out_glb = output_dir / "block1.glb"
+    out_hdr = output_dir / "env_afternoon.hdr"
+    out_preview = output_dir / "world_hdr_preview.png" if candidate else OUT_PREVIEW
+    cafe_lightmap_path = output_dir / "cafe_lightmap.png"
+    court_lightmap_path = output_dir / "court_lightmap.png"
+    if candidate:
+        road_plan = compile_road_render_plan()
+        road_segments = road_segments_for_foliage(road_plan)
+        if not road_plan.block1_triangles:
+            raise ValueError("the shared road compiler produced no road surface inside the Block 1 owner bounds")
+        duplicate_road_segments = 0
+    else:
+        road_plan = None
+        road_segments, duplicate_road_segments = load_osm_road_segments()
+        if not road_segments:
+            raise ValueError("site-footprints.geojson contains no road segments in the playable corridor")
     textures, texture_stats = make_all_textures()
     builder = GlbBuilder("block1")
     register_materials(builder, textures)
@@ -1559,12 +1616,18 @@ def main() -> None:
         node_ids.append(builder.add_static_mesh(name, parts))
 
     ground = planar_uv(make_box(190.0, 0.04, 120.0, center=(65.0, -0.04, -30.0), material="ground_grass"), 8.0)
-    road = make_box(ROAD_LEN, 0.04, 7.0, center=(0.0, -0.02, 0.0), material="road_asphalt")
-    road.rotate_euler(ry=ROAD_YAW)
-    road.translate(ROAD_DX * 0.5, 0.0, ROAD_DZ * 0.5)
-    planar_uv(road, 8.0)
-    add_group("ground_and_road", [ground, road])
-    add_group("osm_site_roads", build_osm_roads(road_segments))
+    if candidate:
+        add_group("ground", [ground])
+        candidate_roads = road_mesh(road_plan.block1_triangles, "road_asphalt")
+        if candidate_roads is not None:
+            add_group("site_candidate_roads", [candidate_roads])
+    else:
+        road = make_box(ROAD_LEN, 0.04, 7.0, center=(0.0, -0.02, 0.0), material="road_asphalt")
+        road.rotate_euler(ry=ROAD_YAW)
+        road.translate(ROAD_DX * 0.5, 0.0, ROAD_DZ * 0.5)
+        planar_uv(road, 8.0)
+        add_group("ground_and_road", [ground, road])
+        add_group("osm_site_roads", build_osm_roads(road_segments))
     add_group("cafe_shell", build_cafe())
     add_group("cafe_veranda", build_veranda())
     add_group("basketball_court", build_court())
@@ -1575,7 +1638,7 @@ def main() -> None:
     add_group("corridor_boundary", build_boundary())
     add_group("bungalows", build_bungalows())
     add_group("roadside_props", build_roadside_props())
-    foliage_instances, tree_count, tree_attempts = build_trees(road_segments)
+    foliage_instances, tree_count, tree_attempts = build_trees(road_segments, legacy_diagonal_clearance=not candidate)
     high_parts_by_material: dict[str, list[MeshData]] = {"trunk": [], "canopy_a": [], "canopy_b": []}
     high_offsets = {material: 0 for material in high_parts_by_material}
     billboard_parts: list[MeshData] = []
@@ -1638,35 +1701,51 @@ def main() -> None:
     root_idx = len(builder._nodes)
     builder._nodes.append({"name": "block1", "children": node_ids})
     builder._scene_nodes = [root_idx]
-    glb_stats = builder.write(OUT_GLB)
-    patch_world_glb_metadata(OUT_GLB, road_segments)
-    glb_stats["bytes"] = OUT_GLB.stat().st_size
-    hdr_bytes, hdr_stats = write_hdr(OUT_HDR)
+    glb_stats = builder.write(out_glb)
+    patch_world_glb_metadata(out_glb, road_segments, road_plan)
+    glb_stats["bytes"] = out_glb.stat().st_size
+    hdr_bytes, hdr_stats = write_hdr(out_hdr, out_preview)
     cafe_lightmap_bytes = lightmap_png(1024, 1024, "cafe")
     court_lightmap_bytes = lightmap_png(512, 512, "court")
-    CAFE_LIGHTMAP.write_bytes(cafe_lightmap_bytes)
-    COURT_LIGHTMAP.write_bytes(court_lightmap_bytes)
-    summary = update_manifest(glb_stats, hdr_bytes, len(cafe_lightmap_bytes), len(court_lightmap_bytes))
-    assert summary["mobile_15mb_budget_ok"], f"world assets exceed 15 MB: {summary['total_bytes']} bytes"
+    cafe_lightmap_path.write_bytes(cafe_lightmap_bytes)
+    court_lightmap_path.write_bytes(court_lightmap_bytes)
+    summary = None if candidate else update_manifest(glb_stats, hdr_bytes, len(cafe_lightmap_bytes), len(court_lightmap_bytes))
+    if summary is not None:
+        assert summary["mobile_15mb_budget_ok"], f"world assets exceed 15 MB: {summary['total_bytes']} bytes"
     report = {
+        **({"site_hash": road_plan.site_hash} if road_plan is not None else {}),
         "glb": glb_stats,
         "hdr_bytes": hdr_bytes,
         "hdr_decode": hdr_stats,
         "pbr_textures": texture_stats,
         "lightmaps": {
-            "cafe": {"file": str(CAFE_LIGHTMAP), "bytes": len(cafe_lightmap_bytes), "size_px": [1024, 1024]},
-            "court": {"file": str(COURT_LIGHTMAP), "bytes": len(court_lightmap_bytes), "size_px": [512, 512]},
+            "cafe": {"file": str(cafe_lightmap_path), "bytes": len(cafe_lightmap_bytes), "size_px": [1024, 1024]},
+            "court": {"file": str(court_lightmap_path), "bytes": len(court_lightmap_bytes), "size_px": [512, 512]},
         },
         "trees": tree_count,
         "tree_attempts": tree_attempts,
         "foliage_lod": foliage_lod_stats,
-        "osm_site_roads": {
-            "segment_count": len(road_segments),
-            "duplicate_segments_removed": duplicate_road_segments,
-            "way_ids": sorted({segment.osm_way_id for segment in road_segments}),
-            "segments_by_class": {road_class: sum(segment.highway == road_class for segment in road_segments) for road_class in OSM_ROAD_WIDTHS},
-            "width_estimates_m": OSM_ROAD_WIDTHS,
-        },
+        **({
+            "site_candidate_roads": {
+                "node": "site_candidate_roads",
+                "edge_count": len(road_plan.edges),
+                "way_ids": sorted({edge.source_way for edge in road_plan.edges if edge.source_way is not None}),
+                "block1_triangle_count": len(road_plan.block1_triangles),
+                "district_triangle_count": len(road_plan.district_triangles),
+                "width_source": "shared site road compiler; highway-class estimate",
+                "surface_y_modeling_baseline_m": ROAD_SURFACE_Y,
+                "elevation_status": "unknown",
+                "ownership_bounds_xz_m": list(BLOCK1_OWNERSHIP_BOUNDS),
+            }
+        } if road_plan is not None else {
+            "osm_site_roads": {
+                "segment_count": len(road_segments),
+                "duplicate_segments_removed": duplicate_road_segments,
+                "way_ids": sorted({segment.osm_way_id for segment in road_segments}),
+                "segments_by_class": {road_class: sum(segment.highway == road_class for segment in road_segments) for road_class in OSM_ROAD_WIDTHS},
+                "width_estimates_m": OSM_ROAD_WIDTHS,
+            }
+        }),
         "court_markings": {
             "node": "court_markings",
             "playing_dimensions_m": [COURT_FIBA_LENGTH_M, COURT_FIBA_WIDTH_M],
@@ -1674,15 +1753,17 @@ def main() -> None:
             "paths": len(court_marking_paths()),
             "triangles": len(court_markings.indices) // 3,
         },
-        "manifest_total_bytes": summary["total_bytes"],
-        "manifest_total_mb": summary["total_mb"],
-        "mobile_15mb_budget_ok": summary["mobile_15mb_budget_ok"],
-        "preview": str(OUT_PREVIEW),
+        **({
+            "manifest_total_bytes": summary["total_bytes"],
+            "manifest_total_mb": summary["total_mb"],
+            "mobile_15mb_budget_ok": summary["mobile_15mb_budget_ok"],
+        } if summary is not None else {}),
+        "preview": str(out_preview),
     }
     print(json.dumps(report, indent=2))
     assert glb_stats["tris"] < 80000, f"world over tri budget: {glb_stats['tris']}"
     assert hdr_stats["max_rgb"][0] > 5.0, "HDR sun disk missing"
-    assert struct.unpack_from("<I", OUT_GLB.read_bytes()[:4], 0)[0] == 0x46546C67
+    assert struct.unpack_from("<I", out_glb.read_bytes()[:4], 0)[0] == 0x46546C67
 
 
 if __name__ == "__main__":

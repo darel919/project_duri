@@ -36,3 +36,18 @@ Searches for an exact-site openly licensed photograph found no usable Commons or
 ## Design references, not independent measurements
 
 The origin, Plus Code coordinates, and all eight PRD §6.2 points are design references. `control-points.csv` preserves their coordinates and computed local positions while leaving measured coordinates, accuracy, elevation, and vertical datum blank. No field control, authorized site survey, ground elevation data, or camera calibration is available. Their absence is recorded in `acceptance-report.md`.
+
+## Fidelity candidate inputs
+
+The candidate pins the committed bytes from revision `9d9d8928abbe70fffa4c2603a422eb5b59767987`. The site file is also byte-identical at the frozen diagnostic revision `49380826a48d409540ae000a34bde5a264577caa`. The table records the Git bytes used by this build. The hashes in the earlier entry differ from these committed bytes.
+
+| Source ID | Pinned input | SHA-256 | Candidate use and limits |
+| --- | --- | --- | --- |
+| osm-site-footprints | `site-footprints.geojson` | `16761b3d4fc01515a2d9cf46afc1bce16f93c1bbd0f23ff117f486dbc8b12b93` | Contributor geometry in WGS84. ODbL-1.0. Source feature timestamps are map edits. Observation dates and per-feature accuracy are unknown. |
+| osm-site-snapshot | `openstreetmap-overpass-snapshot.json` | `2f7809de0ca37fed680bb0d2e54ce150eaaf20e141c54fa153cd2d44fdfff877` | Frozen Overpass response. Attribution, query and retrieval details above. |
+| osm-route-snapshot | `../block1-route/overpass-snapshot.json` | `5c45bcc2274c2ab6d4b02f9149999b520191e5e8bef0b07df2192c1fb2bc4dd4` | ODbL-1.0 district source with independent query coverage. |
+| osm-route-footprints | `../block1-route/footprints.geojson` | `8a6f766908ad9b9c1bd5065240376eb7f9be73af64a4af133116872a9b086a66` | Derived corridor polygons. No established building heights or measured setbacks. |
+| worldcover-2021 | `../block1-route/worldcover-cells.geojson` | `fb8b6a72469d45cdba631d8693e2be2e755e64884190957e6d97a4bd9f149df6` | ESA WorldCover 2021 v200, nominal 10 m, CC BY 4.0. Historical context for land classes. |
+| demnas-check | `../block1-route/elevation-source-check.json` | `0d567f5141b150c514322d4a5bfa70129a703361228b8cb766f147a0f5845000` | All three samples returned no data. Elevation stays unknown. |
+
+The [route source register](../block1-route/source-register.md) contains source dates, envelope, terms and attribution for district data. The [fidelity candidate report](fidelity-candidate.md) tracks the independent evidence still needed.
