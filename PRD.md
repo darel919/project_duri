@@ -449,7 +449,7 @@ panic = "abort"
 strip = true
 ```
 
-Post-build step: `wasm-opt -Oz --enable-bulk-memory` to stay strictly under **300 KB gzip**.
+Post-build step: `bun run build:wasm` (`tools/assets/finalize_wasm.ts`) runs `wasm-opt -Oz --enable-bulk-memory` when available, otherwise uses the optimized Rust release artifact, and fails the build unless the result is strictly under **300 KB gzip**.
 
 ### 11.2 Threading & Fixed-Timestep Rule
 - **Single-threaded WASM only:** Zero `SharedArrayBuffer`, zero COOP/COEP headers required on Dokploy/CDN.
@@ -758,23 +758,22 @@ Note: iOS Safari ignores Fullscreen API in browser tabs; players enter full chro
 
 ### 18.2 Build Sequence
 
-```bash
-# 1. Compile Rust WASM (single-threaded) and optimize size
-cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release
-wasm-opt -Oz --enable-bulk-memory \
-  crates/sim/target/wasm32-unknown-unknown/release/project_duri_sim.wasm \
-  -o public/wasm/project_duri_sim.wasm
+```powershell
+# 1. Compile Rust WASM (single-threaded), size-optimize, and enforce the < 300 KB gzip budget
+bun run build:wasm
 
-# 2. Verify gzip size is strictly < 300 KB
-gzip -c public/wasm/project_duri_sim.wasm | wc -c
+# 2. Refresh the asset manifest with the new WASM byte count
+python tools/assets/validate_assets.py
 
 # 3. Generate static Nuxt bundle via Bun
 bun run generate
 ```
 
+Static deployments serve the committed `public/wasm/project_duri_sim.wasm` and do not compile Rust; rebuild and commit the WASM in the same PR as any `crates/sim` change.
+
 ### 18.3 Static Server Headers (Dokploy / Caddy / Nginx)
 - `*.wasm`: `Content-Type: application/wasm` (required for `WebAssembly.instantiateStreaming`).
-- Hashed assets (`/wasm/*`, `/assets/block1/*`, `/_nuxt/*`): `Cache-Control: public, max-age=31536000, immutable`.
+- Only fingerprinted Nuxt assets (`/_nuxt/<hash>.<ext>`) receive `Cache-Control: public, max-age=31536000, immutable`. Mutable paths — `/wasm/*`, `/assets/block1/*`, `/icons/*`, and `/_nuxt/builds/latest.json` — use `Cache-Control: no-cache` so a new WASM/asset deployment is never served stale. See `docs/STATIC_HOSTING.md` for the implemented Caddy and Vercel header rules.
 - `index.html` & `manifest.webmanifest`: `Cache-Control: no-cache` (prevents stale JS glue pairing with new WASM ABI).
 - Compression: Enable Brotli (`br`) and `gzip` for `.wasm`, `.js`, `.css`, `.glb`.
 - **No COOP/COEP headers** needed (single-threaded WASM).
@@ -785,7 +784,9 @@ bun run generate
 
 ### 19.1 URL Query Flags
 - `?debug=1`: Displays a plain `2 Hz` fixed monospace strip in top-center containing: `FPS`, `frame ms`, `draws`, `tris`, `DPR`, `pos (x,z)`, `dist_court`, `monkeys`, `backend` (`webgpu` vs `webgl2`), `boss_phase`, `safe/lock`.
+- `?timing=1`: Adds frame, simulation, sync, render-submit, and GPU timing metrics to the debug overlay (requires `?debug=1`).
 - `?renderer=webgl`: Bypasses WebGPU and boots `WebGPURenderer({ forceWebGL: true })` directly for A/B driver benchmarking.
+- `?site=candidate`: Runs the developer fidelity candidate under `/assets/site-candidate/` (candidate world, WASM, and streamed chunks with its own site hash) instead of the default release. The candidate is not promoted; see `docs/evidence/block1-site/fidelity-candidate.md`.
 
 ### 19.2 Device Acceptance Matrix
 
