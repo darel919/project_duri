@@ -12,24 +12,6 @@ The game is a static Nuxt/Vue app: a pure-Rust simulation compiled to single-thr
 - A higher-fidelity site candidate (OSM-derived roads and streamed district chunks under `public/assets/site-candidate/`) exists for development comparison at `?site=candidate`. It is **not** promoted: independent site verification (surveyed controls, elevations, matched imagery, human visual review) is still pending, so the site-accuracy gate remains not accepted. See [docs/evidence/block1-site/acceptance-report.md](docs/evidence/block1-site/acceptance-report.md) and [docs/evidence/block1-site/fidelity-candidate.md](docs/evidence/block1-site/fidelity-candidate.md).
 - [PRD.md](PRD.md) is the locked design baseline (v1.5). Where the PRD describes targets, the evidence reports under `docs/evidence/` record what is actually verified.
 
-## Quick start
-
-Requires [Bun](https://bun.sh) >= 1.5.0.
-
-```powershell
-bun install --frozen-lockfile
-bun run dev
-```
-
-Open the printed local URL in a landscape browser or device. For a production static build:
-
-```powershell
-bun run generate
-bun tools/assets/compress_static.ts .output/public
-```
-
-The static output is served from `.output/public`; see [docs/STATIC_HOSTING.md](docs/STATIC_HOSTING.md) for Caddy/Vercel caching and compression behavior.
-
 ## Controls
 
 - **Touch:** left stick to move, right side drag to look, on-screen buttons for jump, tool, and context actions. The shop only opens at the cafe veranda.
@@ -51,18 +33,6 @@ URL flags: `?debug=1` shows the debug overlay, `?timing=1` adds timing metrics, 
 | `tools/assets/` | Reproducible asset generators (characters, props, world, district chunks, SFX), compression pipeline, previews, and `validate_assets.py`. |
 | `tools/data/`, `tools/geo_to_local.py` | Geospatial reference data, route/site evidence builders, and the WGS84-to-local-meters converter. |
 | `docs/evidence/` | Source registers and verification reports for the site and route evidence. |
-
-## Development commands
-
-```powershell
-bun run check            # strict TypeScript checks (app + tools)
-bun run generate         # static Nuxt build into .output/public
-bun run build:wasm       # rebuild crates/sim to public/wasm/project_duri_sim.wasm (enforces the 300 KB gzip budget)
-python tools/assets/validate_assets.py   # refresh public/assets/block1/manifest.json
-cargo test -j2 --manifest-path crates/sim/Cargo.toml
-```
-
-`build:wasm` runs `tools/assets/finalize_wasm.ts`, which size-optimizes with `wasm-opt` when available and otherwise uses the optimized Rust release artifact. After changing `crates/sim`, commit the rebuilt WASM and the refreshed manifest in the same PR; static deployments serve the committed binary. Rebuilding the procedural assets is documented in [AGENTS.md](AGENTS.md) section 6.
 
 ## Invariants
 
