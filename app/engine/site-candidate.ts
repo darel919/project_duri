@@ -137,7 +137,7 @@ function ledgerEntry(value: unknown, index: number, fallbackState: SiteLedgerSta
       sourceRange: 'unknown',
       owner: 'unknown',
       state: fallbackState,
-      reason: '',
+      reason: 'Reason not provided by candidate bundle.',
       elevation: 'unknown',
       width: 'unknown',
       widthSource: 'unknown',
@@ -162,7 +162,7 @@ function ledgerEntry(value: unknown, index: number, fallbackState: SiteLedgerSta
     sourceRange: sourceRange ?? 'unknown',
     owner: asText(value.owner) ?? 'unknown',
     state: ledgerState(value.state ?? value.status ?? value.disposition, fallbackState),
-    reason: reason ?? '',
+    reason: reason ?? 'Reason not provided by candidate bundle.',
     elevation: ledgerElevation(value),
     width: typeof width === 'number' && Number.isFinite(width) ? `${width.toFixed(2)} m` : 'unknown',
     widthSource: asText(value.width_source) ?? 'unknown',
@@ -174,6 +174,7 @@ function ledgerEntry(value: unknown, index: number, fallbackState: SiteLedgerSta
 function ledgerRecords(value: Record<string, unknown>): SiteLedgerEntry[] {
   const featureList = value.features ?? value.items
   if (Array.isArray(featureList)) {
+    if (featureList.length === 0) throw new Error('Candidate ledger has no feature records')
     return featureList.map((entry, index) => ledgerEntry(entry, index, 'unknown'))
   }
   const entries: SiteLedgerEntry[] = []

@@ -159,6 +159,7 @@ const candidateLedgerError = ref<string | null>(null)
 const candidateLoadError = ref<string | null>(null)
 const emptySpatialWorldStatus: SpatialWorldSnapshot = {
   manifestState: 'loading',
+  hasActivePosition: false,
   activeChunkId: null,
   activeOwnerId: null,
   loadingChunkId: null,

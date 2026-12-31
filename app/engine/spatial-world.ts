@@ -51,6 +51,7 @@ export interface SpatialWorldHandle {
 
 export interface SpatialWorldSnapshot {
   readonly manifestState: 'loading' | 'ready' | 'failed'
+  readonly hasActivePosition: boolean
   readonly activeChunkId: string | null
   readonly activeOwnerId: string | null
   readonly loadingChunkId: string | null
@@ -318,6 +319,7 @@ export function createSpatialWorldHandle(
       )
       return {
         manifestState,
+        hasActivePosition,
         activeChunkId,
         activeOwnerId,
         loadingChunkId: streamer?.getLoadingChunkId() ?? null,

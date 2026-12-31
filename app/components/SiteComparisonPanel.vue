@@ -20,37 +20,49 @@
     <p class="pd-site-shared-camera">All geometry views use the candidate simulation camera.</p>
     <p class="pd-site-hash">site_hash <code>{{ siteHash }}</code></p>
     <p class="pd-site-view-note">Geometry view: {{ viewLabel }}. WASM and collision remain candidate.</p>
-    <p v-if="candidateError" class="pd-site-error" role="alert">Candidate blocked: {{ candidateError }}</p>
+    <section
+      class="pd-site-verification"
+      :class="`pd-site-verification-${verificationStatus.state}`"
+      :role="verificationStatus.state === 'blocked' ? 'alert' : 'status'"
+      :aria-live="verificationStatus.state === 'blocked' ? 'assertive' : 'polite'"
+    >
+      <strong>{{ verificationStatus.label }}</strong>
+      <span>{{ verificationStatus.message }}</span>
+      <ul v-if="verificationStatus.details.length > 0">
+        <li v-for="detail in verificationStatus.details" :key="detail">{{ detail }}</li>
+      </ul>
+    </section>
     <p v-if="currentWorldError" class="pd-site-error" role="status">Current geometry unavailable: {{ currentWorldError }}</p>
 
-    <div class="pd-site-source-legend" aria-label="Difference view source colors">
+    <div class="pd-site-source-legend" aria-label="Difference view layer colors and ledger source IDs">
       <span><i class="pd-site-source-current"></i>Current release</span>
       <span><i class="pd-site-source-candidate"></i>Candidate</span>
-      <span><i class="pd-site-source-ledger"></i>Feature source</span>
+      <span><i class="pd-site-source-ledger"></i>Feature source IDs in ledger</span>
     </div>
 
     <div class="pd-site-chunk-status" aria-live="polite">
       <div><strong>Candidate active chunk</strong> {{ candidateRuntime.activeChunkId ?? activeChunkLabel(candidateRuntime) }}</div>
       <div><strong>Candidate streaming</strong> {{ candidateRuntime.loadingChunkId ?? 'idle' }}</div>
       <div><strong>Candidate resident</strong> {{ candidateRuntime.residentChunkIds.length }}</div>
-      <div><strong>Candidate active owner</strong> {{ candidateRuntime.activeOwnerId ?? 'missing coverage' }}</div>
+      <div><strong>Candidate active owner</strong> {{ activeOwnerLabel(candidateRuntime) }}</div>
       <div><strong>Current active chunk</strong> {{ currentRuntime.activeChunkId ?? activeChunkLabel(currentRuntime) }}</div>
+      <div><strong>Current active owner</strong> {{ activeOwnerLabel(currentRuntime) }}</div>
       <div v-if="candidateRuntime.manifestError" class="pd-site-error">Candidate manifest: {{ candidateRuntime.manifestError }}</div>
-      <div v-if="candidateRuntime.manifestState === 'ready' && !candidateRuntime.activeOwnerId" class="pd-site-error">
+      <div v-if="candidateRuntime.manifestState === 'ready' && candidateRuntime.hasActivePosition && !candidateRuntime.activeOwnerId" class="pd-site-error">
         No candidate chunk or Block 1 base covers the player position. Verification is blocked.
       </div>
       <div v-if="currentRuntime.manifestError" class="pd-site-current-error">Current manifest: {{ currentRuntime.manifestError }}</div>
-      <div v-if="currentRuntime.manifestState === 'ready' && !currentRuntime.activeOwnerId" class="pd-site-current-error">
+      <div v-if="currentRuntime.manifestState === 'ready' && currentRuntime.hasActivePosition && !currentRuntime.activeOwnerId" class="pd-site-current-error">
         No current chunk or Block 1 base covers the player position.
       </div>
-      <div v-for="failure in candidateRuntime.chunkErrors" :key="failure.id" class="pd-site-error">
+      <div v-for="failure in candidateChunkFailures" :key="failure.id" class="pd-site-error">
         Missing candidate chunk {{ failure.id }}: {{ failure.message }}
       </div>
       <div v-for="failure in currentRuntime.chunkErrors" :key="`current-${failure.id}`" class="pd-site-current-error">
         Current chunk {{ failure.id }} unavailable: {{ failure.message }}
       </div>
       <button
-        v-if="candidateRuntime.failedChunkIds.length > 0"
+        v-if="candidateChunkFailures.length > 0"
         type="button"
         class="pd-site-retry"
         @click="emit('retry-failed')"
@@ -91,7 +103,7 @@
               <div><dt>Width</dt><dd>{{ entry.width }} · {{ entry.widthSource }}</dd></div>
               <div><dt>Clip bounds</dt><dd>{{ entry.clipBounds }}</dd></div>
               <div><dt>Elevation</dt><dd :class="{ 'pd-site-unknown': entry.elevation === 'unknown' }">{{ entry.elevation }}</dd></div>
-              <div v-if="entry.reason"><dt>Reason</dt><dd>{{ entry.reason }}</dd></div>
+              <div><dt>Reason</dt><dd>{{ entry.reason }}</dd></div>
               <div v-if="entry.unknowns.length > 0"><dt>Unknowns</dt><dd>{{ entry.unknowns.join(', ') }}</dd></div>
             </dl>
           </li>
@@ -111,6 +123,7 @@ import { computed, ref } from 'vue'
 import type { SiteGeometryView } from '../engine/site-comparison'
 import type { SiteLedgerReport } from '../engine/site-candidate'
 import type { SpatialWorldSnapshot } from '../engine/spatial-world'
+import { resolveCandidateVerificationStatus } from '../engine/site-verification'
 
 const props = defineProps<{
   view: SiteGeometryView
@@ -138,6 +151,21 @@ const views: Array<{ value: SiteGeometryView; label: string }> = [
 ]
 
 const viewLabel = computed(() => views.find((mode) => mode.value === props.view)?.label ?? 'Candidate')
+const verificationStatus = computed(() => resolveCandidateVerificationStatus({
+  candidateError: props.candidateError,
+  siteHash: props.siteHash,
+  ledgerState: props.ledgerError ? 'failed' : props.ledger ? 'ready' : 'loading',
+  ledgerError: props.ledgerError,
+  runtime: props.candidateRuntime,
+}))
+const candidateChunkFailures = computed(() => {
+  const errors = new Map(props.candidateRuntime.chunkErrors.map((failure) => [failure.id, failure.message]))
+  const ids = [...new Set([
+    ...props.candidateRuntime.failedChunkIds,
+    ...props.candidateRuntime.chunkErrors.map((failure) => failure.id),
+  ])]
+  return ids.map((id) => ({ id, message: errors.get(id) ?? 'load failed after retries' }))
+})
 const filteredEntries = computed(() => {
   const needle = ledgerSearch.value.trim().toLowerCase()
   if (!needle) return props.ledger?.entries ?? []
@@ -149,8 +177,14 @@ const filteredEntries = computed(() => {
 const visibleEntries = computed(() => filteredEntries.value.slice(0, 18))
 
 function activeChunkLabel(runtime: SpatialWorldSnapshot): string {
+  if (!runtime.hasActivePosition) return 'waiting for player position'
   if (runtime.activeOwnerId === 'block1') return 'not required (Block 1 base)'
   return runtime.manifestState === 'ready' ? 'missing' : runtime.manifestState
+}
+
+function activeOwnerLabel(runtime: SpatialWorldSnapshot): string {
+  if (!runtime.hasActivePosition) return 'waiting for player position'
+  return runtime.activeOwnerId ?? 'missing coverage'
 }
 
 function sourceColor(source: string): string {

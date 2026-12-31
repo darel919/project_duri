@@ -42,6 +42,7 @@ const currentSourceColors: Readonly<Record<string, number>> = Object.freeze({
 function emptySpatialStatus(): SpatialWorldSnapshot {
   return {
     manifestState: 'loading',
+    hasActivePosition: false,
     activeChunkId: null,
     activeOwnerId: null,
     loadingChunkId: null,

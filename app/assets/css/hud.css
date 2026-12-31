@@ -1006,6 +1006,47 @@ button {
   background: rgba(25, 39, 30, 0.7);
 }
 
+.pd-site-verification {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid rgba(145, 213, 168, 0.42);
+  border-radius: 8px;
+  color: #d6ebdc;
+  background: rgba(25, 39, 30, 0.7);
+}
+
+.pd-site-verification strong {
+  color: #91d5a8;
+}
+
+.pd-site-verification ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+
+.pd-site-verification-blocked {
+  border-color: rgba(255, 160, 133, 0.62);
+  color: #ffd1c3;
+  background: rgba(60, 37, 29, 0.82);
+}
+
+.pd-site-verification-blocked strong {
+  color: #ffad94;
+}
+
+.pd-site-verification-pending {
+  border-color: rgba(245, 211, 132, 0.48);
+}
+
+.pd-site-verification-pending strong {
+  color: #f5d384;
+}
+
 .pd-site-chunk-status strong {
   color: #d4e7d8;
   font-weight: 700;
