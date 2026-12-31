@@ -402,8 +402,8 @@ impl MonkeySystem {
         for roamer_id in 0..ROAMER_COUNT {
             let monkey = &mut self.monkeys[ROAMER_START + roamer_id];
             let rehome = input.roamer_rehome_positions[roamer_id];
-            let rehome_near = horizontal_distance(rehome, input.player_position)
-                <= ROAMER_HIBERNATE_DISTANCE;
+            let rehome_near =
+                horizontal_distance(rehome, input.player_position) <= ROAMER_HIBERNATE_DISTANCE;
             if monkey.hibernating {
                 if rehome_near {
                     monkey.position = rehome;
@@ -586,15 +586,12 @@ fn step_monkey(
                 if monkey.state_timer > 0.0 {
                     return;
                 }
-                monkey.patrol_target = if horizontal_distance(
-                    monkey.patrol_target,
-                    monkey.patrol_anchor,
-                ) <= 0.5
-                {
-                    patrol_bin(monkey.patrol_anchor)
-                } else {
-                    monkey.patrol_anchor
-                };
+                monkey.patrol_target =
+                    if horizontal_distance(monkey.patrol_target, monkey.patrol_anchor) <= 0.5 {
+                        patrol_bin(monkey.patrol_anchor)
+                    } else {
+                        monkey.patrol_anchor
+                    };
             }
             if horizontal_distance(monkey.position, monkey.patrol_target) <= 0.5 {
                 monkey.state_timer = 1.0;
@@ -1099,8 +1096,10 @@ mod tests {
         system.step(0.05, state, safe_zone());
         assert!(system.monkeys()[ROAMER_START].active);
         assert!(
-            horizontal_distance(system.monkeys()[ROAMER_START].position, state.player_position)
-                <= 70.0
+            horizontal_distance(
+                system.monkeys()[ROAMER_START].position,
+                state.player_position
+            ) <= 70.0
         );
     }
 

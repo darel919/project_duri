@@ -550,12 +550,10 @@ mod tests {
         assert_eq!(perch[2], center[2]);
         assert!(court_contains(perch, center, COURT_YAW));
 
-        let gate: [f32; 3] = std::array::from_fn(|axis| {
-            center[axis] + COURT_GATE_CENTER[axis] - COURT_CENTER[axis]
-        });
+        let gate: [f32; 3] =
+            std::array::from_fn(|axis| center[axis] + COURT_GATE_CENTER[axis] - COURT_CENTER[axis]);
         let yaw = modeled_far_hoop_away_yaw(center);
-        let away_dot =
-            (perch[0] - gate[0]) * yaw.sin() + (perch[2] - gate[2]) * yaw.cos();
+        let away_dot = (perch[0] - gate[0]) * yaw.sin() + (perch[2] - gate[2]) * yaw.cos();
         assert!(away_dot > 0.0);
     }
 

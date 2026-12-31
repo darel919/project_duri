@@ -428,8 +428,7 @@ impl Boss {
         let eased = progress * progress * (3.0 - 2.0 * progress);
         let perch = crate::world::modeled_far_hoop_rim(self.court_center);
         self.position = std::array::from_fn(|axis| {
-            self.retreat_origin[axis]
-                + (perch[axis] - self.retreat_origin[axis]) * eased
+            self.retreat_origin[axis] + (perch[axis] - self.retreat_origin[axis]) * eased
         });
         self.yaw = crate::world::modeled_far_hoop_away_yaw(self.court_center);
     }
