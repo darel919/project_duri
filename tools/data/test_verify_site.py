@@ -9,9 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import verify_site
+from build_block1_route_footprints import geojson_signed_area, normalized_polygons, point_in_polygon, to_local_ring
 from geo_to_local import M_PER_DEG_LAT, M_PER_DEG_LON, ORIGIN_LAT, ORIGIN_LON, convert_points, wgs84_to_local_xz
 from site_baseline import long_edge_yaw
 from site_glb import check_locked_court, read_glb, scene_road_triangles
+from site_residuals import residual_report
 from site_surface_parity import compare_surfaces
 from verify_site import SITE_ASSET_PATH, check_glb, verify_candidate, verify_chunks, verify_ledger
 
@@ -154,6 +156,18 @@ class VerifySiteTest(unittest.TestCase):
         self.assertAlmostEqual(long_edge_yaw(list(reversed(ring))), 0.0)
         vertical = [(0.0, 0.0), (2.0, 0.0), (2.0, 4.0), (0.0, 4.0)]
         self.assertAlmostEqual(long_edge_yaw(vertical), 90.0)
+
+    def test_polygon_normalization_preserves_winding_and_holes(self):
+        outer = [[101.0, 1.0], [101.0, 2.0], [102.0, 2.0], [102.0, 1.0], [101.0, 1.0]]
+        hole = [[101.25, 1.25], [101.75, 1.25], [101.75, 1.75], [101.25, 1.75], [101.25, 1.25]]
+        normalized = normalized_polygons([[outer, hole]])[0]
+        local = [to_local_ring(ring) for ring in normalized]
+
+        self.assertGreater(geojson_signed_area(normalized[0]), 0.0)
+        self.assertLess(geojson_signed_area(normalized[1]), 0.0)
+        self.assertTrue(point_in_polygon(list(wgs84_to_local_xz(1.1, 101.1)), local))
+        self.assertFalse(point_in_polygon(list(wgs84_to_local_xz(1.5, 101.5)), local))
+        self.assertFalse(point_in_polygon(list(wgs84_to_local_xz(1.5, 102.1)), local))
 
     def test_one_meter_court_anchor_mutation_fails(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -343,6 +357,27 @@ class VerifySiteTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError) as missing_chunk:
                 verify_candidate(public, {"errors": []}, False)
             self.assertEqual(Path(missing_chunk.exception.filename), chunk)
+
+    def test_residual_report_includes_sample_statistics_and_conservative_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "residuals.csv"
+            path.write_text(
+                "gate,feature_id,sample_id,residual_m,combined_uncertainty_m\n"
+                "hero_geometry,cafe,a,0.1,0.1\n"
+                "hero_geometry,court,b,0.3,0.25\n",
+                encoding="utf-8",
+            )
+
+            result = residual_report(path)["hero_geometry"]
+
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["features"], 2)
+        self.assertAlmostEqual(result["median_m"], 0.2)
+        self.assertAlmostEqual(result["rmse_m"], math.sqrt((0.1 ** 2 + 0.3 ** 2) / 2))
+        self.assertEqual(result["p95_m"], 0.3)
+        self.assertEqual(result["max_m"], 0.3)
+        self.assertEqual(result["worst_conservative_feature"], "court")
+        self.assertEqual(result["status"], "insufficient_precision")
 
 
 if __name__ == "__main__":

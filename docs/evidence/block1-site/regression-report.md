@@ -4,7 +4,7 @@ Date: 2026-12-31
 
 ## Scope
 
-This report records verifier tooling and negative-artifact checks for work based on `375b90098d474b66d73c18003e31c5b825c7f7ed`. It does not accept or promote a site build. At the initial checkout inspection, `public/assets/site-candidate/` did not exist, so candidate asset parity, decoded deployment assets, and release mode could not pass.
+This report records verifier tooling and negative-artifact checks for work based on `375b90098d474b66d73c18003e31c5b825c7f7ed`. It does not accept or promote a site build. `public/assets/site-candidate/` was absent at the initial checkout inspection; a generated candidate bundle is now present and has been checked below.
 
 The acceptance report remains the historical site verdict. These checks cover reproducibility and fail-closed behavior only.
 
@@ -20,17 +20,17 @@ The regression suite exercises missing and malformed GLBs, missing physical chun
 
 | Check | Result |
 | --- | --- |
-| `python -B tools/data/test_verify_site.py` | Pass, 14 tests. |
+| `python -B tools/data/test_verify_site.py` | Pass, 16 tests, including hole-aware polygon winding and conservative residual statistics. |
 | `bun node_modules/typescript/bin/tsc --noEmit -p tsconfig.tools.json` | Pass. |
 | `bun run check` | Pass. Nuxt emitted a warning that Node.js 24.3.0 is outside its supported versions. |
-| `bun test app/engine/site-candidate.test.ts app/engine/spatial-streaming.test.ts` | Both app check scripts completed and printed their pass messages. Bun reported 0 framework tests because these files use executable assertions rather than `bun:test`. |
+| `bun test app/engine/site-candidate.test.ts app/engine/site-verification.test.ts app/engine/spatial-streaming.test.ts` | All three app check scripts printed their pass messages, including failed base GLB, hash mismatch, blocked status, and missing or failed chunk cases. Bun reported 0 framework tests because these files use executable assertions rather than `bun:test`. |
 | `python -B tools/data/verify_site.py --mode baseline` | Fail. Historical road and court diagnostics reproduce, but three configured artifact/input pins differ. |
-| `python -B tools/data/verify_site.py --mode candidate` | Fail as required because the candidate manifest and bundle are absent. |
-| `python -B tools/data/verify_site.py --mode geometry` | Fail. Road surface parity reports 36 mismatches. A concurrent road-compiler edit changed the source hash during this task, so the result is interim and must be rerun after integration. |
+| `python -B tools/data/verify_site.py --mode candidate` | Fail at site hash `625e6c4c6b43f726cf313fd6981fb6a3f323557b1ea195ce283988fac18dc0a4`. It checked all 40 candidate chunks, the 4,212-row ledger and the candidate WASM. Back-face culling passes and no candidate chunks are missing. Road surface parity reports 2,732 mismatches across 908,352 samples; WASM walkability reports 4,083 mismatches across 1,067,633 probes. Three configured source or baseline pins also differ. |
+| `python -B tools/data/verify_site.py --mode geometry` | Fail at the same candidate source hash. Road plan parity reports 36 mismatches across 855,216 samples. Each of the two saved itinerary legs also has six centerline samples outside the exported surface. |
 
 The TypeScript checks and Bun smoke tests ran with Bun `1.3.11`. The repository declares Bun `>=1.5.0`; the required toolchain floor was not available in this environment.
 
-The current app assertion scripts inject a failed candidate base GLB load and a mismatched base GLB hash, and exercise failed chunk retries and error reporting. An app-level test for the final verification-blocked status is pending integration with the app owner.
+The app assertion scripts inject a failed candidate base GLB load and a mismatched base GLB hash, assert that verification becomes blocked, and exercise missing chunk state, retries and error reporting. These are executable assertion scripts; Bun's `0 pass` count is not a report of absent checks.
 
 ## Baseline diagnostics
 
@@ -46,8 +46,8 @@ The frozen road diagnostic still reports 500 segments, 101 samples, 83 samples o
 
 ## Remaining acceptance evidence
 
-No candidate bundle was available to verify candidate GLB transforms, matching chunk and WASM hashes, or compressed and uncompressed production outputs. The verifier's synthetic bundle tests prove its checks reject stale hashes and altered compressed payloads, but they are not release-bundle evidence.
+The generated candidate base GLB, manifest, feature ledger, all 40 manifest-listed chunk GLBs and WASM are linked to site hash `625e6c4c6b43f726cf313fd6981fb6a3f323557b1ea195ce283988fac18dc0a4`. The archived comparison GLB was restored from its documented source commit and matches the frozen SHA-256. Candidate mode reports no missing chunks and passes above-view culling, but the compiled/rendered road and WASM walkability probes disagree. It also reports three configured pin mismatches. The verifier's synthetic bundle tests reject missing and malformed GLBs, missing physical chunks, stale hashes, and altered compressed payloads; those fixture checks do not stand in for target deployment evidence.
 
 Site acceptance also remains pending authorized controls and withheld checkpoints, matched current imagery, a named vertical datum and measured elevations, an approved coverage inventory, human visual review, and cold and warm device profiles. Keep the site verdict failed until those gates and the regenerated candidate bundle pass against one pinned compiler hash.
 
-The full section 6 suite is not complete. Hole-aware polygon verification and elevation interpolation have no current evidence-backed implementation to exercise. Rust attachment parity and bidirectional walk, skate, gate, and route-transition replays need the regenerated candidate bundle. Device, network, cache, and deployed content-negotiation checks need their target environments.
+The section 6 unit checks now exercise polygon winding and holes against the route-footprint geometry and report residual median, RMSE, p95, maximum, worst conservative feature and insufficient precision. Elevation interpolation remains unimplemented because the saved elevation sources returned no data and no measured elevation samples are available. Rust attachment parity and bidirectional walk, skate, gate, and route-transition replays remain unverified against this candidate. Device, network, cache, decoded compressed-output, and deployed content-negotiation checks need their target environments. Keep the site verdict failed until the road checks and configured pins are resolved and the required acceptance evidence is collected.
