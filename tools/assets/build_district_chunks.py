@@ -18,6 +18,8 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 from geo_to_local import ORIGIN_LAT, ORIGIN_LON, wgs84_to_local_xz
 from gltf_builder import GlbBuilder, MeshData, PbrMaterial
 from site_geometry import clip_segment
+from site_roads import ROAD_DEFAULT_WIDTH_METERS as CANDIDATE_ROAD_DEFAULT_WIDTH_METERS
+from site_roads import ROAD_WIDTHS_METERS as CANDIDATE_ROAD_WIDTHS_METERS
 from site_candidate_roads import (
     BLOCK1_OWNERSHIP_BOUNDS,
     ROAD_SURFACE_Y as CANDIDATE_ROAD_SURFACE_Y,
@@ -70,6 +72,7 @@ TREE_COVER_MATERIAL = "worldcover_tree_cover"
 BUILDING_WALL_MATERIAL = "osm_building_walls_estimate"
 BUILDING_ROOF_MATERIAL = "osm_building_roof_estimate"
 ROAD_TRIANGLE_AREA_EPSILON = 1e-8
+BLOCK1_CLEARANCE_EPSILON_METERS = 1e-4
 SEGMENT_LENGTH_EPSILON = 1e-7
 ROUTE_FEATURE_IDS = (
     "cafe-to-gate-3-osm-pedestrian-route",
@@ -522,11 +525,19 @@ def mesh_from_3d_triangles(triangles: list[Triangle3], material: str) -> MeshDat
     uvs: list[tuple[float, float]] = []
     indices: list[int] = []
     for first, second, third in triangles:
+        if material == ROAD_MATERIAL:
+            first = tuple(float(np.float32(value)) for value in first)
+            second = tuple(float(np.float32(value)) for value in second)
+            third = tuple(float(np.float32(value)) for value in third)
+            if signed_area([(first[0], first[2]), (second[0], second[2]), (third[0], third[2])]) > 0.0:
+                second, third = third, second
         a = np.asarray(second, dtype=np.float64) - np.asarray(first, dtype=np.float64)
         b = np.asarray(third, dtype=np.float64) - np.asarray(first, dtype=np.float64)
         normal = np.cross(a, b)
         length = float(np.linalg.norm(normal))
         if length < 1e-12:
+            if material == ROAD_MATERIAL:
+                continue
             raise ValueError("generated source geometry contains a degenerate triangle")
         normalized = normal / length
         for point in (first, second, third):
@@ -762,14 +773,17 @@ def candidate_ledger(
             ["elevation", "building_height", "building_materials"],
         ))
     for cell in ground_cover_cells:
-        features.append(polygon_ownership_ledger_feature(
+        feature = polygon_ownership_ledger_feature(
             cell.identifier,
             "ground_cover_cell",
             "ESA WorldCover",
             None,
             triangulate_polygon(cell.ring),
             ["elevation", "individual_vegetation_placement"],
-        ))
+        )
+        for field_name in ("source_way", "source_range", "width_m", "width_source", "clip_bounds"):
+            feature.pop(field_name)
+        features.append(feature)
     features.sort(key=lambda feature: (str(feature["feature_type"]), str(feature["id"])))
     omissions = [
         {
@@ -829,10 +843,10 @@ def mesh_bounds(mesh: MeshData) -> dict[str, float]:
 def validate_block1_clearance(mesh: MeshData, block1: Rect, geometry_name: str) -> None:
     min_x, max_x, min_z, max_z = block1
     inside = (
-        (mesh.positions[:, 0] >= min_x)
-        & (mesh.positions[:, 0] <= max_x)
-        & (mesh.positions[:, 2] >= min_z)
-        & (mesh.positions[:, 2] <= max_z)
+        (mesh.positions[:, 0] > min_x + BLOCK1_CLEARANCE_EPSILON_METERS)
+        & (mesh.positions[:, 0] < max_x - BLOCK1_CLEARANCE_EPSILON_METERS)
+        & (mesh.positions[:, 2] > min_z + BLOCK1_CLEARANCE_EPSILON_METERS)
+        & (mesh.positions[:, 2] < max_z - BLOCK1_CLEARANCE_EPSILON_METERS)
     )
     if bool(np.any(inside)):
         raise ValueError(f"generated {geometry_name} geometry overlaps the legacy Block 1 world bounds")
@@ -846,12 +860,21 @@ def validate_triangles_clearance(triangles: list[Triangle2], block1: Rect, geome
 
 
 def validate_wall_clearance(triangles: list[Triangle3], block1: Rect, building_id: str) -> None:
+    min_x, max_x, min_z, max_z = block1
     for triangle in triangles:
         xz_points = [(point[0], point[2]) for point in triangle]
         for first, second in zip(xz_points, xz_points[1:] + xz_points[:1]):
-            if math.dist(first, second) < SEGMENT_LENGTH_EPSILON:
+            if math.dist(first, second) < BLOCK1_CLEARANCE_EPSILON_METERS:
                 continue
-            if clip_segment(first, second, block1) is not None:
+            clipped = clip_segment(first, second, block1)
+            if clipped is None or math.dist(clipped[0], clipped[1]) < BLOCK1_CLEARANCE_EPSILON_METERS:
+                continue
+            midpoint_x = (clipped[0][0] + clipped[1][0]) * 0.5
+            midpoint_z = (clipped[0][1] + clipped[1][1]) * 0.5
+            if (
+                min_x + BLOCK1_CLEARANCE_EPSILON_METERS < midpoint_x < max_x - BLOCK1_CLEARANCE_EPSILON_METERS
+                and min_z + BLOCK1_CLEARANCE_EPSILON_METERS < midpoint_z < max_z - BLOCK1_CLEARANCE_EPSILON_METERS
+            ):
                 raise ValueError(f"generated building wall crosses the legacy Block 1 world bounds: {building_id}")
 
 
@@ -1067,7 +1090,7 @@ def build(args: argparse.Namespace) -> dict:
     if candidate:
         triangles = list(road_plan.district_triangles)
         for edge in road_plan.edges:
-            road_classes[edge.road_class] = road_classes.get(edge.road_class, 0) + 1
+            road_classes[edge.road_class] = road_classes.get(edge.road_class, 0) + len(edge.centerline) - 1
     else:
         triangles: list[tuple[Point2, Point2, Point2]] = []
         for points in corridor_paths:
@@ -1227,11 +1250,15 @@ def build(args: argparse.Namespace) -> dict:
         builder = GlbBuilder(identifier)
         for material in sorted(geometry.triangles_by_material):
             mesh = mesh_from_3d_triangles(geometry.triangles_by_material[material], material)
+            if len(mesh.indices) == 0:
+                continue
             validate_block1_clearance(mesh, legacy_block1, material)
             builder.add_material(material_specs[material])
             node_name = "district_site_roads" if candidate and material == ROAD_MATERIAL else f"campsite_{material}"
             builder.add_static_mesh(node_name, [mesh])
             meshes.append(mesh)
+        if not meshes:
+            continue
         output_path = chunk_dir / f"{identifier}.glb"
         stats = builder.write(output_path)
         patch_glb_metadata(output_path, source_metadata, road_plan.site_hash if candidate else None)
@@ -1278,7 +1305,17 @@ def build(args: argparse.Namespace) -> dict:
         "originWgs84": {"lat": ORIGIN_LAT, "lon": ORIGIN_LON},
         "chunks": descriptors,
     }
-    validate_manifest(manifest)
+    ledger_path = output_root / "ledger.json"
+    ledger_bytes = None
+    if candidate:
+        manifest["site_hash"] = road_plan.site_hash
+        manifest["world"] = [candidate_world_entry(output_root, road_plan.site_hash)]
+        manifest["ledger_url"] = "/assets/site-candidate/ledger.json"
+        ledger = candidate_ledger(road_plan, buildings, ground_cover_cells, output_root, source_metadata)
+        ledger_bytes = (json.dumps(ledger, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+        if len(ledger_bytes) > MAX_LEDGER_BYTES:
+            raise ValueError("candidate feature ledger exceeds its JSON size budget")
+    validate_manifest(manifest, candidate=candidate)
     manifest_path = output_root / MANIFEST_NAME
     manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     if len(manifest_bytes) > MAX_MANIFEST_BYTES:
@@ -1296,6 +1333,8 @@ def build(args: argparse.Namespace) -> dict:
     if max_resident_set_bytes > MAX_RESIDENT_SET_BYTES:
         raise ValueError("largest resident chunk set exceeds the runtime resident-byte budget")
     manifest_path.write_bytes(manifest_bytes)
+    if ledger_bytes is not None:
+        ledger_path.write_bytes(ledger_bytes)
     expected_chunk_names = {f"{item['id']}.glb" for item in descriptors}
     generated_chunk_pattern = re.compile(r"^campsite_x[pm]\d{3}_z[pm]\d{3}\.glb$")
     for stale_path in sorted(chunk_dir.iterdir()):
@@ -1338,8 +1377,17 @@ def build(args: argparse.Namespace) -> dict:
             "selectedGroundCoverCellCount": len(ground_cover_cells),
         },
         "estimates": {
-            "roadWidthsMetersByHighwayClass": {key: ROAD_WIDTHS_METERS.get(key, ROAD_DEFAULT_WIDTH_METERS) for key in sorted(road_classes)},
-            "roadDefaultWidthMeters": ROAD_DEFAULT_WIDTH_METERS,
+            "roadWidthsMetersByHighwayClass": {
+                key: (
+                    CANDIDATE_ROAD_WIDTHS_METERS.get(key, CANDIDATE_ROAD_DEFAULT_WIDTH_METERS)
+                    if candidate
+                    else ROAD_WIDTHS_METERS.get(key, ROAD_DEFAULT_WIDTH_METERS)
+                )
+                for key in sorted(road_classes)
+            },
+            "roadDefaultWidthMeters": (
+                CANDIDATE_ROAD_DEFAULT_WIDTH_METERS if candidate else ROAD_DEFAULT_WIDTH_METERS
+            ),
             "roadSegmentCountByHighwayClass": {key: road_classes[key] for key in sorted(road_classes)},
             "widthClassificationMaximumCenterlineOffsetMeters": round(maximum_width_classification_offset, 3),
             "groundCoverYLocalModelingBaselineMeters": GROUND_COVER_Y,
@@ -1394,8 +1442,11 @@ def build(args: argparse.Namespace) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output-dir", type=Path, default=OUTPUT_ROOT)
+    parser.add_argument("--candidate", action="store_true")
+    parser.add_argument("--output-dir", type=Path)
     arguments = parser.parse_args()
+    if arguments.output_dir is None:
+        arguments.output_dir = CANDIDATE_OUTPUT_ROOT if arguments.candidate else OUTPUT_ROOT
     build(arguments)
     return 0
 

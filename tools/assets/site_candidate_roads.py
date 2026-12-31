@@ -42,6 +42,16 @@ Triangle2 = tuple[Point2, Point2, Point2]
 
 
 @dataclass(frozen=True, slots=True)
+class RoadRenderNode:
+    identifier: str
+    position_xz_m: Point2
+    degree: int
+    kind: str
+    incident_edge_ids: tuple[str, ...]
+    incident_way_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RoadRenderEdge:
     identifier: str
     source_way: int | None
@@ -50,6 +60,14 @@ class RoadRenderEdge:
     width_source: str
     road_class: str
     centerline: tuple[Point2, ...]
+    from_node: str
+    to_node: str
+    centerline_node_ids: tuple[str, ...]
+    junction_membership: tuple[str, ...]
+    width_samples_left_m: tuple[float, ...]
+    width_samples_right_m: tuple[float, ...]
+    walkable: bool
+    pedestrian_status: str
     source_triangles: tuple[Triangle2, ...]
     union_triangles: tuple[Triangle2, ...]
     block1_triangles: tuple[Triangle2, ...]
@@ -64,6 +82,7 @@ class RoadRenderEdge:
 class RoadRenderPlan:
     site_hash: str
     coordinate_frame: str
+    nodes: tuple[RoadRenderNode, ...]
     edges: tuple[RoadRenderEdge, ...]
 
     @property
@@ -248,6 +267,14 @@ def normalize_edge(raw: object) -> dict:
     width_source = raw.get("width_source")
     raw_centerline = raw.get("centerline")
     raw_triangles = raw.get("triangles")
+    from_node = raw.get("from_node")
+    to_node = raw.get("to_node")
+    raw_centerline_node_ids = raw.get("centerline_node_ids")
+    raw_junction_membership = raw.get("junction_membership")
+    raw_width_samples_left = raw.get("width_samples_left_m")
+    raw_width_samples_right = raw.get("width_samples_right_m")
+    walkable = raw.get("walkable")
+    permitted_traversal = raw.get("permitted_traversal")
     if not isinstance(identifier, str) or not identifier:
         raise ValueError("compiled road edge has no stable id")
     if source_way is not None and (isinstance(source_way, bool) or not isinstance(source_way, int)):
@@ -270,6 +297,37 @@ def normalize_edge(raw: object) -> dict:
     if not isinstance(raw_centerline, (list, tuple)) or len(raw_centerline) < 2:
         raise ValueError(f"compiled road edge {identifier} has no centerline")
     centerline = tuple(parse_point(point, identifier, "centerline") for point in raw_centerline)
+    if not isinstance(from_node, str) or not from_node or not isinstance(to_node, str) or not to_node:
+        raise ValueError(f"compiled road edge {identifier} has invalid endpoint nodes")
+    if (
+        not isinstance(raw_centerline_node_ids, (list, tuple))
+        or len(raw_centerline_node_ids) != len(centerline)
+        or any(not isinstance(node_id, str) or not node_id for node_id in raw_centerline_node_ids)
+        or raw_centerline_node_ids[0] != from_node
+        or raw_centerline_node_ids[-1] != to_node
+    ):
+        raise ValueError(f"compiled road edge {identifier} has invalid centerline node membership")
+    if not isinstance(raw_junction_membership, (list, tuple)) or any(
+        not isinstance(node_id, str) or not node_id for node_id in raw_junction_membership
+    ):
+        raise ValueError(f"compiled road edge {identifier} has invalid junction membership")
+    width_samples_left = tuple(float(value) for value in raw_width_samples_left) if isinstance(raw_width_samples_left, (list, tuple)) else ()
+    width_samples_right = tuple(float(value) for value in raw_width_samples_right) if isinstance(raw_width_samples_right, (list, tuple)) else ()
+    if (
+        len(width_samples_left) != len(centerline)
+        or len(width_samples_right) != len(centerline)
+        or any(not math.isfinite(value) or value <= 0.0 for value in (*width_samples_left, *width_samples_right))
+    ):
+        raise ValueError(f"compiled road edge {identifier} has invalid left/right width samples")
+    pedestrian_status = (
+        permitted_traversal.get("pedestrian") if isinstance(permitted_traversal, dict) else None
+    )
+    if (
+        not isinstance(walkable, bool)
+        or pedestrian_status not in {"permitted", "prohibited", "unspecified"}
+        or (pedestrian_status == "prohibited" and walkable)
+    ):
+        raise ValueError(f"compiled road edge {identifier} has invalid pedestrian traversal metadata")
     if not isinstance(raw_triangles, (list, tuple)):
         raise ValueError(f"compiled road edge {identifier} has no triangle list")
     triangles: list[Triangle2] = []
@@ -289,12 +347,52 @@ def normalize_edge(raw: object) -> dict:
         "width_source": width_source,
         "road_class": str(road_class),
         "centerline": centerline,
+        "from_node": from_node,
+        "to_node": to_node,
+        "centerline_node_ids": tuple(raw_centerline_node_ids),
+        "junction_membership": tuple(raw_junction_membership),
+        "width_samples_left_m": width_samples_left,
+        "width_samples_right_m": width_samples_right,
+        "walkable": walkable,
+        "pedestrian_status": pedestrian_status,
         "triangles": tuple(triangles),
     }
 
 
-def source_road_records() -> tuple[str, str, list[dict]]:
-    compiled = compile_site_roads()
+def normalize_node(raw: object) -> RoadRenderNode:
+    if not isinstance(raw, dict):
+        raise ValueError("compiled road node is not an object")
+    identifier = raw.get("id")
+    position = parse_point(raw.get("position_xz_m"), str(identifier), "node position")
+    degree = raw.get("degree")
+    kind = raw.get("kind")
+    raw_edges = raw.get("incident_edge_ids")
+    raw_ways = raw.get("incident_way_ids")
+    if not isinstance(identifier, str) or not identifier:
+        raise ValueError("compiled road node has no stable id")
+    if isinstance(degree, bool) or not isinstance(degree, int) or degree < 1:
+        raise ValueError(f"compiled road node {identifier} has an invalid degree")
+    if kind not in {"dead_end", "continuation", "junction"}:
+        raise ValueError(f"compiled road node {identifier} has an invalid kind")
+    if not isinstance(raw_edges, (list, tuple)) or any(not isinstance(value, str) or not value for value in raw_edges):
+        raise ValueError(f"compiled road node {identifier} has invalid incident edges")
+    if not isinstance(raw_ways, (list, tuple)) or any(
+        isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in raw_ways
+    ):
+        raise ValueError(f"compiled road node {identifier} has invalid incident ways")
+    return RoadRenderNode(
+        identifier=identifier,
+        position_xz_m=position,
+        degree=degree,
+        kind=kind,
+        incident_edge_ids=tuple(raw_edges),
+        incident_way_ids=tuple(raw_ways),
+    )
+
+
+def source_road_records(compiled: dict | None = None) -> tuple[str, str, list[RoadRenderNode], list[dict]]:
+    if compiled is None:
+        compiled = compile_site_roads()
     if not isinstance(compiled, dict):
         raise ValueError("compile_site_roads() did not return a mapping")
     site_hash = compiled.get("site_hash")
@@ -303,14 +401,57 @@ def source_road_records() -> tuple[str, str, list[dict]]:
     raw_edges = compiled.get("edges")
     if not isinstance(raw_edges, (list, tuple)) or not raw_edges:
         raise ValueError("compile_site_roads() returned no road edges")
+    raw_nodes = compiled.get("nodes")
+    if not isinstance(raw_nodes, (list, tuple)) or not raw_nodes:
+        raise ValueError("compile_site_roads() returned no road topology nodes")
+    nodes = [normalize_node(node) for node in raw_nodes]
+    node_ids = {node.identifier for node in nodes}
+    if len(node_ids) != len(nodes):
+        raise ValueError("compile_site_roads() returned duplicate road node ids")
     edges = [normalize_edge(edge) for edge in raw_edges]
     edges.sort(key=lambda edge: edge["id"])
     if len({edge["id"] for edge in edges}) != len(edges):
         raise ValueError("compile_site_roads() returned duplicate road edge ids")
+    edge_ids = {edge["id"] for edge in edges}
+    nodes_by_id = {node.identifier: node for node in nodes}
+    expected_incident_edges = {node.identifier: set() for node in nodes}
+    expected_degrees = {node.identifier: 0 for node in nodes}
+    for edge in edges:
+        if edge["from_node"] not in node_ids or edge["to_node"] not in node_ids:
+            raise ValueError(f"road edge {edge['id']} references a missing endpoint node")
+        referenced_nodes = set(edge["centerline_node_ids"])
+        if not referenced_nodes.issubset(node_ids) or not set(edge["junction_membership"]).issubset(node_ids):
+            raise ValueError(f"road edge {edge['id']} references a missing road node")
+        expected_junctions = {
+            node_id for node_id in edge["centerline_node_ids"] if nodes_by_id[node_id].kind == "junction"
+        }
+        if set(edge["junction_membership"]) != expected_junctions:
+            raise ValueError(f"road edge {edge['id']} has inconsistent junction membership")
+        for point_index, (node_id, point) in enumerate(
+            zip(edge["centerline_node_ids"], edge["centerline"])
+        ):
+            node = nodes_by_id[node_id]
+            if math.dist(point, node.position_xz_m) > 1e-6:
+                raise ValueError(f"road edge {edge['id']} is not aligned to its shared road node")
+            expected_incident_edges[node_id].add(edge["id"])
+            expected_degrees[node_id] += (
+                1
+                if point_index in (0, len(edge["centerline"]) - 1)
+                else 2
+            )
+    for node in nodes:
+        if set(node.incident_edge_ids) != expected_incident_edges[node.identifier]:
+            raise ValueError(f"road node {node.identifier} has inconsistent incident edge membership")
+        if not set(node.incident_edge_ids).issubset(edge_ids):
+            raise ValueError(f"road node {node.identifier} references a missing road edge")
+        expected_degree = expected_degrees[node.identifier]
+        expected_kind = "junction" if expected_degree >= 3 else "dead_end" if expected_degree == 1 else "continuation"
+        if node.degree != expected_degree or node.kind != expected_kind:
+            raise ValueError(f"road node {node.identifier} has inconsistent degree or kind")
     frame = compiled.get("coordinate_frame", "three-y-up-x-east-z-south")
     if not isinstance(frame, str) or not frame:
         raise ValueError("compile_site_roads() returned an invalid coordinate frame")
-    return site_hash, frame, edges
+    return site_hash, frame, nodes, edges
 
 
 def bbox_overlaps(first: Triangle2, second: Triangle2) -> bool:
@@ -365,8 +506,8 @@ def union_edge_triangles(edges: list[dict]) -> list[tuple[dict, list[Triangle2],
     return result
 
 
-def compile_road_render_plan() -> RoadRenderPlan:
-    site_hash, coordinate_frame, edges = source_road_records()
+def compile_road_render_plan(compiled: dict | None = None) -> RoadRenderPlan:
+    site_hash, coordinate_frame, nodes, edges = source_road_records(compiled)
     compiled: list[RoadRenderEdge] = []
     for raw_edge, union_triangles, overlap_clipped_area, overlap_clipped_count in union_edge_triangles(edges):
         block1_triangles: list[Triangle2] = []
@@ -383,6 +524,14 @@ def compile_road_render_plan() -> RoadRenderPlan:
             width_source=raw_edge["width_source"],
             road_class=raw_edge["road_class"],
             centerline=raw_edge["centerline"],
+            from_node=raw_edge["from_node"],
+            to_node=raw_edge["to_node"],
+            centerline_node_ids=raw_edge["centerline_node_ids"],
+            junction_membership=raw_edge["junction_membership"],
+            width_samples_left_m=raw_edge["width_samples_left_m"],
+            width_samples_right_m=raw_edge["width_samples_right_m"],
+            walkable=raw_edge["walkable"],
+            pedestrian_status=raw_edge["pedestrian_status"],
             source_triangles=raw_edge["triangles"],
             union_triangles=tuple(union_triangles),
             block1_triangles=tuple(block1_triangles),
@@ -392,7 +541,7 @@ def compile_road_render_plan() -> RoadRenderPlan:
             overlap_clipped_area_m2=overlap_clipped_area,
             overlap_clipped_triangle_count=overlap_clipped_count,
         ))
-    return RoadRenderPlan(site_hash, coordinate_frame, tuple(compiled))
+    return RoadRenderPlan(site_hash, coordinate_frame, tuple(nodes), tuple(compiled))
 
 
 def road_mesh(triangles: tuple[Triangle2, ...] | list[Triangle2], material: str) -> MeshData | None:

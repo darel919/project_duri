@@ -15,7 +15,8 @@ else:
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATH = REPO_ROOT / "tools" / "data" / "block1-geospatial-reference.geojson"
 SITE_SNAPSHOT_PATH = REPO_ROOT / "docs" / "evidence" / "block1-site" / "site-footprints.geojson"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+GENERATOR_REVISION = "site-road-compiler-v2"
 COORDINATE_FRAME = "three-y-up-x-east-z-south"
 ROAD_ROLE = "osm_route_road_centerline"
 ROAD_WIDTHS_METERS = {
@@ -23,9 +24,11 @@ ROAD_WIDTHS_METERS = {
     "residential": 5.0,
     "tertiary": 6.0,
     "unclassified": 5.0,
+    "footway": 1.6,
 }
 ROAD_DEFAULT_WIDTH_METERS = 5.0
 MIN_SEGMENT_LENGTH_METERS = 0.05
+NODE_SNAP_TOLERANCE_METERS = 0.05
 TRIANGLE_AREA_EPSILON = 1e-8
 CAFE_SAFE_ZONE_HALF_EXTENTS_M = (3.25, 8.0)
 CAFE_SAFE_ZONE_COS_Y = 0.41368353
@@ -178,6 +181,22 @@ def _road_width(properties: dict[str, Any], feature_id: str) -> tuple[str, float
     return road_class, ROAD_DEFAULT_WIDTH_METERS, f"default_highway_width_estimate:{road_class}"
 
 
+def _tag_value(properties: dict[str, Any], tag: str) -> str | None:
+    value = properties.get(tag)
+    if value is None and isinstance(properties.get("tags"), dict):
+        value = properties["tags"].get(tag)
+    return value if isinstance(value, str) and value else None
+
+
+def _pedestrian_traversal_status(access: str | None, foot: str | None) -> str:
+    value = foot if foot is not None else access
+    if value in {"no", "private"}:
+        return "prohibited"
+    if value in {"yes", "permissive", "designated", "public"}:
+        return "permitted"
+    return "unspecified"
+
+
 def _road_edge(feature: dict[str, Any]) -> dict[str, Any]:
     feature_id = feature.get("id")
     properties = feature.get("properties")
@@ -192,6 +211,9 @@ def _road_edge(feature: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"road feature {feature_id} has an invalid OSM way id")
     points = _local_centerline(feature)
     road_class, width_m, width_source = _road_width(properties, feature_id)
+    access = _tag_value(properties, "access")
+    foot = _tag_value(properties, "foot")
+    pedestrian_status = _pedestrian_traversal_status(access, foot)
     cumulative = 0.0
     source_ranges = []
     for first, second in zip(points, points[1:]):
@@ -208,14 +230,29 @@ def _road_edge(feature: dict[str, Any]) -> dict[str, Any]:
         "width_m": width_m,
         "width_source": width_source,
         "width_samples_m": [width_m] * len(points),
+        "width_samples_left_m": [width_m * 0.5] * len(points),
+        "width_samples_right_m": [width_m * 0.5] * len(points),
         "width_transitions": [],
         "centerline": [[point[0], point[1]] for point in points],
+        "from_node": None,
+        "to_node": None,
+        "centerline_node_ids": [],
+        "junction_membership": [],
         "triangles": [],
-        "walkable": True,
+        "walkable": pedestrian_status != "prohibited",
+        "permitted_traversal": {
+            "pedestrian": pedestrian_status,
+            "access_tag": access,
+            "foot_tag": foot,
+        },
         "confidence": "provisional_highway_width_estimate",
         "allowed_shoulders_m": 0.0,
         "gameplay_exclusion": None,
-        "surface": properties.get("surface") if isinstance(properties.get("surface"), str) else "unknown",
+        "surface": _tag_value(properties, "surface") or "unknown",
+        "sidewalk": _tag_value(properties, "sidewalk"),
+        "curb": _tag_value(properties, "kerb") or _tag_value(properties, "curb"),
+        "elevation_profile_m": None,
+        "elevation_status": "unknown",
     }
 
 
@@ -254,6 +291,118 @@ def _endpoint_groups(edges: list[dict[str, Any]]) -> list[list[tuple[int, bool]]
     for index, (edge_index, at_start, _) in enumerate(endpoints):
         groups.setdefault(root(index), []).append((edge_index, at_start))
     return list(groups.values())
+
+
+def _attach_road_topology(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    occurrences = [
+        (edge_index, point_index, tuple(point))
+        for edge_index, edge in enumerate(edges)
+        for point_index, point in enumerate(edge["centerline"])
+    ]
+    parents = list(range(len(occurrences)))
+
+    def root(index: int) -> int:
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    def merge(first_index: int, second_index: int) -> None:
+        first_root = root(first_index)
+        second_root = root(second_index)
+        if first_root != second_root:
+            parents[second_root] = first_root
+
+    cells: dict[tuple[int, int], list[int]] = {}
+    cell_size = NODE_SNAP_TOLERANCE_METERS
+    for occurrence_index, (edge_index, point_index, point) in enumerate(occurrences):
+        cell = (math.floor(point[0] / cell_size), math.floor(point[1] / cell_size))
+        for cell_x in range(cell[0] - 1, cell[0] + 2):
+            for cell_z in range(cell[1] - 1, cell[1] + 2):
+                for nearby_index in cells.get((cell_x, cell_z), ()):
+                    nearby_edge, nearby_point, nearby_position = occurrences[nearby_index]
+                    if nearby_edge == edge_index and abs(nearby_point - point_index) == 1:
+                        continue
+                    if math.dist(point, nearby_position) <= NODE_SNAP_TOLERANCE_METERS:
+                        merge(occurrence_index, nearby_index)
+        cells.setdefault(cell, []).append(occurrence_index)
+
+    groups: dict[int, list[int]] = {}
+    for occurrence_index in range(len(occurrences)):
+        groups.setdefault(root(occurrence_index), []).append(occurrence_index)
+
+    point_node_ids: dict[tuple[int, int], str] = {}
+    point_positions: dict[tuple[int, int], tuple[float, float]] = {}
+    nodes = []
+    node_ids = set()
+    for group in groups.values():
+        members = [occurrences[index] for index in group]
+        representative = min(
+            members,
+            key=lambda member: (
+                edges[member[0]]["source_way"],
+                edges[member[0]]["id"],
+                member[1],
+            ),
+        )
+        position = representative[2]
+        coordinate_key = json.dumps(
+            [round(position[0], 3), round(position[1], 3)],
+            separators=(",", ":"),
+        ).encode("utf-8")
+        identifier = f"road-node-{hashlib.sha256(coordinate_key).hexdigest()[:16]}"
+        if identifier in node_ids:
+            raise ValueError(f"road node coordinate hash collision at {position}")
+        node_ids.add(identifier)
+        incident_edges = sorted({edges[edge_index]["id"] for edge_index, _, _ in members})
+        incident_ways = sorted({edges[edge_index]["source_way"] for edge_index, _, _ in members})
+        degree = sum(
+            1
+            if point_index in (0, len(edges[edge_index]["centerline"]) - 1)
+            else 2
+            for edge_index, point_index, _ in members
+        )
+        kind = "junction" if degree >= 3 else "dead_end" if degree == 1 else "continuation"
+        nodes.append(
+            {
+                "id": identifier,
+                "position_xz_m": [position[0], position[1]],
+                "degree": degree,
+                "kind": kind,
+                "incident_edge_ids": incident_edges,
+                "incident_way_ids": incident_ways,
+                "snap_tolerance_m": NODE_SNAP_TOLERANCE_METERS,
+                "status": "inferred_from_coincident_osm_vertices",
+            }
+        )
+        for edge_index, point_index, _ in members:
+            point_node_ids[(edge_index, point_index)] = identifier
+            point_positions[(edge_index, point_index)] = position
+
+    nodes.sort(key=lambda node: node["id"])
+    junction_ids = {node["id"] for node in nodes if node["kind"] == "junction"}
+    for edge_index, edge in enumerate(edges):
+        edge["centerline"] = [
+            list(point_positions[(edge_index, point_index)])
+            for point_index in range(len(edge["centerline"]))
+        ]
+        centerline_node_ids = [
+            point_node_ids[(edge_index, point_index)]
+            for point_index in range(len(edge["centerline"]))
+        ]
+        edge["from_node"] = centerline_node_ids[0]
+        edge["to_node"] = centerline_node_ids[-1]
+        edge["centerline_node_ids"] = centerline_node_ids
+        edge["junction_membership"] = [
+            identifier for identifier in centerline_node_ids if identifier in junction_ids
+        ]
+        edge["width_samples_left_m"] = [width * 0.5 for width in edge["width_samples_m"]]
+        edge["width_samples_right_m"] = [width * 0.5 for width in edge["width_samples_m"]]
+        edge["triangles"] = _road_triangles(
+            [tuple(point) for point in edge["centerline"]],
+            edge["width_samples_m"],
+        )
+    return nodes
 
 
 def _blend_compatible_widths(edges: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -334,7 +483,6 @@ def _blend_compatible_widths(edges: list[dict[str, Any]]) -> tuple[list[dict[str
                 }
             )
     for edge in edges:
-        edge["triangles"] = _road_triangles(edge["centerline"], edge["width_samples_m"])
         edge["width_transitions"].sort(key=lambda transition: transition["vertex_index"])
     transitions.sort(key=lambda transition: (transition["source_way_ids"], transition["edge_ids"]))
     junction_exceptions.sort(key=lambda junction: junction["source_way_ids"])
@@ -490,6 +638,7 @@ def compile_site_roads(
     road_sources = [_road_features(path) for path in paths]
     edges = _merge_road_edges(road_sources)
     width_transitions, width_junction_exceptions = _blend_compatible_widths(edges)
+    nodes = _attach_road_topology(edges)
     source_files = [source_file for _, source_file in road_sources]
     gameplay_regions = _retained_gameplay_regions(SOURCE_PATH if source_paths is None else paths[0])
     context_file_paths = (
@@ -500,10 +649,13 @@ def compile_site_roads(
     context_files = [_context_fingerprint(path) for path in context_file_paths]
     normalized = {
         "schema_version": SCHEMA_VERSION,
+        "generator_revision": GENERATOR_REVISION,
         "coordinate_frame": COORDINATE_FRAME,
         "source_files": source_files,
         "site_context_files": context_files,
         "gameplay_regions": gameplay_regions,
+        "node_snap_tolerance_m": NODE_SNAP_TOLERANCE_METERS,
+        "nodes": nodes,
         "width_transitions": width_transitions,
         "width_junction_exceptions": width_junction_exceptions,
         "edges": edges,

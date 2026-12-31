@@ -1,0 +1,507 @@
+{
+  "version": 1,
+  "coordinateFrame": "three-y-up-x-east-z-south",
+  "originWgs84": {
+    "lat": 1.25129,
+    "lon": 101.203248
+  },
+  "chunks": [
+    {
+      "id": "campsite_xm005_zm006",
+      "url": "/assets/site-candidate/chunks/campsite_xm005_zm006.glb",
+      "bounds": {
+        "minX": -1149.8162744140625,
+        "minZ": -1331.699208984375,
+        "maxX": -1023.99,
+        "maxZ": -1279.99
+      },
+      "assetBytes": 10620,
+      "residentBytes": 304624
+    },
+    {
+      "id": "campsite_xm005_zm005",
+      "url": "/assets/site-candidate/chunks/campsite_xm005_zm005.glb",
+      "bounds": {
+        "minX": -1168.365224609375,
+        "minZ": -1280.01,
+        "maxX": -1023.99,
+        "maxZ": -1119.7442724609375
+      },
+      "assetBytes": 18188,
+      "residentBytes": 334896
+    },
+    {
+      "id": "campsite_xm004_zm006",
+      "url": "/assets/site-candidate/chunks/campsite_xm004_zm006.glb",
+      "bounds": {
+        "minX": -1024.01,
+        "minZ": -1322.4847314453125,
+        "maxX": -871.563486328125,
+        "maxZ": -1279.99
+      },
+      "assetBytes": 11032,
+      "residentBytes": 306272
+    },
+    {
+      "id": "campsite_xm004_zm005",
+      "url": "/assets/site-candidate/chunks/campsite_xm004_zm005.glb",
+      "bounds": {
+        "minX": -1024.01,
+        "minZ": -1280.01,
+        "maxX": -767.99,
+        "maxZ": -1055.242197265625
+      },
+      "assetBytes": 39204,
+      "residentBytes": 418960
+    },
+    {
+      "id": "campsite_xm003_zm005",
+      "url": "/assets/site-candidate/chunks/campsite_xm003_zm005.glb",
+      "bounds": {
+        "minX": -768.01,
+        "minZ": -1248.768056640625,
+        "maxX": -511.99,
+        "maxZ": -1023.99
+      },
+      "assetBytes": 33692,
+      "residentBytes": 396912
+    },
+    {
+      "id": "campsite_xm003_zm004",
+      "url": "/assets/site-candidate/chunks/campsite_xm003_zm004.glb",
+      "bounds": {
+        "minX": -648.9972436523437,
+        "minZ": -1024.01,
+        "maxX": -511.99,
+        "maxZ": -990.740244140625
+      },
+      "assetBytes": 9896,
+      "residentBytes": 301728
+    },
+    {
+      "id": "campsite_xm002_zm005",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zm005.glb",
+      "bounds": {
+        "minX": -512.01,
+        "minZ": -1184.2662255859375,
+        "maxX": -255.99,
+        "maxZ": -1023.99
+      },
+      "assetBytes": 31180,
+      "residentBytes": 386864
+    },
+    {
+      "id": "campsite_xm002_zm004",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zm004.glb",
+      "bounds": {
+        "minX": -512.01,
+        "minZ": -1024.01,
+        "maxX": -255.99,
+        "maxZ": -917.02369140625
+      },
+      "assetBytes": 22428,
+      "residentBytes": 351856
+    },
+    {
+      "id": "campsite_xm002_zm003",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zm003.glb",
+      "bounds": {
+        "minX": -330.40990234375,
+        "minZ": -714.323232421875,
+        "maxX": -255.99,
+        "maxZ": -511.99
+      },
+      "assetBytes": 12856,
+      "residentBytes": 313568
+    },
+    {
+      "id": "campsite_xm002_zm002",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zm002.glb",
+      "bounds": {
+        "minX": -294.87959838867187,
+        "minZ": -512.01,
+        "maxX": -262.6968786621094,
+        "maxZ": -255.99
+      },
+      "assetBytes": 10532,
+      "residentBytes": 304272
+    },
+    {
+      "id": "campsite_xm002_zm001",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zm001.glb",
+      "bounds": {
+        "minX": -474.16087890625,
+        "minZ": -256.01,
+        "maxX": -255.99,
+        "maxZ": 0.01
+      },
+      "assetBytes": 12588,
+      "residentBytes": 312496
+    },
+    {
+      "id": "campsite_xm002_zp000",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zp000.glb",
+      "bounds": {
+        "minX": -494.360830078125,
+        "minZ": -0.01,
+        "maxX": -255.99,
+        "maxZ": 85.79173065185547
+      },
+      "assetBytes": 15156,
+      "residentBytes": 322768
+    },
+    {
+      "id": "campsite_xm002_zp002",
+      "url": "/assets/site-candidate/chunks/campsite_xm002_zp002.glb",
+      "bounds": {
+        "minX": -263.83968139648437,
+        "minZ": 522.9886572265625,
+        "maxX": -255.99,
+        "maxZ": 532.0951440429687
+      },
+      "assetBytes": 7040,
+      "residentBytes": 290304
+    },
+    {
+      "id": "campsite_xm001_zm005",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zm005.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -1119.7642724609375,
+        "maxX": 0.01,
+        "maxZ": -1023.99
+      },
+      "assetBytes": 19856,
+      "residentBytes": 341568
+    },
+    {
+      "id": "campsite_xm001_zm004",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zm004.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -1024.01,
+        "maxX": 0.01,
+        "maxZ": -767.99
+      },
+      "assetBytes": 46224,
+      "residentBytes": 447040
+    },
+    {
+      "id": "campsite_xm001_zm003",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zm003.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -768.01,
+        "maxX": 0.01,
+        "maxZ": -511.99
+      },
+      "assetBytes": 38800,
+      "residentBytes": 417344
+    },
+    {
+      "id": "campsite_xm001_zm002",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zm002.glb",
+      "bounds": {
+        "minX": -224.74162841796874,
+        "minZ": -512.01,
+        "maxX": 0.01,
+        "maxZ": -345.7205908203125
+      },
+      "assetBytes": 18856,
+      "residentBytes": 337568
+    },
+    {
+      "id": "campsite_xm001_zm001",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zm001.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -235.16579223632812,
+        "maxX": 0.01,
+        "maxZ": 0.01
+      },
+      "assetBytes": 25716,
+      "residentBytes": 365008
+    },
+    {
+      "id": "campsite_xm001_zp000",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zp000.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": -0.01,
+        "maxX": 0.01,
+        "maxZ": 256.01
+      },
+      "assetBytes": 47500,
+      "residentBytes": 452144
+    },
+    {
+      "id": "campsite_xm001_zp001",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zp001.glb",
+      "bounds": {
+        "minX": -239.36844421386718,
+        "minZ": 255.99,
+        "maxX": -103.40558074951171,
+        "maxZ": 512.01
+      },
+      "assetBytes": 14092,
+      "residentBytes": 318512
+    },
+    {
+      "id": "campsite_xm001_zp002",
+      "url": "/assets/site-candidate/chunks/campsite_xm001_zp002.glb",
+      "bounds": {
+        "minX": -256.01,
+        "minZ": 511.99,
+        "maxX": -230.61405395507813,
+        "maxZ": 529.6278588867187
+      },
+      "assetBytes": 7568,
+      "residentBytes": 292416
+    },
+    {
+      "id": "campsite_xp000_zm005",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zm005.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -1064.476796875,
+        "maxX": 148.62337280273437,
+        "maxZ": -1023.99
+      },
+      "assetBytes": 11524,
+      "residentBytes": 308240
+    },
+    {
+      "id": "campsite_xp000_zm004",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zm004.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -1024.01,
+        "maxX": 205.19949890136718,
+        "maxZ": -767.99
+      },
+      "assetBytes": 36812,
+      "residentBytes": 409392
+    },
+    {
+      "id": "campsite_xp000_zm003",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zm003.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -768.01,
+        "maxX": 103.48334289550782,
+        "maxZ": -511.99
+      },
+      "assetBytes": 16788,
+      "residentBytes": 329296
+    },
+    {
+      "id": "campsite_xp000_zm002",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zm002.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -512.01,
+        "maxX": 256.01,
+        "maxZ": -255.99
+      },
+      "assetBytes": 54804,
+      "residentBytes": 481360
+    },
+    {
+      "id": "campsite_xp000_zm001",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zm001.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -256.01,
+        "maxX": 256.01,
+        "maxZ": 0.01
+      },
+      "assetBytes": 58584,
+      "residentBytes": 496480
+    },
+    {
+      "id": "campsite_xp000_zp000",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zp000.glb",
+      "bounds": {
+        "minX": -0.01,
+        "minZ": -0.01,
+        "maxX": 256.01,
+        "maxZ": 256.01
+      },
+      "assetBytes": 33608,
+      "residentBytes": 396576
+    },
+    {
+      "id": "campsite_xp000_zp001",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zp001.glb",
+      "bounds": {
+        "minX": 214.90397094726563,
+        "minZ": 255.99,
+        "maxX": 256.01,
+        "maxZ": 266.73738647460937
+      },
+      "assetBytes": 7556,
+      "residentBytes": 292368
+    },
+    {
+      "id": "campsite_xp000_zp003",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zp003.glb",
+      "bounds": {
+        "minX": 150.92544006347657,
+        "minZ": 820.780771484375,
+        "maxX": 256.01,
+        "maxZ": 1024.01
+      },
+      "assetBytes": 7800,
+      "residentBytes": 293344
+    },
+    {
+      "id": "campsite_xp000_zp004",
+      "url": "/assets/site-candidate/chunks/campsite_xp000_zp004.glb",
+      "bounds": {
+        "minX": 131.35566162109376,
+        "minZ": 1023.99,
+        "maxX": 156.58699584960937,
+        "maxZ": 1063.5734765625
+      },
+      "assetBytes": 7308,
+      "residentBytes": 291376
+    },
+    {
+      "id": "campsite_xp001_zm002",
+      "url": "/assets/site-candidate/chunks/campsite_xp001_zm002.glb",
+      "bounds": {
+        "minX": 255.99,
+        "minZ": -447.24910522460937,
+        "maxX": 512.01,
+        "maxZ": -255.99
+      },
+      "assetBytes": 18712,
+      "residentBytes": 336992
+    },
+    {
+      "id": "campsite_xp001_zm001",
+      "url": "/assets/site-candidate/chunks/campsite_xp001_zm001.glb",
+      "bounds": {
+        "minX": 255.99,
+        "minZ": -256.01,
+        "maxX": 425.38741088867187,
+        "maxZ": 0.01
+      },
+      "assetBytes": 21992,
+      "residentBytes": 350112
+    },
+    {
+      "id": "campsite_xp001_zp000",
+      "url": "/assets/site-candidate/chunks/campsite_xp001_zp000.glb",
+      "bounds": {
+        "minX": 255.99,
+        "minZ": -0.01,
+        "maxX": 512.01,
+        "maxZ": 256.01
+      },
+      "assetBytes": 28808,
+      "residentBytes": 377376
+    },
+    {
+      "id": "campsite_xp001_zp001",
+      "url": "/assets/site-candidate/chunks/campsite_xp001_zp001.glb",
+      "bounds": {
+        "minX": 255.99,
+        "minZ": 255.99,
+        "maxX": 512.01,
+        "maxZ": 512.01
+      },
+      "assetBytes": 13180,
+      "residentBytes": 314864
+    },
+    {
+      "id": "campsite_xp001_zp002",
+      "url": "/assets/site-candidate/chunks/campsite_xp001_zp002.glb",
+      "bounds": {
+        "minX": 267.4466345214844,
+        "minZ": 511.99,
+        "maxX": 383.10686279296874,
+        "maxZ": 768.01
+      },
+      "assetBytes": 8960,
+      "residentBytes": 297984
+    },
+    {
+      "id": "campsite_xp001_zp003",
+      "url": "/assets/site-candidate/chunks/campsite_xp001_zp003.glb",
+      "bounds": {
+        "minX": 255.99,
+        "minZ": 767.99,
+        "maxX": 304.0187890625,
+        "maxZ": 830.8008325195312
+      },
+      "assetBytes": 8380,
+      "residentBytes": 295664
+    },
+    {
+      "id": "campsite_xp002_zm003",
+      "url": "/assets/site-candidate/chunks/campsite_xp002_zm003.glb",
+      "bounds": {
+        "minX": 654.999765625,
+        "minZ": -536.0396020507812,
+        "maxX": 693.406240234375,
+        "maxZ": -511.99
+      },
+      "assetBytes": 7112,
+      "residentBytes": 290592
+    },
+    {
+      "id": "campsite_xp002_zm002",
+      "url": "/assets/site-candidate/chunks/campsite_xp002_zm002.glb",
+      "bounds": {
+        "minX": 511.99,
+        "minZ": -512.01,
+        "maxX": 665.6183374023437,
+        "maxZ": -413.42521118164063
+      },
+      "assetBytes": 9300,
+      "residentBytes": 299344
+    },
+    {
+      "id": "campsite_xp002_zp000",
+      "url": "/assets/site-candidate/chunks/campsite_xp002_zp000.glb",
+      "bounds": {
+        "minX": 511.99,
+        "minZ": 169.26549743652345,
+        "maxX": 523.8821313476562,
+        "maxZ": 256.01
+      },
+      "assetBytes": 8360,
+      "residentBytes": 295584
+    },
+    {
+      "id": "campsite_xp002_zp001",
+      "url": "/assets/site-candidate/chunks/campsite_xp002_zp001.glb",
+      "bounds": {
+        "minX": 511.99,
+        "minZ": 255.99,
+        "maxX": 641.2986352539062,
+        "maxZ": 470.20818115234374
+      },
+      "assetBytes": 12704,
+      "residentBytes": 312960
+    }
+  ],
+  "site_hash": "625e6c4c6b43f726cf313fd6981fb6a3f323557b1ea195ce283988fac18dc0a4",
+  "world": [
+    {
+      "id": "block1",
+      "file": "public/assets/site-candidate/block1.glb",
+      "url": "/assets/site-candidate/block1.glb",
+      "assetBytes": 6028544,
+      "bounds": {
+        "minX": -30.0,
+        "maxX": 160.0,
+        "minZ": -90.0,
+        "maxZ": 30.0
+      },
+      "site_hash": "625e6c4c6b43f726cf313fd6981fb6a3f323557b1ea195ce283988fac18dc0a4"
+    }
+  ],
+  "ledger_url": "/assets/site-candidate/ledger.json"
+}

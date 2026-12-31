@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import json
 import math
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
+sys.path.insert(0, str(REPO_ROOT / "tools" / "assets"))
 
 from geo_to_local import wgs84_to_local_xz
 from road_boundaries import exterior_segments
+from site_candidate_roads import RoadRenderPlan, compile_road_render_plan
 from site_roads import compile_site_roads
 
 
@@ -184,11 +188,59 @@ def rust_number(value: float) -> str:
     return f"{rounded:.3f}"
 
 
+def f32_value(value: float) -> float:
+    if not math.isfinite(value):
+        raise ValueError("candidate road geometry contains a non-finite number")
+    try:
+        rounded = struct.unpack("<f", struct.pack("<f", value))[0]
+    except OverflowError as error:
+        raise ValueError("candidate road geometry exceeds finite f32 range") from error
+    if not math.isfinite(rounded):
+        raise ValueError("candidate road geometry exceeds finite f32 range")
+    return rounded
+
+
+def rust_f32_number(value: float) -> str:
+    rounded = f32_value(value)
+    literal = format(0.0 if rounded == 0.0 else rounded, ".9g")
+    if "." not in literal and "e" not in literal:
+        literal += ".0"
+    return literal
+
+
+def candidate_road_boundary_segments(road_render_plan: RoadRenderPlan) -> list[tuple[float, float, float, float]]:
+    edges = []
+    for edge in road_render_plan.edges:
+        if not edge.walkable:
+            continue
+        triangles = edge.block1_triangles + edge.district_triangles
+        quantized_triangles = [
+            tuple((f32_value(x), f32_value(z)) for x, z in triangle)
+            for triangle in triangles
+        ]
+        edges.append(
+            {
+                "id": edge.identifier,
+                "walkable": True,
+                "triangles": quantized_triangles,
+            }
+        )
+    return exterior_segments(edges)
+
+
 def render_module(
     first_points: list[tuple[float, float]],
     second_points: list[tuple[float, float]],
     site_roads: dict,
+    road_render_plan: RoadRenderPlan,
 ) -> str:
+    if road_render_plan.site_hash != site_roads["site_hash"]:
+        raise ValueError("road render plan differs from the compiled site hash")
+    render_edges = {edge.identifier: edge for edge in road_render_plan.edges}
+    if len(render_edges) != len(site_roads["edges"]) or set(render_edges) != {
+        edge["id"] for edge in site_roads["edges"]
+    }:
+        raise ValueError("road render plan edge membership differs from the compiled site")
     route_definitions = (
         ("CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE", first_points),
         ("CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE", second_points),
@@ -209,12 +261,40 @@ def render_module(
     candidate_edge_classes = []
     candidate_edge_ids = []
     candidate_edge_widths = []
-    candidate_road_boundaries = exterior_segments(site_roads["edges"])
+    candidate_edge_walkable = []
+    candidate_edge_width_sample_ranges = []
+    candidate_width_samples_left = []
+    candidate_width_samples_right = []
+    ordered_nodes = sorted(site_roads["nodes"], key=lambda node: node["id"])
+    candidate_node_index_by_id = {
+        node["id"]: index for index, node in enumerate(ordered_nodes)
+    }
+    candidate_node_positions = [
+        tuple(float(value) for value in node["position_xz_m"])
+        for node in ordered_nodes
+    ]
+    candidate_node_degrees = [int(node["degree"]) for node in ordered_nodes]
+    candidate_node_kinds = [node["kind"] for node in ordered_nodes]
+    candidate_edge_node_ranges = []
+    candidate_edge_node_indices = []
+    candidate_edge_endpoint_node_indices = []
+    candidate_edge_junction_ranges = []
+    candidate_edge_junction_node_indices = []
+    candidate_road_boundaries = candidate_road_boundary_segments(road_render_plan)
     gameplay_regions = {region["id"]: region for region in site_roads["gameplay_regions"]}
     cafe_region = gameplay_regions["cafe-safe-zone"]
     court_region = gameplay_regions["court-playing-area"]
-    class_ids = {"service": 1, "residential": 2, "tertiary": 3, "unclassified": 4}
+    class_ids = {
+        "service": 1,
+        "residential": 2,
+        "tertiary": 3,
+        "unclassified": 4,
+        "footway": 5,
+    }
     for edge in site_roads["edges"]:
+        render_edge = render_edges[edge["id"]]
+        if render_edge.walkable != edge["walkable"]:
+            raise ValueError(f"road render plan has inconsistent traversal metadata for {edge['id']}")
         edge_segment_start = len(candidate_segments)
         edge_triangle_start = len(candidate_triangles)
         points = edge["centerline"]
@@ -234,7 +314,12 @@ def render_module(
                     max(first_z, second_z) + padding,
                 )
             )
-        for triangle in edge["triangles"]:
+        runtime_triangles = (
+            render_edge.block1_triangles + render_edge.district_triangles
+            if render_edge.walkable
+            else ()
+        )
+        for triangle in runtime_triangles:
             if len(triangle) != 3 or any(len(point) != 2 for point in triangle):
                 raise ValueError(f"site road edge {edge['id']} has an invalid triangle")
             points_2d = [tuple(float(value) for value in point) for point in triangle]
@@ -254,6 +339,38 @@ def render_module(
         candidate_edge_classes.append(class_ids.get(edge["road_class"], 0))
         candidate_edge_ids.append(str(edge["id"]))
         candidate_edge_widths.append(float(edge["width_m"]))
+        candidate_edge_walkable.append(bool(edge["walkable"]))
+        candidate_edge_width_sample_ranges.append(
+            (
+                len(candidate_width_samples_left),
+                len(candidate_width_samples_left) + len(edge["width_samples_left_m"]),
+            )
+        )
+        candidate_width_samples_left.extend(float(value) for value in edge["width_samples_left_m"])
+        candidate_width_samples_right.extend(float(value) for value in edge["width_samples_right_m"])
+        centerline_node_indices = [
+            candidate_node_index_by_id[node_id] for node_id in edge["centerline_node_ids"]
+        ]
+        junction_node_indices = [
+            candidate_node_index_by_id[node_id] for node_id in edge["junction_membership"]
+        ]
+        if (
+            not centerline_node_indices
+            or centerline_node_indices[0] != candidate_node_index_by_id[edge["from_node"]]
+            or centerline_node_indices[-1] != candidate_node_index_by_id[edge["to_node"]]
+        ):
+            raise ValueError(f"site road edge {edge['id']} has inconsistent endpoint node membership")
+        candidate_edge_node_ranges.append(
+            (len(candidate_edge_node_indices), len(candidate_edge_node_indices) + len(centerline_node_indices))
+        )
+        candidate_edge_node_indices.extend(centerline_node_indices)
+        candidate_edge_endpoint_node_indices.append(
+            (candidate_node_index_by_id[edge["from_node"]], candidate_node_index_by_id[edge["to_node"]])
+        )
+        candidate_edge_junction_ranges.append(
+            (len(candidate_edge_junction_node_indices), len(candidate_edge_junction_node_indices) + len(junction_node_indices))
+        )
+        candidate_edge_junction_node_indices.extend(junction_node_indices)
     edge_index_by_id = {edge_id: index for index, edge_id in enumerate(candidate_edge_ids)}
     candidate_width_transitions = [
         (
@@ -335,6 +452,91 @@ def render_module(
     lines.extend(f"    [{first}, {last}]," for first, last in candidate_edge_source_ranges)
     lines.append("];")
     lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_WALKABLE: [bool; {len(candidate_edge_walkable)}] = ["
+    )
+    lines.extend(f"    {str(walkable).lower()}," for walkable in candidate_edge_walkable)
+    lines.append("];")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_WIDTH_SAMPLE_RANGES: [[u32; 2]; {len(candidate_edge_width_sample_ranges)}] = ["
+    )
+    lines.extend(f"    [{first}, {last}]," for first, last in candidate_edge_width_sample_ranges)
+    lines.append("];")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_WIDTH_SAMPLES_LEFT_M: [f32; {len(candidate_width_samples_left)}] = ["
+    )
+    lines.extend(f"    {rust_f32_number(width)}," for width in candidate_width_samples_left)
+    lines.append("];")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_WIDTH_SAMPLES_RIGHT_M: [f32; {len(candidate_width_samples_right)}] = ["
+    )
+    lines.extend(f"    {rust_f32_number(width)}," for width in candidate_width_samples_right)
+    lines.append("];")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_NODE_COUNT: usize = {len(ordered_nodes)};"
+    )
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_NODE_POSITIONS_XZ: [[f32; 2]; {len(candidate_node_positions)}] = ["
+    )
+    lines.extend(
+        f"    [{rust_f32_number(position[0])}, {rust_f32_number(position[1])}],"
+        for position in candidate_node_positions
+    )
+    lines.append("];")
+    lines.append("#[cfg(test)]")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_NODE_DEGREES: [u16; {len(candidate_node_degrees)}] = ["
+    )
+    lines.extend(f"    {degree}," for degree in candidate_node_degrees)
+    lines.append("];")
+    node_kind_ids = {"dead_end": 1, "continuation": 2, "junction": 3}
+    if any(kind not in node_kind_ids for kind in candidate_node_kinds):
+        raise ValueError("site road compiler returned an unsupported node kind")
+    if any(degree > 0xFFFF for degree in candidate_node_degrees):
+        raise ValueError("site road compiler returned a node degree above the Rust integer range")
+    lines.append("#[cfg(test)]")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_NODE_KIND_IDS: [u8; {len(candidate_node_kinds)}] = ["
+    )
+    lines.extend(f"    {node_kind_ids[kind]}," for kind in candidate_node_kinds)
+    lines.append("];")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_NODE_RANGES: [[u32; 2]; {len(candidate_edge_node_ranges)}] = ["
+    )
+    lines.extend(f"    [{first}, {last}]," for first, last in candidate_edge_node_ranges)
+    lines.append("];")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_NODE_INDICES: [u32; {len(candidate_edge_node_indices)}] = ["
+    )
+    lines.extend(f"    {node_index}," for node_index in candidate_edge_node_indices)
+    lines.append("];")
+    lines.append("#[cfg(test)]")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_ENDPOINT_NODE_INDICES: [[u32; 2]; {len(candidate_edge_endpoint_node_indices)}] = ["
+    )
+    lines.extend(f"    [{first}, {last}]," for first, last in candidate_edge_endpoint_node_indices)
+    lines.append("];")
+    lines.append("#[cfg(test)]")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_JUNCTION_RANGES: [[u32; 2]; {len(candidate_edge_junction_ranges)}] = ["
+    )
+    lines.extend(f"    [{first}, {last}]," for first, last in candidate_edge_junction_ranges)
+    lines.append("];")
+    lines.append("#[cfg(test)]")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_EDGE_JUNCTION_NODE_INDICES: [u32; {len(candidate_edge_junction_node_indices)}] = ["
+    )
+    lines.extend(f"    {node_index}," for node_index in candidate_edge_junction_node_indices)
+    lines.append("];")
+    junction_node_indices = [
+        index for index, node in enumerate(ordered_nodes) if node["kind"] == "junction"
+    ]
+    lines.append("#[cfg(test)]")
+    lines.append(
+        f"pub(crate) const CANDIDATE_ROAD_JUNCTION_NODE_INDICES: [u32; {len(junction_node_indices)}] = ["
+    )
+    lines.extend(f"    {node_index}," for node_index in junction_node_indices)
+    lines.append("];")
+    lines.append(
         f"pub(crate) const CANDIDATE_ROAD_EDGE_CLASS_IDS: [u8; {len(candidate_edge_classes)}] = ["
     )
     lines.extend(f"    {class_id}," for class_id in candidate_edge_classes)
@@ -342,7 +544,7 @@ def render_module(
     lines.append(
         f"pub(crate) const CANDIDATE_ROAD_EDGE_WIDTHS_M: [f32; {len(candidate_edge_widths)}] = ["
     )
-    lines.extend(f"    {rust_number(width)}," for width in candidate_edge_widths)
+    lines.extend(f"    {rust_f32_number(width)}," for width in candidate_edge_widths)
     lines.append("];")
     lines.append(
         f"pub(crate) const CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT: usize = {len(candidate_width_transitions)};"
@@ -355,21 +557,13 @@ def render_module(
     lines.append(
         f"pub(crate) const CANDIDATE_ROAD_WIDTH_TRANSITION_WIDTHS_M: [f32; {len(candidate_width_transitions)}] = ["
     )
-    lines.extend(f"    {rust_number(width)}," for _, _, width in candidate_width_transitions)
-    lines.append("];")
-    lines.append(
-        f"pub(crate) const CANDIDATE_ROAD_SEGMENTS: [[f32; 6]; {len(candidate_segments)}] = ["
-    )
-    lines.extend(
-        "    [" + ", ".join(rust_number(value) for value in segment) + "],"
-        for segment in candidate_segments
-    )
+    lines.extend(f"    {rust_f32_number(width)}," for _, _, width in candidate_width_transitions)
     lines.append("];")
     lines.append(
         f"pub(crate) const CANDIDATE_ROAD_SEGMENT_BOUNDS: [[f32; 4]; {len(candidate_segment_bounds)}] = ["
     )
     lines.extend(
-        "    [" + ", ".join(rust_number(value) for value in bounds) + "],"
+        "    [" + ", ".join(rust_f32_number(value) for value in bounds) + "],"
         for bounds in candidate_segment_bounds
     )
     lines.append("];")
@@ -377,7 +571,7 @@ def render_module(
         f"pub(crate) const CANDIDATE_ROAD_BOUNDARIES: [[f32; 4]; {len(candidate_road_boundaries)}] = ["
     )
     lines.extend(
-        "    [" + ", ".join(rust_number(value) for value in segment) + "],"
+        "    [" + ", ".join(rust_f32_number(value) for value in segment) + "],"
         for segment in candidate_road_boundaries
     )
     lines.append("];")
@@ -386,7 +580,7 @@ def render_module(
     )
     lines.extend(
         "    [" + ", ".join(
-            rust_number(value)
+            rust_f32_number(value)
             for value in (
                 min(segment[0], segment[2]) - CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
                 min(segment[1], segment[3]) - CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
@@ -406,9 +600,10 @@ def render_module(
         values = (*center, *half_extents, region["cos_y"], region["sin_y"])
         lines.append(
             f"pub(crate) const {symbol}: [f32; 6] = ["
-            + ", ".join(rust_number(float(value)) for value in values)
+            + ", ".join(rust_f32_number(float(value)) for value in values)
             + "];"
         )
+        lines.append("#[cfg(test)]")
         lines.append(
             f"pub(crate) const {symbol}_STATUS: &str = \"{region['status']}\";"
         )
@@ -416,7 +611,7 @@ def render_module(
         f"pub(crate) const CANDIDATE_ROAD_TRIANGLES: [[f32; 6]; {len(candidate_triangles)}] = ["
     )
     lines.extend(
-        "    [" + ", ".join(rust_number(value) for value in triangle) + "],"
+        "    [" + ", ".join(rust_f32_number(value) for value in triangle) + "],"
         for triangle in candidate_triangles
     )
     lines.append("];")
@@ -424,7 +619,7 @@ def render_module(
         f"pub(crate) const CANDIDATE_ROAD_TRIANGLE_BOUNDS: [[f32; 4]; {len(candidate_triangle_bounds)}] = ["
     )
     lines.extend(
-        "    [" + ", ".join(rust_number(value) for value in bounds) + "],"
+        "    [" + ", ".join(rust_f32_number(value) for value in bounds) + "],"
         for bounds in candidate_triangle_bounds
     )
     lines.extend(["];", ""])
@@ -433,11 +628,13 @@ def render_module(
 
 def main() -> None:
     first_points, second_points, site_roads = local_campsite_routes()
+    road_render_plan = compile_road_render_plan(site_roads)
     OUTPUT_PATH.write_text(
-        render_module(first_points, second_points, site_roads),
+        render_module(first_points, second_points, site_roads, road_render_plan),
         encoding="utf-8",
         newline="\n",
     )
+    subprocess.run(["rustfmt", "--edition", "2021", str(OUTPUT_PATH)], check=True)
 
 
 if __name__ == "__main__":
