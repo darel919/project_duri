@@ -205,6 +205,18 @@ class VerifySiteTest(unittest.TestCase):
             (14, -5, 14, -2),
         ])
 
+    def test_shared_triangle_edge_is_not_a_surface_gap_or_outer_boundary(self):
+        triangles = [((10, -5), (14, -5), (10, -2)), ((14, -5), (14, -2), (10, -2))]
+        compiled = [{"id": "fixture", "triangles": triangles}]
+
+        result = compare_surfaces(compiled, triangles)
+        boundaries = exterior_segments(compiled)
+
+        self.assertEqual(result["mismatches"], 0)
+        self.assertEqual(len(boundaries), 4)
+        self.assertNotIn((10, -5, 14, -2), boundaries)
+        self.assertNotIn((14, -2, 10, -5), boundaries)
+
     def test_removed_road_segment_fails_surface_parity(self):
         compiled = [{"id": "fixture", "triangles": [
             ((10, -5), (14, -5), (10, -2)),

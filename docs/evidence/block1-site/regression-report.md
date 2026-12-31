@@ -20,7 +20,7 @@ The regression suite exercises missing and malformed GLBs, missing physical chun
 
 | Check | Result |
 | --- | --- |
-| `python -B tools/data/test_verify_site.py` | Pass, 16 tests, including hole-aware polygon winding and conservative residual statistics. |
+| `python -B tools/data/test_verify_site.py` | Pass, 17 tests, including shared-edge continuity, hole-aware polygon winding and conservative residual statistics. |
 | `bun node_modules/typescript/bin/tsc --noEmit -p tsconfig.tools.json` | Pass. |
 | `bun run check` | Pass. Nuxt emitted a warning that Node.js 24.3.0 is outside its supported versions. |
 | `bun test app/engine/site-candidate.test.ts app/engine/site-verification.test.ts app/engine/spatial-streaming.test.ts` | All three app check scripts printed their pass messages, including failed base GLB, hash mismatch, blocked status, and missing or failed chunk cases. Bun reported 0 framework tests because these files use executable assertions rather than `bun:test`. |
@@ -50,4 +50,4 @@ The generated candidate base GLB, manifest, feature ledger, all 40 manifest-list
 
 Site acceptance also remains pending authorized controls and withheld checkpoints, matched current imagery, a named vertical datum and measured elevations, an approved coverage inventory, human visual review, and cold and warm device profiles. Keep the site verdict failed until those gates and the regenerated candidate bundle pass against one pinned compiler hash.
 
-The section 6 unit checks now exercise polygon winding and holes against the route-footprint geometry and report residual median, RMSE, p95, maximum, worst conservative feature and insufficient precision. Elevation interpolation remains unimplemented because the saved elevation sources returned no data and no measured elevation samples are available. Rust attachment parity and bidirectional walk, skate, gate, and route-transition replays remain unverified against this candidate. Device, network, cache, decoded compressed-output, and deployed content-negotiation checks need their target environments. Keep the site verdict failed until the road checks and configured pins are resolved and the required acceptance evidence is collected.
+The section 6 unit checks now exercise shared road triangle edges, polygon winding and holes against route-footprint geometry, and residual median, RMSE, p95, maximum, worst conservative feature and insufficient precision. Elevation interpolation remains unimplemented because the saved elevation sources returned no data and no measured elevation samples are available. Rust attachment parity and bidirectional walk, skate, gate, and route-transition replays remain unverified against this candidate. Device, network, cache, decoded compressed-output, and deployed content-negotiation checks need their target environments. Keep the site verdict failed until the road checks and configured pins are resolved and the required acceptance evidence is collected.
