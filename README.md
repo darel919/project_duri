@@ -19,21 +19,6 @@ The game is a static Nuxt/Vue app: a pure-Rust simulation compiled to single-thr
 
 URL flags: `?debug=1` shows the debug overlay, `?timing=1` adds timing metrics, `?renderer=webgl` forces the WebGL2 renderer, and `?site=candidate` runs the developer fidelity candidate described above.
 
-## Project layout
-
-| Path | Contents |
-| :--- | :--- |
-| `crates/sim/` | Pure-Rust zero-dependency fixed-timestep simulation (`project_duri_sim`), built to WASM. |
-| `app/engine/` | TypeScript engine: zero-copy WASM bridge, save/load, Three.js renderer, asset loading, spatial streaming, input, audio, debug overlay. |
-| `app/pages/`, `app/components/`, `app/assets/` | Nuxt game page, HUD components, HUD CSS and the SVG icon sprite. |
-| `public/assets/block1/` | Default release assets: world GLB, characters, props, SFX, textures, shop icons, `manifest.json`. |
-| `public/assets/site-candidate/` | Developer fidelity candidate: candidate world/WASM, 40 streamed district chunks, feature ledger. |
-| `public/assets/district/campsite/` | Streamed district chunks used by the default release (23 chunks). |
-| `public/wasm/` | Committed release simulation binary served by static builds. |
-| `tools/assets/` | Reproducible asset generators (characters, props, world, district chunks, SFX), compression pipeline, previews, and `validate_assets.py`. |
-| `tools/data/`, `tools/geo_to_local.py` | Geospatial reference data, route/site evidence builders, and the WGS84-to-local-meters converter. |
-| `docs/evidence/` | Source registers and verification reports for the site and route evidence. |
-
 ## Invariants
 
 - World scale is exactly `1 unit = 1 m` in a right-handed `+Y` up, `+X` east, `-Z` north frame. The locked origin is WGS84 `(1.251290, 101.203248)` at the cafe; do not move locked anchors without authorized evidence and a documented owner decision.
