@@ -184,13 +184,26 @@ def verify_candidate(public: Path, report: dict, compressed: bool) -> None:
 def verify_road_geometry(root: Path, report: dict, site_hash: str, roads: list, compressed_chunk: Path | None) -> None:
     from site_roads import compile_site_roads
 
+    sys.path.insert(0, str(ROOT / "tools" / "assets"))
+    from site_candidate_roads import compile_road_render_plan
+
     wasm = root / "project_duri_sim.wasm"
     wasm_bytes = wasm.stat().st_size
     compiled = compile_site_roads()
     if compiled["site_hash"] != site_hash:
         raise ValueError("Candidate site hash differs from pinned source compilation")
+    render_plan = compile_road_render_plan()
+    if render_plan.site_hash != site_hash:
+        raise ValueError("Candidate site hash differs from pinned road render plan")
+    expected_triangles = list(render_plan.block1_triangles + render_plan.district_triangles)
+    expected_surface = [{"id": "render-plan-union", "triangles": expected_triangles}]
     wasm_probes = []
-    record_road_parity(report, compiled["edges"], roads, wasm_probes)
+    record_road_parity(report, expected_surface, roads, wasm_probes, expected_vertices_f32=True)
+    report["candidate_expected_surface"] = {
+        "source": "render-plan union with f32 vertices",
+        "block1_triangles": len(render_plan.block1_triangles),
+        "district_triangles": len(render_plan.district_triangles),
+    }
     command = bun_command("verify_site_bundle.ts", wasm, site_hash)
     if compressed_chunk is not None:
         command.extend((str(wasm), str(compressed_chunk)))
@@ -205,8 +218,14 @@ def verify_road_geometry(root: Path, report: dict, site_hash: str, roads: list, 
     record_road_replay(report, compiled["edges"], wasm)
 
 
-def record_road_parity(report: dict, edges: list, triangles: list, wasm_probes: list | None = None) -> None:
-    result = compare_surfaces(edges, triangles, wasm_probes)
+def record_road_parity(
+    report: dict,
+    edges: list,
+    triangles: list,
+    wasm_probes: list | None = None,
+    expected_vertices_f32: bool = False,
+) -> None:
+    result = compare_surfaces(edges, triangles, wasm_probes, expected_vertices_f32)
     report["road_surface_parity"] = result
     if result["mismatches"]:
         report["errors"].append("Compiled and rendered road surface probes disagree")

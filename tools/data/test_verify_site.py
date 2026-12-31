@@ -14,7 +14,7 @@ from geo_to_local import M_PER_DEG_LAT, M_PER_DEG_LON, ORIGIN_LAT, ORIGIN_LON, c
 from site_baseline import long_edge_yaw
 from site_glb import check_locked_court, read_glb, scene_road_triangles
 from site_residuals import residual_report
-from site_surface_parity import compare_surfaces
+from site_surface_parity import compare_surfaces, round_f32, round_triangle_f32, triangle_probes
 from verify_site import SITE_ASSET_PATH, check_glb, verify_candidate, verify_chunks, verify_ledger
 
 from road_boundaries import exterior_segments
@@ -217,6 +217,28 @@ class VerifySiteTest(unittest.TestCase):
         self.assertNotIn((10, -5, 14, -2), boundaries)
         self.assertNotIn((14, -2, 10, -5), boundaries)
 
+    def test_surface_wasm_probes_use_f32_abi_coordinates(self):
+        triangle = ((10.0, -5.0), (14.0, -5.0), (10.0, -2.0))
+        compiled = [{"id": "fixture", "triangles": [triangle]}]
+        raw_probe = next(triangle_probes(triangle))
+        probes = []
+
+        compare_surfaces(compiled, [triangle], probes)
+
+        self.assertNotEqual(raw_probe[1], round_f32(raw_probe[1]))
+        self.assertEqual(probes[0][:2], [round_f32(raw_probe[0]), round_f32(raw_probe[1])])
+        self.assertTrue(all(value == round_f32(value) for probe in probes for value in probe[:2]))
+
+    def test_surface_comparison_quantizes_plan_vertices_to_f32(self):
+        triangle = ((148.41246, -73.0044632), (150.88008, -72.6034164), (148.4174652, -73.0341263))
+        rendered = round_triangle_f32(triangle)
+        compiled = [{"id": "render-plan", "triangles": [triangle]}]
+
+        result = compare_surfaces(compiled, [rendered], expected_vertices_f32=True)
+
+        self.assertNotEqual(triangle, rendered)
+        self.assertEqual(result["mismatches"], 0)
+
     def test_removed_road_segment_fails_surface_parity(self):
         compiled = [{"id": "fixture", "triangles": [
             ((10, -5), (14, -5), (10, -2)),
@@ -273,6 +295,29 @@ class VerifySiteTest(unittest.TestCase):
         self.assertEqual(json.loads(valid.stdout)["mismatchCount"], 0)
         self.assertNotEqual(checked.returncode, 0)
         self.assertIn("WASM site hash mismatch", checked.stderr)
+
+    def test_candidate_wasm_reports_mismatch_counts_by_radius(self):
+        bun = shutil.which("bun")
+        if bun is None:
+            self.skipTest("Bun is required to run the bundle verifier")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "candidate.wasm"
+            path.write_bytes(candidate_wasm(SITE_HASH))
+            radius = round_f32(0.38)
+            probes = [[0, 0, 0, False], [1, 0, radius, False], [2, 0, radius, False], [3, 0, radius, True]]
+            script = Path(verify_site.__file__).with_name("verify_site_bundle.ts")
+            checked = subprocess.run(
+                [bun, str(script), str(path), SITE_HASH],
+                input=json.dumps(probes),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        result = json.loads(checked.stdout)
+        self.assertEqual(result["mismatchCount"], 3)
+        self.assertEqual(result["mismatchCountByRadius"], {"0": 1, str(radius): 2})
 
     def test_compressed_bundle_assets_match_raw_and_corruption_fails(self):
         bun = shutil.which("bun")

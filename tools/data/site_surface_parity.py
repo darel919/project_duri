@@ -1,4 +1,5 @@
 import math
+import struct
 from collections import defaultdict
 from typing import Iterator
 
@@ -7,6 +8,18 @@ CELL_M = 16.0
 STEP_M = 0.5
 BOUNDARY_TOLERANCE_M = 0.02
 PLAYER_RADIUS_M = 0.38
+
+
+def round_f32(value: float) -> float:
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+
+
+def round_point_f32(point: tuple) -> tuple:
+    return tuple(round_f32(value) for value in point)
+
+
+def round_triangle_f32(triangle: tuple) -> tuple:
+    return tuple(round_point_f32(point) for point in triangle)
 
 
 def cross(a: tuple, b: tuple, point: tuple) -> float:
@@ -66,36 +79,54 @@ def triangle_probes(triangle: tuple, offset: float = BOUNDARY_TOLERANCE_M) -> It
             yield x - nx, z - nz
 
 
-def compare_surfaces(compiled_edges: list[dict], rendered: list[tuple], wasm_probes: list | None = None) -> dict:
-    originals = [tuple(map(tuple, triangle)) for edge in compiled_edges for triangle in edge["triangles"]]
+def compare_surfaces(
+    compiled_edges: list[dict],
+    rendered: list[tuple],
+    wasm_probes: list | None = None,
+    expected_vertices_f32: bool = False,
+) -> dict:
+    originals = [
+        round_triangle_f32(tuple(triangle)) if expected_vertices_f32 else tuple(map(tuple, triangle))
+        for edge in compiled_edges
+        for triangle in edge["triangles"]
+    ]
     if not originals or not rendered:
         raise ValueError("Candidate road comparison requires compiled and exported triangles")
+    exported_triangles = [tuple(map(tuple, triangle)) for triangle in rendered]
     compiled = TriangleIndex(originals)
-    exported = TriangleIndex(rendered)
+    exported = TriangleIndex(exported_triangles)
     sample_count = 0
     mismatch_count = 0
     overlap_count = 0
     first_overlap = None
     first_mismatches = []
-    tagged = ((edge["id"], tuple(triangle)) for edge in compiled_edges for triangle in edge["triangles"])
-    exported_triangles = (("exported", triangle) for triangle in rendered)
-    for group in (tagged, exported_triangles):
+    tagged = (
+        (
+            edge["id"],
+            round_triangle_f32(tuple(triangle)) if expected_vertices_f32 else tuple(map(tuple, triangle)),
+        )
+        for edge in compiled_edges
+        for triangle in edge["triangles"]
+    )
+    exported_samples = (("exported", triangle) for triangle in exported_triangles)
+    for group in (tagged, exported_samples):
         for feature, triangle in group:
             for point in triangle_probes(triangle):
-                expected = compiled.contains(point)
-                actual = exported.contains(point)
+                probe = round_point_f32(point)
+                expected = compiled.contains(probe)
+                actual = exported.contains(probe)
                 sample_count += 1
-                if actual and exported.overlaps_at(point):
+                if actual and exported.overlaps_at(probe):
                     overlap_count += 1
                     if first_overlap is None:
-                        first_overlap = point
+                        first_overlap = probe
                 if wasm_probes is not None:
-                    wasm_probes.append([*point, 0.0, actual])
+                    wasm_probes.append([*probe, 0.0, actual])
                 if expected != actual:
                     mismatch_count += 1
                     if len(first_mismatches) < 10:
                         first_mismatches.append({
-                            "feature": feature, "xz": point, "compiled": expected, "exported": actual,
+                            "feature": feature, "xz": probe, "compiled": expected, "exported": actual,
                         })
     if wasm_probes is not None:
         append_clearance_probes(exported, rendered, wasm_probes)
@@ -113,20 +144,22 @@ def compare_surfaces(compiled_edges: list[dict], rendered: list[tuple], wasm_pro
 
 
 def append_clearance_probes(surface: TriangleIndex, triangles: list[tuple], probes: list) -> None:
-    outside_radius = PLAYER_RADIUS_M - BOUNDARY_TOLERANCE_M
-    inside_radius = PLAYER_RADIUS_M + BOUNDARY_TOLERANCE_M
+    outside_radius = round_f32(PLAYER_RADIUS_M - BOUNDARY_TOLERANCE_M)
+    inside_radius = round_f32(PLAYER_RADIUS_M + BOUNDARY_TOLERANCE_M)
+    radius = round_f32(PLAYER_RADIUS_M)
     angles = (index * math.tau / 8 for index in range(8))
     ring = [(outside_radius * math.cos(angle), outside_radius * math.sin(angle)) for angle in angles]
     for triangle in triangles:
         distances = [(a, b, math.dist(a, b)) for a, b in edges(triangle)]
         if any(length <= 1e-6 for _, _, length in distances):
             continue
-        center = tuple(sum(axis) / 3 for axis in zip(*triangle))
+        center = round_point_f32(tuple(sum(axis) / 3 for axis in zip(*triangle)))
         if min(abs(cross(a, b, center)) / length for a, b, length in distances) >= inside_radius:
-            probes.append([*center, PLAYER_RADIUS_M, True])
+            probes.append([*center, radius, True])
         for x, z in triangle_probes(triangle, outside_radius):
-            if any(not surface.contains((x + dx, z + dz)) for dx, dz in ring):
-                probes.append([x, z, PLAYER_RADIUS_M, False])
+            point = round_point_f32((x, z))
+            if any(not surface.contains((point[0] + dx, point[1] + dz)) for dx, dz in ring):
+                probes.append([*point, radius, False])
 
 
 def report_centerline_coverage(roads: list[tuple], routes: dict[str, list[tuple]]) -> dict:

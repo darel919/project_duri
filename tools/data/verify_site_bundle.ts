@@ -15,6 +15,7 @@ interface BundleReport {
   readonly samples: number
   readonly capsuleSamples: number
   readonly mismatchCount: number
+  readonly mismatchCountByRadius: Readonly<Record<string, number>>
   readonly failures: readonly RoadProbeFailure[]
 }
 
@@ -87,14 +88,17 @@ const probes = parseProbes(JSON.parse(readFileSync(0, 'utf8')) as unknown)
 const failures: RoadProbeFailure[] = []
 let mismatchCount = 0
 let capsuleSamples = 0
+const mismatchCountByRadius: Record<string, number> = {}
 
 for (const [x, z, radius, expected] of probes) {
   const actual = candidateSiteContains(x, z, radius) === 1
   if (radius > 0) capsuleSamples++
   if (actual === expected) continue
   mismatchCount++
+  const radiusKey = radius.toString()
+  mismatchCountByRadius[radiusKey] = (mismatchCountByRadius[radiusKey] ?? 0) + 1
   if (failures.length < 10) failures.push({ x, z, radius, expected, actual })
 }
 
-const report: BundleReport = { samples: probes.length, capsuleSamples, mismatchCount, failures }
+const report: BundleReport = { samples: probes.length, capsuleSamples, mismatchCount, mismatchCountByRadius, failures }
 process.stdout.write(JSON.stringify(report))
