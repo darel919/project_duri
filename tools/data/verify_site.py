@@ -1,7 +1,9 @@
 import argparse
 import json
 import math
+import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import date
@@ -76,9 +78,69 @@ def chunk_index(manifest: dict) -> dict:
     return indexed
 
 
+def bun_command(script_name: str, *arguments: str | Path) -> list[str]:
+    executable = os.environ.get("SYSTEM_BUN") or shutil.which("bun")
+    if not executable:
+        raise FileNotFoundError("Bun is required to run the site verification scripts")
+    script = Path(__file__).with_name(script_name)
+    return [executable, str(script), *(str(argument) for argument in arguments)]
+
+
+def verify_ledger(path: Path, site_hash: str) -> dict:
+    ledger = load_json(path)
+    features = ledger.get("features")
+    if ledger.get("site_hash") != site_hash or not isinstance(features, list) or not features:
+        raise ValueError("Candidate feature ledger is missing features or has a stale hash")
+    dispositions: dict[str, int] = {state: 0 for state in ("imported", "clipped", "excluded", "visible")}
+    identifiers: set[str] = set()
+    for index, feature in enumerate(features):
+        if not isinstance(feature, dict):
+            raise ValueError(f"Candidate feature ledger entry {index} is not an object")
+        identifier = feature.get("id")
+        state = feature.get("status")
+        reason = feature.get("reason")
+        source = feature.get("source")
+        if not isinstance(identifier, str) or not identifier.strip() or identifier in identifiers:
+            raise ValueError(f"Candidate feature ledger entry {index} has a missing or duplicate ID")
+        if not isinstance(state, str) or state not in dispositions:
+            raise ValueError(f"Candidate feature ledger entry {identifier} has an invalid disposition")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"Candidate feature ledger entry {identifier} has no disposition reason")
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError(f"Candidate feature ledger entry {identifier} has no source")
+        identifiers.add(identifier)
+        dispositions[state] += 1
+    omissions = ledger.get("omissions")
+    width_mismatches = ledger.get("width_mismatches")
+    if not isinstance(omissions, list) or any(
+        not isinstance(omission, dict)
+        or not isinstance(omission.get("id"), str)
+        or not omission["id"].strip()
+        or not isinstance(omission.get("reason"), str)
+        or not omission["reason"].strip()
+        for omission in omissions
+    ):
+        raise ValueError("Candidate feature ledger has an omission without an ID and reason")
+    if not isinstance(width_mismatches, list):
+        raise ValueError("Candidate feature ledger has no width mismatch list")
+    return {
+        "sha256": sha256(path),
+        "features": len(features),
+        "dispositions": dispositions,
+        "width_mismatches": width_mismatches,
+        "omissions": omissions,
+    }
+
+
 def verify_chunks(public: Path, manifest: dict, site_hash: str, report: dict, roads: list) -> list[Path]:
     legacy = chunk_index(load_json(ROOT / "public" / LEGACY_CHUNKS_PATH))
     candidate = chunk_index(manifest)
+    missing_candidate_chunks = sorted(legacy.keys() - candidate.keys())
+    report["missing_candidate_chunks"] = missing_candidate_chunks
+    report["errors"].extend(
+        f"Candidate manifest is missing legacy chunk {chunk_id} without a feature-level disposition"
+        for chunk_id in missing_candidate_chunks
+    )
     paths, comparisons = [], []
     for chunk_id in sorted(legacy.keys() | candidate.keys()):
         current = candidate.get(chunk_id)
@@ -115,15 +177,7 @@ def verify_candidate(public: Path, report: dict, compressed: bool) -> None:
     report["legacy_comparison_sha256"] = legacy_hash
     report["locked_court_geometry"] = check_locked_court(*read_glb(root / "block1.glb"))
     ledger_path = root / "ledger.json"
-    ledger = load_json(ledger_path)
-    if ledger.get("site_hash") != site_hash or not ledger.get("features"):
-        raise ValueError("Candidate feature ledger is missing features or has a stale hash")
-    report["ledger"] = {
-        "sha256": sha256(ledger_path),
-        "features": len(ledger["features"]),
-        "width_mismatches": ledger["width_mismatches"],
-        "omissions": ledger["omissions"],
-    }
+    report["ledger"] = verify_ledger(ledger_path, site_hash)
     verify_road_geometry(root, report, site_hash, roads, paths[0] if compressed else None)
 
 
@@ -137,7 +191,7 @@ def verify_road_geometry(root: Path, report: dict, site_hash: str, roads: list, 
         raise ValueError("Candidate site hash differs from pinned source compilation")
     wasm_probes = []
     record_road_parity(report, compiled["edges"], roads, wasm_probes)
-    command = ["node", str(Path(__file__).with_name("verify_site_bundle.mjs")), str(wasm), site_hash]
+    command = bun_command("verify_site_bundle.ts", wasm, site_hash)
     if compressed_chunk is not None:
         command.extend((str(wasm), str(compressed_chunk)))
     checked = subprocess.run(command, capture_output=True, text=True, input=json.dumps(wasm_probes))
@@ -197,7 +251,7 @@ def record_road_replay(report: dict, edges: list, candidate_wasm: Path | None) -
         bundles.append(("candidate", candidate_wasm))
     results = {}
     for name, wasm in bundles:
-        command = ["node", str(Path(__file__).with_name("site_road_replay.mjs")), str(wasm), name]
+        command = bun_command("site_road_replay.ts", wasm, name)
         run = subprocess.run(command, input=json.dumps(fixture), capture_output=True, text=True)
         if run.returncode:
             raise ValueError(run.stderr.strip())

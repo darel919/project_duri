@@ -2,6 +2,8 @@
 
 The candidate is a meter-scale approximation. Field acceptance is pending. The checked-in default release at `9d9d8928abbe70fffa4c2603a422eb5b59767987` is the rollback reference. The historical [acceptance report](acceptance-report.md) and [trace report](trace-report.md) retain their original verdicts.
 
+The current verification tooling and regression evidence are recorded in the [verification regression report](regression-report.md). Candidate and release commands remain scoped to the exact bundle under test.
+
 ## Baseline runtime
 
 | Layer | Default release |
@@ -60,6 +62,8 @@ python3 -B tools/data/verify_site.py --mode geometry
 ```
 
 Geometry mode checks the compiler and the planned road union and ownership split before GLB or WASM serialization. It also runs a fixed-seed lateral walk against the pinned release WASM. Candidate mode repeats that walk against the newly generated WASM with the same start and input.
+
+The candidate verifier runs its strict TypeScript WASM checks through Bun. It rejects missing candidate chunks, malformed or stale-hash GLBs, incomplete feature ledger rows, and decoded compressed sidecars that differ from their raw assets.
 
 After generating a complete candidate, verify GLB scene positions against district bounds, sample compiled and exported road surfaces at 0.5 m intervals, compare exported road probes with WASM walkability, and verify the historical GLB and ledger:
 
