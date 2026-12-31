@@ -30,16 +30,25 @@ PINNED_RELEASE = {
 }
 
 
+PINNED_TEXT_SUFFIXES = frozenset({".geojson", ".json"})
+
+
 def sha256(path: Path) -> str:
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def pinned_sha256(path: Path) -> str:
+    if path.suffix.lower() not in PINNED_TEXT_SUFFIXES:
+        return sha256(path)
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def compare_hashes(root: Path, expected: dict[str, str]) -> dict[str, dict]:
     report = {}
     for relative, digest in expected.items():
         path = root / relative
-        actual = sha256(path) if path.is_file() else None
+        actual = pinned_sha256(path) if path.is_file() else None
         report[relative] = {"sha256": actual, "pinned": digest, "matches": actual == digest}
     return report
 
