@@ -1,6 +1,15 @@
 use crate::types::{angle_delta, distance, InputState, STEP_DT as DT};
 use crate::world::{RESPAWN_POS, SPAWN_POS, SPAWN_YAW};
 
+pub const INPUT_TOUCH_FLAG: u32 = 1;
+pub const INPUT_SPRINT_FLAG: u32 = 8;
+
+const WALK_SPEED: f32 = 4.5;
+const RUN_SPEED: f32 = WALK_SPEED * 1.5;
+const SKATE_SPEED: f32 = 10.2;
+const RUN_STAMINA_DRAIN_PER_SECOND: f32 = 12.0;
+const SKATE_STAMINA_DRAIN_PER_SECOND: f32 = 18.0;
+
 pub struct Player {
     pub pos: [f32; 3],
     pub yaw: f32,
@@ -17,7 +26,7 @@ pub struct Player {
     pub tool: u8,
     cooldown: [f32; 4],
     motion_yaw: f32,
-    no_look: f32,
+    recenter_delay: f32,
     exhausted: f32,
     coyote: f32,
     jump_buffer: f32,
@@ -43,7 +52,7 @@ impl Default for Player {
             tool: 0,
             cooldown: [0.0; 4],
             motion_yaw: SPAWN_YAW,
-            no_look: 0.0,
+            recenter_delay: 0.0,
             exhausted: 0.0,
             coyote: 0.1,
             jump_buffer: 0.0,
@@ -92,11 +101,17 @@ impl Player {
         if edges & 2 != 0 && upgrades & 1 != 0 {
             self.skating = !self.skating;
         }
+        let look_active = finite(input.look_dx) != 0.0 || finite(input.look_dy) != 0.0;
         self.look(input.look_dx, input.look_dy);
         let x = finite(input.move_x).clamp(-1.0, 1.0);
         let z = finite(input.move_y).clamp(-1.0, 1.0);
         let strength = x.hypot(z).min(1.0);
-        self.move_horizontal(x, z, strength, upgrades);
+        let sprint_requested = if input.flags & INPUT_TOUCH_FLAG != 0 {
+            strength >= 0.85
+        } else {
+            input.flags & INPUT_SPRINT_FLAG != 0
+        };
+        self.move_horizontal(x, z, strength, upgrades, look_active, sprint_requested);
         self.jump_buffer = if edges & 1 != 0 {
             0.1
         } else {
@@ -120,26 +135,35 @@ impl Player {
         let (dx, dy) = (finite(dx), finite(dy));
         self.camera_yaw = angle_delta(self.camera_yaw + dx, 0.0);
         self.pitch = (self.pitch + dy).clamp(-0.55, 0.95);
-        self.no_look = if dx == 0.0 && dy == 0.0 {
-            self.no_look + DT
-        } else {
-            0.0
-        };
     }
 
-    fn move_horizontal(&mut self, x: f32, z: f32, strength: f32, upgrades: u32) {
+    fn move_horizontal(
+        &mut self,
+        x: f32,
+        z: f32,
+        strength: f32,
+        upgrades: u32,
+        look_active: bool,
+        sprint_requested: bool,
+    ) {
         let moving = strength > 0.01;
-        let sprint = moving && self.stamina > 0.0 && (strength >= 0.85 || self.skating);
+        let sprint = moving && self.stamina > 0.0 && (sprint_requested || self.skating);
         let top = if sprint && self.skating {
-            10.2
+            SKATE_SPEED
         } else if sprint {
-            6.8
+            RUN_SPEED
         } else {
-            4.5
+            WALK_SPEED
         };
         self.speed = if moving { top * strength } else { 0.0 };
         if moving {
-            let target = self.camera_yaw - x.atan2(z);
+            self.recenter_delay = if look_active {
+                0.0
+            } else {
+                self.recenter_delay + DT
+            };
+            let direction_scale = x.hypot(z).max(1.0);
+            let target = self.camera_yaw - (x / direction_scale).atan2(z / direction_scale);
             let max_turn = DT * if self.skating { 4.2 } else { 11.0 };
             self.motion_yaw = if self.skating {
                 self.motion_yaw + angle_delta(target, self.motion_yaw).clamp(-max_turn, max_turn)
@@ -147,13 +171,21 @@ impl Player {
                 target
             };
             self.yaw += angle_delta(target, self.yaw).clamp(-max_turn, max_turn);
-            if self.no_look >= 1.2 {
+            if self.recenter_delay >= 1.2 {
                 self.camera_yaw += angle_delta(self.yaw, self.camera_yaw) * (2.4 * DT);
             }
         }
+        if !moving {
+            self.recenter_delay = 0.0;
+        }
         let upgraded = upgrades & 16 != 0;
         if sprint {
-            self.stamina = (self.stamina - 18.0 * DT * if upgraded { 0.75 } else { 1.0 }).max(0.0);
+            let drain = if self.skating {
+                SKATE_STAMINA_DRAIN_PER_SECOND
+            } else {
+                RUN_STAMINA_DRAIN_PER_SECOND
+            };
+            self.stamina = (self.stamina - drain * DT * if upgraded { 0.75 } else { 1.0 }).max(0.0);
             self.exhausted = 0.8;
         } else {
             self.exhausted = (self.exhausted - DT).max(0.0);
@@ -387,7 +419,7 @@ impl crate::Sim {
     pub(super) fn select_and_fire(&mut self, buttons: u32, edges: u32) -> u8 {
         self.player.select(edges, self.economy.upgrades);
         let fire = self.player.fire(buttons & 4 != 0, edges & 4 != 0);
-        self.water_sound = (self.water_sound - STEP_DT).max(0.0);
+        self.water_sound = (self.water_sound - DT).max(0.0);
         if fire == 2 && self.water_sound == 0.0 {
             self.audio.emit(5, self.player.pos);
             self.water_sound = 0.15;
@@ -395,6 +427,20 @@ impl crate::Sim {
             self.audio.emit(5, self.player.pos);
         }
         fire
+    }
+
+    pub(super) fn aim_assist_target(&self) -> Option<[f32; 3]> {
+        self.monkeys
+            .monkeys()
+            .iter()
+            .filter(|monkey| monkey.active)
+            .map(|monkey| monkey.position)
+            .chain(self.boss.sealed().then_some(self.boss.position))
+            .chain(crate::world::BOUNTY_BINS)
+            .filter(|&point| self.player.in_cone(point, 18.0))
+            .min_by(|&left, &right| {
+                distance(left, self.player.pos).total_cmp(&distance(right, self.player.pos))
+            })
     }
 
     pub(super) fn launch_shot(&mut self, kind: u8, target: Option<[f32; 3]>) {
@@ -430,6 +476,193 @@ impl crate::Sim {
                 .spill(self.player.pos, dead && self.boss.sealed());
         }
         dead
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagonal_touch_input_stays_within_the_sprint_speed_cap() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                move_x: 1.0,
+                move_y: 1.0,
+                flags: INPUT_TOUCH_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - RUN_SPEED).abs() < 1e-5);
+    }
+
+    #[test]
+    fn keyboard_w_walks_without_drain_and_shift_w_runs_at_one_and_a_half_speed() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                move_y: 1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert_eq!(player.speed, WALK_SPEED);
+        assert_eq!(player.stamina, 100.0);
+
+        player.controls(
+            InputState {
+                move_y: 1.0,
+                flags: INPUT_SPRINT_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert_eq!(player.speed, WALK_SPEED * 1.5);
+        assert!((100.0 - player.stamina - RUN_STAMINA_DRAIN_PER_SECOND * DT).abs() < 1e-5);
+    }
+
+    #[test]
+    fn touch_sprint_starts_at_eighty_five_percent() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                move_y: 0.84,
+                flags: INPUT_TOUCH_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - WALK_SPEED * 0.84).abs() < 1e-5);
+        assert_eq!(player.stamina, 100.0);
+
+        player.controls(
+            InputState {
+                move_y: 0.85,
+                flags: INPUT_TOUCH_FLAG,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.speed - RUN_SPEED * 0.85).abs() < 1e-5);
+        assert!(player.stamina < 100.0);
+    }
+
+    #[test]
+    fn full_unupgraded_sprint_last_eight_and_one_third_seconds() {
+        let mut player = Player::default();
+        let input = InputState {
+            move_y: 1.0,
+            flags: INPUT_SPRINT_FLAG,
+            ..InputState::default()
+        };
+        let mut steps = 0;
+        while player.stamina > 0.0 && steps < 600 {
+            player.controls(input, 0, 0);
+            steps += 1;
+        }
+        assert!(steps < 600);
+        assert!((steps as f32 * DT - 100.0 / RUN_STAMINA_DRAIN_PER_SECOND).abs() < 0.05);
+    }
+
+    #[test]
+    fn keyboard_shift_preserves_the_skate_toggle_and_speed() {
+        let mut player = Player::default();
+        let input = InputState {
+            move_y: 1.0,
+            flags: INPUT_SPRINT_FLAG,
+            ..InputState::default()
+        };
+        player.controls(input, 2, 1);
+        assert!(player.skating);
+        assert_eq!(player.speed, SKATE_SPEED);
+        assert!((100.0 - player.stamina - SKATE_STAMINA_DRAIN_PER_SECOND * DT).abs() < 1e-5);
+        player.controls(input, 0, 1);
+        assert_eq!(player.speed, SKATE_SPEED);
+    }
+
+    #[test]
+    fn stationary_time_does_not_start_camera_recentering() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                look_dx: 1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        let camera_yaw = player.camera_yaw;
+        for _ in 0..90 {
+            player.controls(InputState::default(), 0, 0);
+        }
+        player.controls(
+            InputState {
+                move_y: -1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        assert!((player.camera_yaw - camera_yaw).abs() < 1e-6);
+    }
+
+    #[test]
+    fn camera_recentering_starts_after_one_point_two_seconds_of_moving_without_look() {
+        let mut player = Player::default();
+        player.controls(
+            InputState {
+                look_dx: 1.0,
+                ..InputState::default()
+            },
+            0,
+            0,
+        );
+        let camera_yaw = player.camera_yaw;
+        let input = InputState {
+            move_y: -1.0,
+            ..InputState::default()
+        };
+        for _ in 0..90 {
+            player.controls(input, 0, 0);
+        }
+        assert!((player.camera_yaw - camera_yaw).abs() > 0.01);
+    }
+
+    #[test]
+    fn camera_stays_above_ground_through_jump_landing_and_arm_shortening() {
+        let mut player = Player::default();
+        player.camera_yaw = 0.0;
+        player.look(0.0, -1.0);
+        player.arm = 7.2;
+
+        for [x, z] in [
+            [0.0, 0.0],
+            [crate::world::COURT_CENTER[0], crate::world::COURT_CENTER[2]],
+        ] {
+            for height in [0.0, 0.75, 1.5, 0.75, 0.0] {
+                player.pos = [x, height, z];
+                let (pivot, direction, desired) = player.camera_geometry(true);
+                let hit = crate::world::camera_hit(pivot, direction, desired, true);
+                let camera = player.camera_slot(true, hit, true);
+
+                assert!(
+                    camera[1] >= crate::world::CAMERA_GROUND_CLEARANCE - 1e-4,
+                    "camera dropped below ground clearance at position {:?}: y={}",
+                    player.pos,
+                    camera[1]
+                );
+            }
+        }
+
+        let camera = player.camera_slot(true, Some(1.5), true);
+        assert!(camera[1] >= crate::world::CAMERA_GROUND_CLEARANCE - 1e-4);
     }
 }
 

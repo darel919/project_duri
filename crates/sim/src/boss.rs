@@ -14,6 +14,7 @@ const BOSS_SHOCKWAVE_SPEED: f32 = 7.5;
 const BOSS_SHOCKWAVE_STAGGER: f32 = 0.7;
 const BOSS_SHOCKWAVE_DURATION: f32 =
     (BOSS_SHOCKWAVE_OUTER_RADIUS - BOSS_SHOCKWAVE_INNER_RADIUS) / BOSS_SHOCKWAVE_SPEED;
+const BOSS_RETREAT_CLIMB_SECONDS: f32 = 2.0;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +54,14 @@ pub struct BossInput {
     pub bell_interact: bool,
     pub coins_total_banked: u32,
     pub bounties_cleared: u8,
+    pub route_complete: bool,
     pub player_attack: Option<BossPlayerAttack>,
+}
+
+impl BossInput {
+    fn bell_armed(self) -> bool {
+        self.route_complete && (self.coins_total_banked >= 300 || self.bounties_cleared >= 3)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,12 +143,15 @@ enum BossAction {
 pub struct Boss {
     pub phase: BossPhase,
     pub hp: f32,
+    court_center: [f32; 3],
     pub position: [f32; 3],
     pub yaw: f32,
     action: BossAction,
     action_timer: f32,
     action_duration: f32,
     attack_target: [f32; 3],
+    retreat_origin: [f32; 3],
+    retreat_climb_elapsed: f32,
     retreat_timer: f64,
     retreat_exited: bool,
     attack_serial: u32,
@@ -149,16 +160,20 @@ pub struct Boss {
 }
 
 impl Boss {
-    pub fn new(position: [f32; 3]) -> Self {
+    pub fn new(court_center: [f32; 3]) -> Self {
+        let position = crate::world::modeled_far_hoop_rim(court_center);
         Self {
             phase: BossPhase::Idle,
             hp: BOSS_MAX_HP,
+            court_center,
             position,
-            yaw: 0.0,
+            yaw: crate::world::modeled_far_hoop_away_yaw(court_center),
             action: BossAction::Idle,
             action_timer: 0.0,
             action_duration: 0.0,
-            attack_target: position,
+            attack_target: court_center,
+            retreat_origin: position,
+            retreat_climb_elapsed: BOSS_RETREAT_CLIMB_SECONDS,
             retreat_timer: 0.0,
             retreat_exited: false,
             attack_serial: 0,
@@ -184,13 +199,11 @@ impl Boss {
             0.0
         };
         let mut output = self.output(input);
-        if self.phase == BossPhase::Idle
-            && input.bell_interact
-            && (input.coins_total_banked >= 300 || input.bounties_cleared >= 3)
-        {
+        if self.phase == BossPhase::Idle && input.bell_interact && input.bell_armed() {
             self.begin_wave(BossPhase::WaveOne, &mut output);
         } else if matches!(self.phase, BossPhase::RetreatOne | BossPhase::RetreatTwo)
             && input.bell_interact
+            && input.route_complete
         {
             self.begin_next_wave(&mut output);
         }
@@ -232,7 +245,7 @@ impl Boss {
             ),
             visible: self.visible,
             defeat_timer: self.defeat_timer,
-            bell_armed: input.coins_total_banked >= 300 || input.bounties_cleared >= 3,
+            bell_armed: input.bell_armed(),
             retreat_seconds: self.retreat_timer.ceil().clamp(0.0, 60.0) as u8,
             windup_ratio: self.windup_ratio(),
             events: [None; BOSS_EVENT_CAPACITY],
@@ -242,6 +255,9 @@ impl Boss {
 
     fn begin_wave(&mut self, phase: BossPhase, output: &mut BossOutput) {
         self.phase = phase;
+        self.position = self.court_center;
+        self.retreat_origin = self.court_center;
+        self.retreat_climb_elapsed = BOSS_RETREAT_CLIMB_SECONDS;
         self.hp = match phase {
             BossPhase::WaveOne => BOSS_MAX_HP,
             BossPhase::WaveTwo => WAVE_ONE_FLOOR,
@@ -283,6 +299,9 @@ impl Boss {
 
     fn begin_retreat(&mut self, phase: BossPhase, player_in_court: bool, output: &mut BossOutput) {
         self.phase = phase;
+        self.retreat_origin = self.position;
+        self.retreat_climb_elapsed = 0.0;
+        self.yaw = crate::world::modeled_far_hoop_away_yaw(self.court_center);
         self.retreat_timer = f64::from(BOSS_RETREAT_SECONDS);
         self.retreat_exited = !player_in_court;
         self.action = BossAction::Idle;
@@ -374,6 +393,7 @@ impl Boss {
     }
 
     fn step_retreat(&mut self, dt: f32, input: BossInput, output: &mut BossOutput) {
+        self.step_retreat_climb(dt);
         if !input.player_in_court {
             self.retreat_exited = true;
         }
@@ -395,6 +415,22 @@ impl Boss {
                 self.hp = (self.hp + 10.0 * dt).min(floor);
             }
         }
+    }
+
+    fn step_retreat_climb(&mut self, dt: f32) {
+        if self.retreat_climb_elapsed >= BOSS_RETREAT_CLIMB_SECONDS {
+            self.position = crate::world::modeled_far_hoop_rim(self.court_center);
+            return;
+        }
+        self.retreat_climb_elapsed =
+            (self.retreat_climb_elapsed + dt).min(BOSS_RETREAT_CLIMB_SECONDS);
+        let progress = self.retreat_climb_elapsed / BOSS_RETREAT_CLIMB_SECONDS;
+        let eased = progress * progress * (3.0 - 2.0 * progress);
+        let perch = crate::world::modeled_far_hoop_rim(self.court_center);
+        self.position = std::array::from_fn(|axis| {
+            self.retreat_origin[axis] + (perch[axis] - self.retreat_origin[axis]) * eased
+        });
+        self.yaw = crate::world::modeled_far_hoop_away_yaw(self.court_center);
     }
 
     fn step_attack(&mut self, dt: f32, player_position: [f32; 3], output: &mut BossOutput) {
@@ -640,7 +676,7 @@ impl Boss {
         );
         output.visible = self.visible;
         output.defeat_timer = self.defeat_timer;
-        output.bell_armed = input.coins_total_banked >= 300 || input.bounties_cleared >= 3;
+        output.bell_armed = input.bell_armed();
         output.retreat_seconds = self.retreat_timer.ceil().clamp(0.0, 60.0) as u8;
         output.windup_ratio = self.windup_ratio();
     }
@@ -674,6 +710,7 @@ mod tests {
             bell_interact: false,
             coins_total_banked: 0,
             bounties_cleared: 0,
+            route_complete: true,
             player_attack: None,
         }
     }
@@ -698,11 +735,37 @@ mod tests {
         state.bell_interact = true;
         let wave_two = boss.step(0.05, state);
         assert_eq!(wave_two.phase, BossPhase::WaveTwo);
+        assert_eq!(wave_two.position, [0.0; 3]);
         assert!(wave_two
             .events
             .iter()
             .flatten()
             .any(|event| { matches!(event, BossEvent::HelpersRequested { count: 3 }) }));
+    }
+
+    #[test]
+    fn first_wave_cannot_start_before_the_route_checkpoint() {
+        let mut boss = Boss::new([0.0; 3]);
+        let mut state = input();
+        state.coins_total_banked = 300;
+        state.bell_interact = true;
+        state.route_complete = false;
+        let output = boss.step(0.05, state);
+
+        assert_eq!(output.phase, BossPhase::Idle);
+        assert!(!output.bell_armed);
+    }
+
+    #[test]
+    fn bounty_threshold_still_unlocks_after_route_completion() {
+        let mut boss = Boss::new([0.0; 3]);
+        let mut state = input();
+        state.bounties_cleared = 3;
+        state.bell_interact = true;
+        let output = boss.step(0.05, state);
+
+        assert_eq!(output.phase, BossPhase::WaveOne);
+        assert!(output.bell_armed);
     }
 
     #[test]
@@ -729,6 +792,90 @@ mod tests {
         state.player_in_court = true;
         let resumed = boss.step(0.05, state);
         assert_eq!(resumed.phase, BossPhase::WaveTwo);
+        assert_eq!(resumed.position, [0.0; 3]);
+    }
+
+    #[test]
+    fn idle_and_retreat_use_modeled_far_hoop_without_breaking_reentry_or_anti_stall() {
+        let court_center = crate::world::COURT_CENTER;
+        let perch = crate::world::modeled_far_hoop_rim(court_center);
+        let mut boss = Boss::new(court_center);
+        let mut state = input();
+        state.coins_total_banked = 300;
+
+        assert_eq!(boss.phase, BossPhase::Idle);
+        assert_eq!(boss.position, perch);
+        assert!(crate::world::is_in_court(boss.position));
+
+        state.bell_interact = true;
+        let wave_one = boss.step(0.05, state);
+        assert_eq!(wave_one.phase, BossPhase::WaveOne);
+        assert_eq!(wave_one.position, court_center);
+
+        state.bell_interact = false;
+        state.player_attack = Some(BossPlayerAttack::CourtCoconutImpact);
+        let mut retreat = wave_one;
+        for _ in 0..5 {
+            retreat = boss.step(0.05, state);
+        }
+        assert_eq!(retreat.phase, BossPhase::RetreatOne);
+        assert!(retreat.position[1] > court_center[1]);
+        assert!(retreat.position[1] < perch[1]);
+        assert!(!boss.sealed());
+
+        state.player_attack = None;
+        for _ in 0..39 {
+            retreat = boss.step(0.05, state);
+        }
+        assert_eq!(retreat.position, perch);
+
+        state.player_attack = Some(BossPlayerAttack::CourtCoconutImpact);
+        let hp = boss.hp;
+        boss.step(0.05, state);
+        assert_eq!(boss.hp, hp);
+
+        boss.hp = WAVE_ONE_FLOOR - 5.0;
+        state.player_attack = None;
+        state.player_in_court = false;
+        for _ in 0..1200 {
+            retreat = boss.step(0.05, state);
+        }
+        assert_eq!(retreat.phase, BossPhase::RetreatOne);
+        assert_eq!(retreat.retreat_seconds, 0);
+        assert_eq!(boss.hp, WAVE_ONE_FLOOR);
+        assert_eq!(retreat.position, perch);
+
+        state.player_in_court = true;
+        let wave_two = boss.step(0.05, state);
+        assert_eq!(wave_two.phase, BossPhase::WaveTwo);
+        assert_eq!(wave_two.position, court_center);
+        assert!(wave_two
+            .events
+            .iter()
+            .flatten()
+            .any(|event| matches!(event, BossEvent::HelpersRequested { count: 3 })));
+    }
+
+    #[test]
+    fn pending_dash_cannot_move_boss_back_down_when_retreat_starts() {
+        let mut sim = Sim::new(0);
+        sim.boss.phase = BossPhase::WaveTwo;
+        sim.boss.hp = WAVE_TWO_FLOOR + BOSS_COURT_COCONUT_DAMAGE;
+        sim.boss.position = crate::world::COURT_CENTER;
+        sim.arena_attacks.dash = Some(Dash {
+            origin: sim.boss.position,
+            end: [sim.boss.position[0] + 10.0, 0.0, sim.boss.position[2]],
+            progress: 0.0,
+            speed: BOSS_DASH_SPEED,
+            damage: 25.0,
+            hit: false,
+        });
+
+        sim.step_boss(false, 0, false, true, false);
+
+        assert_eq!(sim.boss.phase, BossPhase::RetreatTwo);
+        assert!(sim.boss.position[1] > crate::world::COURT_CENTER[1]);
+        assert!(sim.arena_attacks.dash.is_none());
     }
 
     #[test]
@@ -982,6 +1129,7 @@ impl Sim {
         coconut: bool,
         safe: bool,
     ) -> u32 {
+        let ring = ring && self.bell_armed();
         if ring && !world::is_in_court(self.player.pos) {
             self.player.pos = world::COURT_ENTRY;
             self.player.velocity_y = 0.0;
@@ -1008,11 +1156,16 @@ impl Sim {
                 bell_interact: ring,
                 coins_total_banked: self.economy.total,
                 bounties_cleared: self.economy.bounties,
+                route_complete: self.route_progress.court_approach_reached(),
                 player_attack: attack,
             },
         );
         let mut flags = 0;
-        let mut damage = self.arena_attacks.tick(player, &mut self.boss);
+        let mut damage = if self.boss.sealed() {
+            self.arena_attacks.tick(player, &mut self.boss)
+        } else {
+            0.0
+        };
         for event in output.events.into_iter().flatten() {
             match event {
                 BossEvent::PhaseChanged { phase, .. } => self.boss_phase_changed(phase),
@@ -1022,8 +1175,14 @@ impl Sim {
                     self.monkeys.configure_helpers(helper_positions(), count)
                 }
                 BossEvent::ChestBeatInterrupted => self.arena_attacks.telegraph = None,
-                BossEvent::Defeated { coin_reward, .. } => {
+                BossEvent::Defeated {
+                    coin_reward,
+                    free_skate,
+                } => {
                     self.economy.reward(coin_reward);
+                    if free_skate {
+                        self.economy.upgrades |= 1;
+                    }
                     flags |= SAVE_DIRTY;
                 }
             }

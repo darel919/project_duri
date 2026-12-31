@@ -1,11 +1,11 @@
 {
   "title": "Komplek D (project_duri) - Block 1 Small Game Assets",
-  "scope": "Characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons (excludes world/map block1.glb)",
+  "scope": "Block 1 world, characters, boss, pickups, upgrades, projectiles, arena props, VFX textures, SFX, HUD/PWA icons",
   "coordinateSystem": "glTF 2.0 right-handed Y-up, 1.0 unit = 1.0 m, forward = -Z",
   "characters": [
     {
       "file": "public/assets/block1/player.glb",
-      "bytes": 1342856,
+      "bytes": 637832,
       "tris": 3128,
       "materials": 1,
       "textures": 3,
@@ -25,13 +25,45 @@
         0.0,
         1.75
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "root",
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "arm_l",
+        "forearm_l",
+        "arm_r",
+        "forearm_r",
+        "thigh_l",
+        "shin_l",
+        "thigh_r",
+        "shin_r",
+        "player",
+        "player_root"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "budget_max_tris": 4500,
       "target_height_m": 1.75,
       "role": "TransformSlots[0] player rig (idle/run/jump/skate)"
     },
     {
       "file": "public/assets/block1/monkey.glb",
-      "bytes": 360588,
+      "bytes": 259612,
       "tris": 1712,
       "materials": 1,
       "textures": 3,
@@ -55,13 +87,43 @@
         0.002,
         1.15
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "root",
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "tail_1",
+        "tail_2",
+        "arm_l",
+        "arm_r",
+        "leg_l",
+        "leg_r",
+        "monkey",
+        "monkey_root"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "budget_max_tris": 1800,
       "target_height_m": 1.15,
       "role": "TransformSlots[3..14] pooled macaque rig (cloned 12x)"
     },
     {
       "file": "public/assets/block1/boss_monkey.glb",
-      "bytes": 792660,
+      "bytes": 481156,
       "tris": 2820,
       "materials": 1,
       "textures": 4,
@@ -84,6 +146,41 @@
         0.0,
         3.6
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "root",
+        "pelvis",
+        "spine",
+        "chest",
+        "neck",
+        "head",
+        "jaw",
+        "shoulder_l",
+        "arm_l",
+        "forearm_l",
+        "shoulder_r",
+        "arm_r",
+        "forearm_r",
+        "thigh_l",
+        "shin_l",
+        "thigh_r",
+        "shin_r",
+        "boss_monkey",
+        "boss_monkey_root"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "budget_max_tris": 6000,
       "target_height_m": 3.6,
       "role": "TransformSlots[2] Giant Evil Monkey boss rig"
@@ -92,7 +189,7 @@
   "props": [
     {
       "file": "public/assets/block1/props/snack_coin.glb",
-      "bytes": 56352,
+      "bytes": 53460,
       "tris": 288,
       "materials": 1,
       "textures": 4,
@@ -107,11 +204,28 @@
         0.212,
         0.708
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "snack_coin"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "PickupSlots kind 1 (Common, 10 coins, 18 nodes, 60 s respawn)"
     },
     {
       "file": "public/assets/block1/props/supply_crate.glb",
-      "bytes": 262944,
+      "bytes": 198304,
       "tris": 284,
       "materials": 3,
       "textures": 9,
@@ -120,17 +234,34 @@
       "size_m": [
         0.71,
         0.515,
-        0.538
+        0.537
       ],
       "y_range_m": [
-        -0.002,
-        0.512
+        -0.003,
+        0.513
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "supply_crate"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "PickupSlots kind 2 (Rare, 25 coins, 6 nodes, 60 s respawn)"
     },
     {
       "file": "public/assets/block1/props/stamina_mango.glb",
-      "bytes": 206892,
+      "bytes": 155924,
       "tris": 312,
       "materials": 3,
       "textures": 9,
@@ -145,11 +276,28 @@
         0.055,
         0.489
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "stamina_mango"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "PickupSlots kind 3 (Boss Phase 2 drop, +40 stamina, +15 HP)"
     },
     {
       "file": "public/assets/block1/props/court_coconut.glb",
-      "bytes": 175432,
+      "bytes": 124188,
       "tris": 360,
       "materials": 2,
       "textures": 6,
@@ -164,11 +312,28 @@
         -0.012,
         0.362
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "court_coconut"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "PickupSlots kind 4 & Shot kind 4/6 (Boss arena coconut pickup/volley)"
     },
     {
       "file": "public/assets/block1/props/coin_drop_cluster.glb",
-      "bytes": 242880,
+      "bytes": 187676,
       "tris": 1300,
       "materials": 3,
       "textures": 10,
@@ -183,11 +348,28 @@
         -0.007,
         0.48
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "coin_drop_cluster"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "TransformSlots[15] dropped unbanked coin pouch (45 s expiry)"
     },
     {
       "file": "public/assets/block1/props/skateboard.glb",
-      "bytes": 329212,
+      "bytes": 250996,
       "tris": 664,
       "materials": 4,
       "textures": 12,
@@ -202,11 +384,28 @@
         0.0,
         0.154
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "skateboard"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "upgradesMask bit 0 (120 coins, mount toggle, 10.2 m/s)"
     },
     {
       "file": "public/assets/block1/props/banana_decoy.glb",
-      "bytes": 170996,
+      "bytes": 129220,
       "tris": 568,
       "materials": 2,
       "textures": 6,
@@ -221,11 +420,28 @@
         0.032,
         0.391
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "banana_decoy"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "upgradesMask bit 1 & Shot kind 1 (60 coins, 11 m lure radius)"
     },
     {
       "file": "public/assets/block1/props/water_blaster.glb",
-      "bytes": 246404,
+      "bytes": 190748,
       "tris": 448,
       "materials": 3,
       "textures": 9,
@@ -234,17 +450,34 @@
       "size_m": [
         0.164,
         0.487,
-        0.627
+        0.626
       ],
       "y_range_m": [
         -0.037,
         0.45
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "water_blaster"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "upgradesMask bit 2 (180 coins, 8 m cone stream)"
     },
     {
       "file": "public/assets/block1/props/megaphone.glb",
-      "bytes": 236120,
+      "bytes": 184384,
       "tris": 766,
       "materials": 3,
       "textures": 9,
@@ -259,11 +492,28 @@
         -0.038,
         0.475
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "megaphone"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "upgradesMask bit 3 (250 coins, 7.5 m radial stun)"
     },
     {
       "file": "public/assets/block1/props/energy_can.glb",
-      "bytes": 135020,
+      "bytes": 102248,
       "tris": 336,
       "materials": 2,
       "textures": 6,
@@ -278,11 +528,28 @@
         0.0,
         0.271
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "energy_can"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "upgradesMask bit 4 (100 coins, Stamina T1 prop/display)"
     },
     {
       "file": "public/assets/block1/props/scout_drone.glb",
-      "bytes": 207352,
+      "bytes": 120656,
       "tris": 868,
       "materials": 3,
       "textures": 6,
@@ -297,11 +564,28 @@
         0.004,
         0.33
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "scout_drone"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "upgradesMask bit 5 (200 coins, secondary compass ping)"
     },
     {
       "file": "public/assets/block1/props/twig_coconut_lob.glb",
-      "bytes": 180324,
+      "bytes": 125456,
       "tris": 216,
       "materials": 2,
       "textures": 6,
@@ -313,14 +597,31 @@
         0.451
       ],
       "y_range_m": [
-        -0.0,
+        0.0,
         0.3
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "twig_coconut_lob"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "Shot kind 5 (Monkey AntiCheeseLob projectile, 10 dmg)"
     },
     {
       "file": "public/assets/block1/props/trash_bin.glb",
-      "bytes": 234204,
+      "bytes": 184084,
       "tris": 724,
       "materials": 3,
       "textures": 9,
@@ -335,11 +636,28 @@
         0.0,
         0.966
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "trash_bin"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "Shot kind 7 & BOUNTY_BINS / trash_bins_cafe (0.95 m Indonesian bin)"
     },
     {
       "file": "public/assets/block1/props/boss_bell.glb",
-      "bytes": 258292,
+      "bytes": 195000,
       "tris": 728,
       "materials": 3,
       "textures": 9,
@@ -354,11 +672,28 @@
         0.0,
         2.069
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "boss_bell"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "BOSS_BELL interactable prop (context_id=4, arms at 300 banked / 3 bounties)"
     },
     {
       "file": "public/assets/block1/props/bounty_bandana.glb",
-      "bytes": 76384,
+      "bytes": 70608,
       "tris": 324,
       "materials": 1,
       "textures": 3,
@@ -373,6 +708,23 @@
         -0.238,
         0.036
       ],
+      "uv1_nodes": {},
+      "node_names": [
+        "bounty_bandana"
+      ],
+      "court_markings_bounds": null,
+      "asset_extras": {},
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
       "role": "Attachable crimson/gold batik collar for 3 Bounty Monkeys (flags=1.0)"
     }
   ],
@@ -609,6 +961,128 @@
       ]
     }
   ],
+  "world": [
+    {
+      "file": "public/assets/block1/block1.glb",
+      "bytes": 3464036,
+      "tris": 73034,
+      "materials": 42,
+      "textures": 27,
+      "bbox_min": [
+        -30.057,
+        -0.06,
+        -90.06
+      ],
+      "bbox_max": [
+        160.057,
+        5.625,
+        30.049
+      ],
+      "size_m": [
+        190.125,
+        5.685,
+        120.109
+      ],
+      "court_markings": {
+        "node": "court_markings",
+        "playing_dimensions_m": [
+          28.0,
+          15.0
+        ],
+        "line_width_m": 0.05,
+        "placement": "Locked PRD court center and yaw",
+        "layout_reference": "FIBA Official Basketball Rules 2024 Rule 2",
+        "hoop_alignment": "Existing gameplay hoop position",
+        "site_accuracy_status": "PRD design geometry; not site-survey verified"
+      },
+      "role": "Static Block 1 world with OSM road context, PRD-sized court markings, and photo-informed cafe interior detail; estimated features remain unverified",
+      "route": "public/assets/block1/block1.glb",
+      "meshopt_compressed": true,
+      "ktx2_compressed": true,
+      "compression": {
+        "mesh": "EXT_meshopt_compression",
+        "texture": "KHR_texture_basisu",
+        "extensions_used": [
+          "EXT_meshopt_compression",
+          "KHR_mesh_quantization",
+          "KHR_texture_basisu"
+        ]
+      },
+      "court_markings_bounds_m": [
+        28.094,
+        15.398
+      ],
+      "uv1_nodes": {
+        "basketball_court": {
+          "primitives": 1,
+          "valid": true
+        },
+        "cafe_shell": {
+          "primitives": 13,
+          "valid": true
+        }
+      }
+    },
+    {
+      "file": "public/assets/block1/env_afternoon.hdr",
+      "bytes": 72378,
+      "size_px": [
+        512,
+        256
+      ],
+      "format": "Radiance HDR 32-bit_rle_rgbe equirect",
+      "role": "Afternoon sky IBL and environment light for Block 1"
+    },
+    {
+      "file": "public/assets/block1/cafe_lightmap.ktx2",
+      "bytes": 246210,
+      "size_px": [
+        1024,
+        1024
+      ],
+      "format": "KTX2 UASTC with Zstandard supercompression, sRGB",
+      "role": "Cafe shell UV2 procedural diffuse and ambient occlusion approximation",
+      "node": "cafe_shell",
+      "mapping": "Local cafe XZ projection",
+      "source_file": "public/assets/block1/cafe_lightmap.png",
+      "source_bytes": 88207,
+      "compressed_file": "public/assets/block1/cafe_lightmap.ktx2",
+      "compressed_format": "KTX2 UASTC with Zstandard supercompression, sRGB"
+    },
+    {
+      "file": "public/assets/block1/court_lightmap.ktx2",
+      "bytes": 77946,
+      "size_px": [
+        512,
+        512
+      ],
+      "format": "KTX2 UASTC with Zstandard supercompression, sRGB",
+      "role": "Basketball court UV2 procedural diffuse and ambient occlusion approximation",
+      "node": "basketball_court",
+      "mapping": "Court plane projection",
+      "source_file": "public/assets/block1/court_lightmap.png",
+      "source_bytes": 25363,
+      "compressed_file": "public/assets/block1/court_lightmap.ktx2",
+      "compressed_format": "KTX2 UASTC with Zstandard supercompression, sRGB"
+    }
+  ],
+  "wasm": [
+    {
+      "file": "public/wasm/project_duri_sim.wasm",
+      "bytes": 99612,
+      "role": "Rust gameplay simulation"
+    }
+  ],
+  "compression": {
+    "mesh": "EXT_meshopt_compression",
+    "texture": "KHR_texture_basisu",
+    "color_textures": "ETC1S",
+    "normal_and_attribute_textures": "UASTC",
+    "uastc_color_images": [
+      "stucco_cafe_albedo"
+    ],
+    "lightmaps": "UASTC with Zstandard supercompression, sRGB"
+  },
   "summary": {
     "total_characters": 3,
     "total_props": 15,
@@ -616,8 +1090,10 @@
     "total_textures": 9,
     "total_shop_icons": 6,
     "total_pwa_icons": 4,
-    "total_bytes": 7043575,
-    "total_mb": 6.72,
+    "total_world_assets": 4,
+    "total_wasm_modules": 1,
+    "total_bytes": 9140397,
+    "total_mb": 8.72,
     "mobile_15mb_budget_ok": true,
     "errors": []
   },

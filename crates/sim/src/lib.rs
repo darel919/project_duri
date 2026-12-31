@@ -1,6 +1,8 @@
 mod audio;
 mod boss;
 mod cafe;
+mod campsite_route;
+mod candidate_site;
 pub mod collision;
 mod economy;
 mod monkey;
@@ -13,6 +15,7 @@ use std::cell::RefCell;
 use audio::Audio;
 use boss::{Boss, BossPhase};
 use cafe::Context;
+use campsite_route::RouteProgress;
 use economy::Economy;
 use monkey::{spawn_monkeys, MonkeyKind, MonkeyState, MonkeySystem};
 use player::{Player, Shot};
@@ -50,6 +53,8 @@ struct Sim {
     shots: [Shot; 12],
     arena_attacks: boss::ArenaAttacks,
     coconut_cooldown: f32,
+    route_progress: RouteProgress,
+    candidate_site: bool,
 }
 
 thread_local! {
@@ -82,6 +87,8 @@ impl Sim {
             shots: [Shot::default(); 12],
             arena_attacks: boss::ArenaAttacks::default(),
             coconut_cooldown: 0.0,
+            route_progress: RouteProgress::default(),
+            candidate_site: false,
         }
     }
 
@@ -132,6 +139,7 @@ impl Sim {
             self.boss.phase,
             BossPhase::Idle | BossPhase::RetreatOne | BossPhase::RetreatTwo
         ) && (self.economy.total >= 300 || self.economy.bounties >= 3)
+            && self.route_progress.court_approach_reached()
     }
 
     fn update_context(&mut self, safe: bool) {
@@ -169,6 +177,7 @@ impl Sim {
             edges |= 1;
         }
         self.move_player(input, edges);
+        self.route_progress.advance(self.player.pos);
         let safe = world::is_safe(self.player.pos);
         self.update_context(safe);
         let interact = edges & 8 != 0;
@@ -177,6 +186,7 @@ impl Sim {
         if safe {
             self.player.hp = (self.player.hp + 25.0 * STEP_DT).min(100.0);
             if self.economy.bank(true) {
+                self.monkeys.release_opening_chase();
                 self.audio.emit(2, self.player.pos);
                 dirty |= SAVE_DIRTY;
             }
@@ -206,7 +216,12 @@ impl Sim {
 
     fn move_player(&mut self, input: InputState, edges: u32) {
         let delta = self.player.controls(input, edges, self.economy.upgrades);
-        let (pos, grounded) = world::move_player(self.player.pos, delta, self.boss.sealed());
+        let (pos, grounded) = world::move_player_with_candidate_site(
+            self.player.pos,
+            delta,
+            self.boss.sealed(),
+            self.candidate_site,
+        );
         self.player.moved(pos, grounded);
         self.footstep = (self.footstep - STEP_DT).max(0.0);
         if grounded && self.player.speed > 0.0 && self.footstep == 0.0 {
@@ -218,13 +233,9 @@ impl Sim {
     fn combat(&mut self, input: InputState, edges: u32, safe: bool) -> u32 {
         let ring = edges & 8 != 0 && self.context.id == 4 && self.bell_armed();
         let fire = self.select_and_fire(input.buttons, edges);
-        let target = if self.boss.sealed() {
-            Some(self.boss.position)
-        } else {
-            self.nearest_bounty(self.player.pos)
-        };
+        let target = self.boss.sealed().then_some(self.boss.position);
         if fire == 1 {
-            self.launch_shot(1, target);
+            self.launch_shot(1, self.aim_assist_target());
         }
         if edges & 8 != 0
             && self.context.id == 2
@@ -265,16 +276,24 @@ impl Sim {
         &mut self,
         banked: u32,
         total_banked: u32,
-        upgrades: u32,
+        packed_upgrades: u32,
         bounties: u8,
         boss_done: u8,
     ) {
         self.economy.banked = banked;
         self.economy.total = total_banked.max(banked);
-        self.economy.upgrades = upgrades & 63;
+        self.economy.upgrades = packed_upgrades & 63;
         self.economy.bounties = bounties.min(3);
+        self.route_progress =
+            RouteProgress::from_packed_cursor((packed_upgrades >> 6) as u16).unwrap_or_default();
+        if let Some([x, z]) = self.route_progress.resume_position() {
+            self.player.pos = [x, 0.0, z];
+        }
         self.player.select(0, self.economy.upgrades);
         self.monkeys = spawn_monkeys(self.seed, self.economy.bounties);
+        if self.economy.total > 0 || self.economy.bounties > 0 {
+            self.monkeys.release_opening_chase();
+        }
         self.boss = Boss::new(COURT_CENTER);
         if boss_done != 0 {
             self.boss.restore_defeated();
@@ -342,13 +361,13 @@ pub extern "C" fn sim_buy_upgrade(bit: u8) -> u8 {
 pub extern "C" fn sim_apply_save(
     banked: u32,
     total_banked: u32,
-    upgrades: u32,
+    packed_upgrades: u32,
     bounties: u8,
     boss_done: u8,
 ) {
     SIM.with(|sim| {
         sim.borrow_mut()
-            .apply_save(banked, total_banked, upgrades, bounties, boss_done)
+            .apply_save(banked, total_banked, packed_upgrades, bounties, boss_done)
     });
 }
 
@@ -358,13 +377,42 @@ pub extern "C" fn sim_get_coins_total_banked() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn sim_get_route_cursor() -> u32 {
+    SIM.with(|sim| sim.borrow().route_progress.to_packed_cursor() as u32)
+}
+
+#[no_mangle]
+pub extern "C" fn set_candidate_site(enabled: u32) {
+    SIM.with(|sim| sim.borrow_mut().candidate_site = enabled != 0);
+}
+
+#[no_mangle]
+pub extern "C" fn site_hash_ptr() -> *const u8 {
+    campsite_route::SITE_HASH_HEX.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn candidate_site_contains(x: f32, z: f32, radius: f32) -> u32 {
+    u32::from(candidate_site::road_contains(x, z, radius))
+}
+
+#[no_mangle]
+pub extern "C" fn candidate_walkable_contains(x: f32, z: f32, radius: f32) -> u32 {
+    u32::from(candidate_site::walkable_contains(x, z, radius))
+}
+
+#[no_mangle]
 pub extern "C" fn sim_reset_save() {
-    let (seed, cursor) = SIM.with(|sim| {
+    let (seed, cursor, candidate_site) = SIM.with(|sim| {
         let sim = sim.borrow();
-        (sim.seed, sim.audio.cursor)
+        (sim.seed, sim.audio.cursor, sim.candidate_site)
     });
     sim_init(seed);
-    SIM.with(|sim| sim.borrow_mut().audio.cursor = cursor);
+    SIM.with(|sim| {
+        let mut sim = sim.borrow_mut();
+        sim.audio.cursor = cursor;
+        sim.candidate_site = candidate_site;
+    });
 }
 
 macro_rules! pointer {
@@ -391,6 +439,37 @@ pub extern "C" fn sim_sfx_write_idx() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn opening_alert() -> (Sim, usize, f32) {
+        let mut sim = Sim::new(1);
+        sim.input.move_y = 1.0;
+        for _ in 0..600 {
+            sim.frame(STEP_DT);
+            if let Some(slot) = sim
+                .monkeys
+                .monkeys()
+                .iter()
+                .position(|monkey| monkey.state == MonkeyState::Alert)
+            {
+                let cafe_distance = world::safe_distance(sim.player.pos);
+                return (sim, slot, cafe_distance);
+            }
+        }
+        panic!("opening route should alert a monkey");
+    }
+
+    fn place_player_near_opening_pursuers(sim: &mut Sim) {
+        sim.player.pos = [21.5, 0.0, -10.5];
+        assert!((15.0..=40.0).contains(&world::safe_distance(sim.player.pos)));
+    }
+
+    fn opening_alert_count(sim: &Sim) -> usize {
+        sim.monkeys
+            .monkeys()
+            .iter()
+            .filter(|monkey| monkey.state == MonkeyState::Alert)
+            .count()
+    }
 
     #[test]
     fn fixed_steps_consume_look_once_and_pause_does_not_advance() {
@@ -422,5 +501,270 @@ mod tests {
         assert_eq!(sim.economy.total, 25);
         assert!(sim.hud.hp > 60.0);
         assert_ne!(sim.hud.state_flags & 1, 0);
+    }
+
+    #[test]
+    fn first_bank_releases_opening_chase_limiter() {
+        let mut sim = Sim::new(1);
+        sim.economy.carried = 10;
+        assert_eq!(sim.frame(STEP_DT) & SAVE_DIRTY, SAVE_DIRTY);
+        assert_eq!(sim.economy.banked, 10);
+
+        place_player_near_opening_pursuers(&mut sim);
+        sim.frame(STEP_DT);
+        assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn loading_save_with_lifetime_bank_releases_opening_chase_limiter() {
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 1, 0, 0, 0);
+        assert_eq!(sim.economy.total, 1);
+
+        place_player_near_opening_pursuers(&mut sim);
+        sim.frame(STEP_DT);
+        assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn loading_save_resumes_route_position_without_unlocking_the_court_early() {
+        let segment = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS[0];
+        let resume_position = [
+            (segment[0] + segment[2]) * 0.5,
+            0.0,
+            (segment[1] + segment[3]) * 0.5,
+        ];
+        let mut route_progress = RouteProgress::default();
+        route_progress.advance(resume_position);
+        assert_ne!(route_progress.to_packed_cursor() & 0xff, 0);
+        let packed_upgrades = (route_progress.to_packed_cursor() as u32) << 6;
+
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 300, packed_upgrades, 0, 0);
+
+        assert_eq!(
+            sim.route_progress.to_packed_cursor(),
+            route_progress.to_packed_cursor()
+        );
+        let restored_position = sim.player.pos;
+        assert!((restored_position[0] - resume_position[0]).abs() < 0.03);
+        assert!((restored_position[2] - resume_position[2]).abs() < 0.03);
+        assert_eq!(
+            sim.route_progress.stage(),
+            crate::campsite_route::RouteStage::Gate3
+        );
+        assert!(!sim.bell_armed());
+    }
+
+    #[test]
+    fn reset_save_clears_route_cursor() {
+        sim_init(1);
+        set_candidate_site(1);
+        sim_apply_save(0, 0, (1_u32 << 8 | 128) << 6, 0, 0);
+        assert_ne!(sim_get_route_cursor(), 0);
+
+        sim_reset_save();
+
+        assert_eq!(sim_get_route_cursor(), 0);
+        assert!(SIM.with(|sim| sim.borrow().candidate_site));
+        set_candidate_site(0);
+    }
+
+    #[test]
+    fn candidate_site_toggle_does_not_rewrite_ordered_route_progress() {
+        let mut sim = Sim::new(0);
+        let segment = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS[0];
+        sim.route_progress.advance([segment[2], 0.0, segment[3]]);
+        let route_cursor = sim.route_progress.to_packed_cursor();
+        sim.candidate_site = true;
+        assert_eq!(sim.route_progress.to_packed_cursor(), route_cursor);
+        sim.candidate_site = false;
+        assert_eq!(sim.route_progress.to_packed_cursor(), route_cursor);
+    }
+
+    #[test]
+    fn loaded_lifetime_bank_keeps_gate3_checkpoint_requirement() {
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 300, 0, 0, 0);
+
+        assert_eq!(sim.economy.total, 300);
+        assert!(!sim.bell_armed());
+        assert_eq!(sim.meta.secondary_compass_id, 4);
+    }
+
+    #[test]
+    fn loading_save_with_bounty_progress_releases_opening_chase_limiter() {
+        let mut sim = Sim::new(1);
+        sim.apply_save(0, 0, 0, 1, 0);
+        assert_eq!(sim.economy.bounties, 1);
+        assert!(sim
+            .monkeys
+            .configure_bounty(1, [21.5, 0.0, -10.5], [21.5, 0.0, -10.5]));
+
+        place_player_near_opening_pursuers(&mut sim);
+        sim.frame(STEP_DT);
+        assert_eq!(opening_alert_count(&sim), 2);
+    }
+
+    #[test]
+    fn court_bell_cannot_start_first_wave_before_route_checkpoint() {
+        let mut sim = Sim::new(1);
+        sim.economy.total = 300;
+        sim.player.pos = BOSS_BELL;
+        sim.publish(false);
+
+        assert!(!sim.bell_armed());
+        assert_eq!(sim.meta.secondary_compass_id, 4);
+        let position = sim.player.pos;
+        sim.step_boss(true, 0, false, false, false);
+        assert_eq!(sim.boss.phase, BossPhase::Idle);
+        assert_eq!(sim.player.pos, position);
+    }
+
+    #[test]
+    fn starter_pickup_is_reachable_and_banks_after_returning_to_cafe() {
+        let mut sim = Sim::new(1);
+        sim.input.move_y = 1.0;
+        let mut pickup_distance = None;
+        for _ in 0..600 {
+            sim.frame(STEP_DT);
+            if sim.economy.carried != 0 {
+                pickup_distance = Some(world::safe_distance(sim.player.pos));
+                break;
+            }
+        }
+        let pickup_distance = pickup_distance.expect("starter pickup should be collected");
+        assert!((15.0..=40.0).contains(&pickup_distance));
+        assert_eq!(sim.economy.carried, 10);
+
+        sim.input.look_dx = std::f32::consts::PI;
+        for _ in 0..600 {
+            sim.frame(STEP_DT);
+            if sim.economy.banked == 10 {
+                break;
+            }
+        }
+        assert_eq!((sim.economy.carried, sim.economy.banked), (0, 10));
+        assert!(world::is_safe(sim.player.pos));
+    }
+
+    #[test]
+    fn opening_route_starts_one_chase_in_the_ftue_distance() {
+        let (sim, _, cafe_distance) = opening_alert();
+        assert!((15.0..=40.0).contains(&cafe_distance));
+        assert_eq!(
+            sim.monkeys
+                .monkeys()
+                .iter()
+                .filter(|monkey| monkey.state == MonkeyState::Alert)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn opening_alert_emits_directional_chatter_and_last_045_seconds() {
+        let (mut sim, slot, _) = opening_alert();
+        let monkey = sim.monkeys.monkeys()[slot];
+        assert!(sim.audio.ring.events.iter().any(|event| {
+            event.event_id == 3 && [event.x, event.y, event.z] == monkey.position
+        }));
+
+        let mut alert_steps = 0;
+        while sim.monkeys.monkeys()[slot].state == MonkeyState::Alert {
+            sim.frame(STEP_DT);
+            alert_steps += 1;
+            assert!(alert_steps <= 30, "alert should transition into chase");
+        }
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::Chase);
+        assert!((alert_steps as f32 * STEP_DT - 0.45).abs() <= STEP_DT);
+    }
+
+    #[test]
+    fn unupgraded_sprint_outpaces_an_ordinary_chase_and_returns_to_the_cafe() {
+        let mut sim = Sim::new(1);
+        let outward = player::heading(world::SPAWN_YAW);
+        let return_distance = 40.0;
+        let route_radius = return_distance + world::CAFE_SAFE_ZONE.hz;
+        let return_start = [outward[0] * route_radius, 0.0, outward[2] * route_radius];
+        assert!((world::safe_distance(return_start) - return_distance).abs() < 1e-4);
+        sim.player.pos = return_start;
+        let chaser_position = [
+            return_start[0] + outward[0] * 12.0,
+            return_start[1],
+            return_start[2] + outward[1] * 12.0,
+        ];
+        sim.monkeys = MonkeySystem::new(3);
+        assert!(sim.monkeys.configure_roamer(0, chaser_position));
+        sim.player.stamina = 100.0;
+        let return_yaw = return_start[0].atan2(return_start[2]);
+        sim.player.camera_yaw = return_yaw;
+        sim.player.yaw = return_yaw;
+        sim.economy.carried = 10;
+        sim.input = InputState {
+            move_y: 1.0,
+            flags: player::INPUT_SPRINT_FLAG,
+            ..InputState::default()
+        };
+
+        sim.step_monkeys(false, 0, false);
+        let slot = sim
+            .monkeys
+            .monkeys()
+            .iter()
+            .position(|monkey| monkey.active)
+            .expect("ordinary chaser should be active");
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::Alert);
+        for _ in 0..30 {
+            if sim.monkeys.monkeys()[slot].state == MonkeyState::Chase {
+                break;
+            }
+            sim.step_monkeys(false, 0, false);
+        }
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::Chase);
+
+        let start_player = sim.player.pos;
+        let start_monkey = sim.monkeys.monkeys()[slot].position;
+        let start_gap = distance(start_player, start_monkey);
+        sim.frame(STEP_DT);
+        let player_speed = distance(start_player, sim.player.pos) / STEP_DT;
+        let monkey_speed = distance(start_monkey, sim.monkeys.monkeys()[slot].position) / STEP_DT;
+        let speed_margin = player_speed - monkey_speed;
+        assert!((player_speed - 6.75).abs() < 0.05);
+        assert!((monkey_speed - 4.8).abs() < 0.05);
+        assert!(
+            (speed_margin - 1.95).abs() < 0.1,
+            "measured chase margin should be 1.95 m/s: player={player_speed:.2}, monkey={monkey_speed:.2}, margin={speed_margin:.2}"
+        );
+        assert!(distance(sim.player.pos, sim.monkeys.monkeys()[slot].position) > start_gap);
+
+        let mut returned = false;
+        for _ in 0..600 {
+            if world::is_safe(sim.player.pos) {
+                returned = true;
+                break;
+            }
+            sim.frame(STEP_DT);
+        }
+        assert!(
+            returned,
+            "sprinting route should return to the cafe safe zone"
+        );
+        assert_eq!(sim.economy.carried, 0);
+        assert!(sim.economy.banked >= 10);
+        assert!(sim.player.stamina > 0.0);
+        assert_eq!(sim.monkeys.monkeys()[slot].state, MonkeyState::BoundaryHalt);
+        assert!(!world::is_safe(sim.monkeys.monkeys()[slot].position));
+    }
+
+    #[test]
+    fn banana_aim_assist_selects_a_nearby_active_roamer() {
+        let mut sim = Sim::new(9);
+        sim.player.camera_yaw = 0.0;
+        sim.monkeys = MonkeySystem::new(3);
+        assert!(sim.monkeys.configure_roamer(0, [2.0, 0.0, -8.0]));
+        sim.economy.upgrades |= 1 << 1;
+        sim.combat(InputState::default(), 4, false);
+        assert!(sim.shots[0].pos[0] > 0.0);
     }
 }

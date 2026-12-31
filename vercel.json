@@ -1,0 +1,65 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "curl -fsSL https://bun.com/install | bash -s \"bun-v1.5.0\" && export PATH=\"$HOME/.bun/bin:$PATH\" && bun install --frozen-lockfile",
+  "buildCommand": "export PATH=\"$HOME/.bun/bin:$PATH\" && bun run generate",
+  "outputDirectory": ".output/public",
+  "routes": [
+    {
+      "src": "/.*\\.wasm$",
+      "headers": {
+        "Content-Type": "application/wasm"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/wasm/.*$",
+      "headers": {
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/assets/block1/.*$",
+      "headers": {
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/manifest\\.webmanifest$",
+      "headers": {
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/$",
+      "headers": {
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    },
+    {
+      "src": "/.*\\.html$",
+      "headers": {
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/_nuxt/(?:[^/]*[.-])?[A-Za-z0-9_-]{8,}\\.(?:css|js|mjs|wasm|glb|hdr|png|jpe?g|webp|avif|svg|woff2?|ttf|otf)$",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      },
+      "continue": true
+    },
+    {
+      "src": "^/_nuxt/builds/.*$",
+      "headers": {
+        "Cache-Control": "no-cache"
+      },
+      "continue": true
+    }
+  ]
+}

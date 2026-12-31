@@ -164,6 +164,8 @@ class MeshData:
     joints: Optional[np.ndarray] = None   # (N, 4) uint16
     weights: Optional[np.ndarray] = None  # (N, 4) float32
     material: str = "default"
+    colors: Optional[np.ndarray] = None  # (N, 3) float32 COLOR_0, optional
+    uvs2: Optional[np.ndarray] = None
 
     def transform(self, mat: np.ndarray) -> "MeshData":
         p_h = np.concatenate([self.positions, np.ones((len(self.positions), 1), dtype=np.float32)], axis=1)
@@ -178,6 +180,8 @@ class MeshData:
             joints=None if self.joints is None else self.joints.copy(),
             weights=None if self.weights is None else self.weights.copy(),
             material=self.material,
+            colors=None if self.colors is None else self.colors.copy(),
+            uvs2=None if self.uvs2 is None else self.uvs2.copy(),
         )
 
     def translate(self, x: float, y: float, z: float) -> "MeshData":
@@ -249,13 +253,27 @@ def merge_meshes(parts: list[MeshData], material: str | None = None) -> MeshData
     if not parts:
         raise ValueError("merge_meshes requires at least one part")
     use_skin = any(p.joints is not None for p in parts)
-    pos_list, nrm_list, uv_list, idx_list, j_list, w_list = [], [], [], [], [], []
+    use_colors = any(p.colors is not None for p in parts)
+    use_uvs2 = any(p.uvs2 is not None for p in parts)
+    if use_uvs2 and any(p.uvs2 is None for p in parts):
+        raise ValueError("merge_meshes requires TEXCOORD_1 on every part when any part has it")
+    pos_list, nrm_list, uv_list, uv2_list, idx_list, j_list, w_list, c_list = [], [], [], [], [], [], [], []
     offset = 0
     for p in parts:
         pos_list.append(p.positions.astype(np.float32))
         nrm_list.append(p.normals.astype(np.float32))
         uv_list.append(p.uvs.astype(np.float32))
+        if use_uvs2:
+            uv2 = np.asarray(p.uvs2, dtype=np.float32)
+            if uv2.shape != (len(p.positions), 2):
+                raise ValueError("TEXCOORD_1 must match POSITION count")
+            uv2_list.append(uv2)
         idx_list.append((p.indices + offset).astype(np.uint32))
+        if use_colors:
+            if p.colors is not None:
+                c_list.append(p.colors.astype(np.float32))
+            else:
+                c_list.append(np.ones((len(p.positions), 3), dtype=np.float32))
         if use_skin:
             if p.joints is not None and p.weights is not None:
                 j_list.append(p.joints.astype(np.uint16))
@@ -275,6 +293,8 @@ def merge_meshes(parts: list[MeshData], material: str | None = None) -> MeshData
         joints=np.concatenate(j_list, axis=0) if use_skin else None,
         weights=np.concatenate(w_list, axis=0) if use_skin else None,
         material=material or parts[0].material,
+        colors=np.concatenate(c_list, axis=0) if use_colors else None,
+        uvs2=np.concatenate(uv2_list, axis=0) if use_uvs2 else None,
     )
 
 
@@ -693,6 +713,7 @@ class PbrMaterial:
     orm_png: Optional[bytes] = None
     normal_png: Optional[bytes] = None
     emissive_png: Optional[bytes] = None
+    env_map_intensity: Optional[float] = None
 
 
 @dataclass
@@ -733,6 +754,7 @@ class GlbBuilder:
         self._skins: list[dict] = []
         self._animations: list[dict] = []
         self._scene_nodes: list[int] = []
+        self._png_cache: dict[bytes, int] = {}
         self.total_tris = 0
         self.bbox_min = np.array([1e9, 1e9, 1e9], dtype=np.float32)
         self.bbox_max = np.array([-1e9, -1e9, -1e9], dtype=np.float32)
@@ -783,11 +805,15 @@ class GlbBuilder:
         return idx
 
     def _add_png_texture(self, png_bytes: bytes, label: str) -> int:
+        cached = self._png_cache.get(png_bytes)
+        if cached is not None:
+            return cached
         bv = self._add_bv(png_bytes)
         img_idx = len(self._images)
         self._images.append({"bufferView": bv, "mimeType": "image/png", "name": label})
         tex_idx = len(self._textures)
         self._textures.append({"sampler": 0, "source": img_idx, "name": label})
+        self._png_cache[png_bytes] = tex_idx
         return tex_idx
 
     def add_material(self, mat: PbrMaterial) -> int:
@@ -822,6 +848,8 @@ class GlbBuilder:
                 gmat["alphaCutoff"] = 0.5
         if mat.double_sided:
             gmat["doubleSided"] = True
+        if mat.env_map_intensity is not None:
+            gmat["extras"] = {"envMapIntensity": float(mat.env_map_intensity)}
         idx = len(self._materials)
         self._materials.append(gmat)
         self._mat_index[mat.name] = idx
@@ -850,6 +878,14 @@ class GlbBuilder:
             "NORMAL": self._add_accessor(nrm, 5126, "VEC3", target=34962),
             "TEXCOORD_0": self._add_accessor(uv, 5126, "VEC2", target=34962),
         }
+        if mesh.uvs2 is not None:
+            uv2 = np.ascontiguousarray(mesh.uvs2, dtype=np.float32)
+            assert uv2.shape == (len(pos), 2), "TEXCOORD_1 must match POSITION count"
+            attrs["TEXCOORD_1"] = self._add_accessor(uv2, 5126, "VEC2", target=34962)
+        if mesh.colors is not None:
+            col = np.ascontiguousarray(mesh.colors, dtype=np.float32)
+            assert col.shape == (len(pos), 3), "COLOR_0 must match POSITION count"
+            attrs["COLOR_0"] = self._add_accessor(col, 5126, "VEC3", target=34962, with_minmax=True)
         if mesh.joints is not None and mesh.weights is not None:
             j = np.ascontiguousarray(mesh.joints, dtype=np.uint16)
             w = np.ascontiguousarray(mesh.weights, dtype=np.float32)

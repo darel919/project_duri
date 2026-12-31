@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "checked_on_utc_date": "2026-12-30",
+  "route_source": "tools/data/block1-geospatial-reference.geojson",
+  "sources": [
+    {
+      "name": "DEMNAS National DEM",
+      "publisher": "Badan Informasi Geospasial",
+      "product_page": "https://big.go.id/content/produk/demnas",
+      "image_service": "https://geoservices.big.go.id/raster/rest/services/DEMNAS/DEM_Indonesia/ImageServer",
+      "service_query": "https://geoservices.big.go.id/raster/rest/services/DEMNAS/DEM_Indonesia/ImageServer/query",
+      "service_sample_endpoint": "https://geoservices.big.go.id/raster/rest/services/DEMNAS/DEM_Indonesia/ImageServer/getSamples",
+      "product_page_resolution_arcseconds": 0.27,
+      "service_pixel_size_degrees": [
+        0.00007498500299940011,
+        0.00007498500299940011
+      ],
+      "service_pixel_size_local_projection_m_approx": [
+        8.346,
+        8.292
+      ],
+      "vertical_reference": "EGM2008 geoid; metres",
+      "service_extent_wgs84": [
+        94.75,
+        -11.25,
+        141.0,
+        6.25
+      ],
+      "primary_catalog_tile": {
+        "object_id": 1805,
+        "name": "DEMNAS_0817-23_v1.0",
+        "extent_wgs84": [
+          101.00000000000006,
+          1.2500000000000568,
+          101.25000000000006,
+          1.5000000000000568
+        ],
+        "catalog_category": "Primary"
+      },
+      "sample_checks": [
+        {
+          "role": "locked cafe origin design reference",
+          "longitude": 101.203248,
+          "latitude": 1.25129,
+          "raw_value": "113427448879509619937234727828172308480.000000000",
+          "no_data": true,
+          "raster_id": 1805,
+          "sample_resolution_degrees": 0.00007500750075007501
+        },
+        {
+          "role": "PRD court anchor design reference",
+          "longitude": 101.2043909278,
+          "latitude": 1.2518127231,
+          "raw_value": "113427448879509619937234727828172308480.000000000",
+          "no_data": true,
+          "raster_id": 1805,
+          "sample_resolution_degrees": 0.00007500750075007501
+        },
+        {
+          "role": "Gate 3 Plus Code cell centre reference",
+          "longitude": 101.193671875,
+          "latitude": 1.2623875,
+          "raw_value": "113427448879509619937234727828172308480.000000000",
+          "no_data": true,
+          "raster_id": 1805,
+          "sample_resolution_degrees": 0.00007500750075007501
+        }
+      ],
+      "finding": "The service advertises an approximately 8.3 m grid and a primary catalog tile whose extent contains these route references. The three direct sample responses returned the float no-data sentinel, so this check supplies no usable site elevations.",
+      "license_status": "The service identifies BIG as copyright holder. No raster redistribution licence was found in the inspected service metadata. No elevation raster is bundled."
+    },
+    {
+      "name": "USGS SRTM 1 Arc-Second Global",
+      "publisher": "U.S. Geological Survey",
+      "product_page": "https://www.usgs.gov/centers/eros/science/usgs-eros-archive-digital-elevation-shuttle-radar-topography-mission-srtm-1",
+      "doi": "https://doi.org/10.5066/F7PR7TFT",
+      "nominal_global_resolution_arcseconds": 1,
+      "nominal_global_resolution_m": 30,
+      "vertical_reference": "EGM96; metres",
+      "finding": "This is a public global alternative at coarser nominal spacing. It was not sampled or bundled for this evidence package and cannot resolve the PRD 0.5 m relief tolerance by cell spacing alone."
+    }
+  ],
+  "uncertainty": [
+    "Raster cell spacing is not vertical accuracy.",
+    "The three DEMNAS sample points are design references, not surveyed controls.",
+    "No valid DEMNAS sample was returned for these points, and this does not prove every cell in the route area is empty.",
+    "No ground observations or local vertical accuracy statement were available to validate the PRD relief tolerance."
+  ]
+}
