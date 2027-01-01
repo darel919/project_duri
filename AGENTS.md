@@ -113,7 +113,7 @@ bun run build:wasm
 python tools/assets/validate_assets.py
 ```
 
-Commit the rebuilt `public/wasm/project_duri_sim.wasm` and refreshed `public/assets/block1/manifest.json` in the same PR; static deployments serve the committed binary and never compile Rust.
+Commit the rebuilt `public/wasm/project_duri_sim.wasm` and refreshed `public/assets/block1/manifest.json` in the same PR. The Vercel build does compile Rust: its `bun run generate` runs `tools/assets/build_wasm.ts`, which installs rustup only on `VERCEL=1` or CI when Rust is missing and installs nothing elsewhere. The preview's WASM hash must match the committed binary (see `docs/STATIC_HOSTING.md`).
 
 Run the app locally and type-check before handing off TypeScript changes:
 

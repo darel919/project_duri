@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "bun node_modules/nuxt/bin/nuxt.mjs dev",
     "generate": "bun run build:wasm && bun node_modules/nuxt/bin/nuxt.mjs generate",
-    "build:wasm": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release && bun tools/assets/finalize_wasm.ts",
+    "build:wasm": "bun tools/assets/build_wasm.ts",
     "build:wasm:raw": "cargo build --manifest-path crates/sim/Cargo.toml --target wasm32-unknown-unknown --release",
     "check": "bun node_modules/nuxt/bin/nuxt.mjs prepare && bun node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p .nuxt/tsconfig.json && bun node_modules/typescript/bin/tsc --noEmit -p tsconfig.tools.json"
   },
