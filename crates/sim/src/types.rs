@@ -88,7 +88,12 @@ fn abi_layout() {
     assert_eq!(offset_of!(SfxEvent, z), 12);
 }
 
-use crate::{boss::BossPhase, campsite_route::RouteStage, coconut_supply, world, Sim};
+use crate::{
+    boss::BossPhase,
+    coconut_supply,
+    itinerary::{Itinerary, ROUTE_GUIDE_ID_BASE},
+    world, Sim,
+};
 
 impl Sim {
     pub(super) fn publish(&mut self, tick: bool) {
@@ -165,7 +170,7 @@ impl Sim {
             self.elapsed,
             defeat_fx,
         ];
-        self.transforms.slots[16] = world::gate_transform(self.boss.sealed());
+        self.transforms.slots[16] = world::gate_transform(self.court_gate_closed());
         self.arena_attacks
             .transforms(&mut self.transforms.slots[17..21], self.boss.windup_ratio());
         self.transforms.slots[21..33].fill([0.0; 8]);
@@ -272,23 +277,15 @@ impl Sim {
             if self.bell_armed() {
                 return (2, Some(world::BOSS_BELL));
             }
-            match self.route_progress.stage() {
-                RouteStage::Gate3 => {
-                    let target = self
-                        .route_progress
-                        .next_target(self.player.pos)
-                        .map(|[x, z]| [x, 0.0, z]);
-                    return (4, target);
-                }
-                RouteStage::MerapiCourt => {
-                    let target = self
-                        .route_progress
-                        .next_target(self.player.pos)
-                        .map(|[x, z]| [x, 0.0, z]);
-                    return (5, target);
-                }
-                RouteStage::Complete => return (5, Some(world::BOSS_BELL)),
-            }
+            let Some(checkpoint) = Itinerary::from_progress(self.route_progress).next_checkpoint()
+            else {
+                return (5, Some(world::BOSS_BELL));
+            };
+            let target = self
+                .route_progress
+                .next_target(self.player.pos)
+                .map(|[x, z]| [x, 0.0, z]);
+            return (ROUTE_GUIDE_ID_BASE + checkpoint as u8, target);
         }
         if let Some(target) = self.drone_target {
             return (1, Some(target));

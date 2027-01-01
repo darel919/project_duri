@@ -62,6 +62,30 @@ USGS SRTM 1 Arc-Second Global is a public global alternative at about 30 m spaci
 
 Neither grid spacing nor the source product name gives vertical accuracy for these route coordinates. There are no surveyed elevations, vertical controls, or verified local relief values here.
 
+## Owner itinerary checkpoints
+
+The simulation requires seven ordered checkpoints before the Merapi court unlocks: Kerinci Complex, Gate 3, the Gate 3 Main Road turn, Sibayak Complex, Tangki Putih, Taman Kolaborasi, and the Merapi Complex court. Each checkpoint is a vertex of the walkable route in `crates/sim/src/campsite_route_geometry.rs`. The route cursor passes the vertex, so a checkpoint cannot be skipped and every checkpoint lies on walkable ground. Progress uses the existing saved route cursor, so no save field is added. Local coordinates are metres east (`x`) and south (`z`) from the locked origin.
+
+| # | Checkpoint | Route segment | Local x, z (m) | Source | Status |
+| --- | --- | ---: | --- | --- | --- |
+| 0 | Kerinci Complex entrance | 29 | 158.15, -312.04 | OSM residential area `Kompleks Kerinci` (way 207170753, north edge at z about -312.3 m; geometry in `overpass-snapshot.json`, name from a live Overpass query on 2027-01-01 because the repository snapshot strips names). PRD design reference `7633+JVX` at 165.4, -312.0 is 7.3 m away. The owner screenshot labels the complex. | Sourced. The PRD Plus Code is unverified. |
+| 1 | Gate 3 | 94 | -1065.41, -1228.49 | Owner Plus Code `756V+XF3`, recovered in `block1-geospatial-reference.geojson` as -1065.76, -1228.5 (0.4 m away). OSM ways `Gate 3 PT CPI` (814870022, 814905571, name from the same live query) lie at about -1067, -1229. | Sourced as a map reference, not surveyed. |
+| 2 | Gate 3 Main Road turn | 98 | -1022.90, -1222.18 | Route vertex 43 m east of Gate 3 on the approach. No name for the road is in the OSM snapshot. | UNVERIFIED approximation |
+| 3 | Sibayak Complex | 108 | -592.86, -1111.06 | Route vertex. The name does not appear in the OSM snapshot or in a live Overpass query of the route bounding box (`1.2498` to `1.2635` N, `101.1926` to `101.2060` E). | UNVERIFIED approximation |
+| 4 | Tangki Putih (white water tank) | 120 | 66.11, -913.02 | Route vertex. The live query returned no tagged water tower or tank (`man_made`) in the bounding box. | UNVERIFIED approximation |
+| 5 | Taman Kolaborasi | 145 | -46.74, -561.61 | Route vertex inside the `Kompleks Kerinci` area. No park named Taman Kolaborasi is mapped in the box; the nearby playgrounds (44.6, -690.7) and (19.4, -41.6) are off the route. | UNVERIFIED approximation |
+| 6 | Merapi Complex court | 181 (route end) | 147.91, -54.51 | Route end, 21 m from the court Plus Code centre. OSM basketball pitch `887556859` centroid is at 118.7, -53.9. | Court sourced. The route end is the nearest routable road, and the court gate at 110.2, -50.08 is reached through the yard. |
+
+The owner's names for checkpoints 2 to 5 come from the brief, not from a surveyed or mapped source. Their positions are best approximations on the routed walkway and must be confirmed before release. Checkpoints 0 and 1 are consistent with both the PRD and the OSM data. The mapped route bends only about 5 degrees at checkpoint 2, so the HUD names that road without giving a turn direction.
+
+Court access rules in the simulation:
+
+- The court gate stays closed to players outside the court until checkpoint 6 is reached, in addition to the existing boss-seal rule. A player already inside can walk out through it. The gate is the only opening in the court fence.
+- The boss bell arms only when the checkpoints are complete and the coin or bounty condition is met.
+- The legacy yard rectangle stays walkable up to the court fence. It is kept for the cafe economy and the route corridor. The gate and bell rules, not the yard boundary, control court entry.
+
+The direct cafe-to-court box that `tools/assets/build_world.py` emitted for the legacy block (a 7 m wide box from the origin to the court gate, with a tree clearance corridor) is removed from the generator. `block1.glb` has not been regenerated, so the published asset keeps that box until the generator is rerun.
+
 ## Reproduction
 
 Rebuild the OSM-derived vector from the saved snapshot without network access:

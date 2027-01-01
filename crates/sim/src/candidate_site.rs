@@ -11,8 +11,9 @@ pub(crate) fn road_contains(x: f32, z: f32, radius: f32) -> bool {
         return true;
     }
     let required_distance_sq = radius * radius;
+    let tables = campsite_route::bounds_tables();
     for (index, segment) in campsite_route::CANDIDATE_ROAD_BOUNDARIES.iter().enumerate() {
-        let bounds = campsite_route::CANDIDATE_ROAD_BOUNDARY_BOUNDS[index];
+        let bounds = tables.road_boundaries[index];
         if x + radius < bounds[0]
             || z + radius < bounds[1]
             || x - radius > bounds[2]
@@ -55,11 +56,10 @@ pub(crate) fn constrain(
         }
         let range = campsite_route::CANDIDATE_ROAD_EDGE_SEGMENT_RANGES[edge_index];
         for segment_index in range[0] as usize..range[1] as usize {
-            let bounds = campsite_route::CANDIDATE_ROAD_SEGMENT_BOUNDS[segment_index];
-            if distance_to_bounds_sq(x, z, bounds) >= nearest_distance_sq {
+            let segment = candidate_segment(edge_index, segment_index - range[0] as usize);
+            if distance_to_bounds_sq(x, z, candidate_bounds(segment)) >= nearest_distance_sq {
                 continue;
             }
-            let segment = candidate_segment(edge_index, segment_index - range[0] as usize);
             let closest = closest_point_in_segment(x, z, segment, radius);
             if !road_contains(closest[0], closest[1], radius)
                 || distance_sq(previous[0], previous[1], closest[0], closest[1])
@@ -102,7 +102,16 @@ fn candidate_segment(edge_index: usize, segment_offset: usize) -> [f32; 6] {
     ]
 }
 
+fn candidate_bounds(segment: [f32; 6]) -> [f32; 4] {
+    let half_width = segment[4].max(segment[5]) * 0.5;
+    campsite_route::padded_bounds(
+        &campsite_route::segment_endpoints([segment[0], segment[1], segment[2], segment[3]]),
+        half_width + campsite_route::BOUNDS_SLACK_M,
+    )
+}
+
 fn point_on_road(x: f32, z: f32) -> bool {
+    let tables = campsite_route::bounds_tables();
     for edge_index in 0..campsite_route::CANDIDATE_ROAD_EDGE_COUNT {
         if !campsite_route::CANDIDATE_ROAD_EDGE_WALKABLE[edge_index] {
             continue;
@@ -110,7 +119,7 @@ fn point_on_road(x: f32, z: f32) -> bool {
         let range = campsite_route::CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES[edge_index];
         for triangle_index in range[0] as usize..range[1] as usize {
             let triangle = campsite_route::CANDIDATE_ROAD_TRIANGLES[triangle_index];
-            let bounds = campsite_route::CANDIDATE_ROAD_TRIANGLE_BOUNDS[triangle_index];
+            let bounds = tables.road_triangles[triangle_index];
             if x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] {
                 continue;
             }

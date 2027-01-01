@@ -5,6 +5,7 @@ mod campsite_route;
 mod candidate_site;
 pub mod collision;
 mod economy;
+mod itinerary;
 mod monkey;
 mod player;
 pub mod types;
@@ -17,6 +18,7 @@ use boss::{Boss, BossPhase};
 use cafe::Context;
 use campsite_route::RouteProgress;
 use economy::Economy;
+use itinerary::Itinerary;
 use monkey::{spawn_monkeys, MonkeyKind, MonkeyState, MonkeySystem};
 use player::{Player, Shot};
 use types::{
@@ -139,7 +141,15 @@ impl Sim {
             self.boss.phase,
             BossPhase::Idle | BossPhase::RetreatOne | BossPhase::RetreatTwo
         ) && (self.economy.total >= 300 || self.economy.bounties >= 3)
-            && self.route_progress.court_approach_reached()
+            && self.court_unlocked()
+    }
+
+    fn court_gate_closed(&self) -> bool {
+        self.boss.sealed() || (!self.court_unlocked() && !world::is_in_court(self.player.pos))
+    }
+
+    fn court_unlocked(&self) -> bool {
+        Itinerary::from_progress(self.route_progress).complete()
     }
 
     fn update_context(&mut self, safe: bool) {
@@ -219,7 +229,7 @@ impl Sim {
         let (pos, grounded) = world::move_player_with_candidate_site(
             self.player.pos,
             delta,
-            self.boss.sealed(),
+            self.court_gate_closed(),
             self.candidate_site,
         );
         self.player.moved(pos, grounded);
@@ -550,8 +560,8 @@ mod tests {
         assert!((restored_position[0] - resume_position[0]).abs() < 0.03);
         assert!((restored_position[2] - resume_position[2]).abs() < 0.03);
         assert_eq!(
-            sim.route_progress.stage(),
-            crate::campsite_route::RouteStage::Gate3
+            Itinerary::from_progress(sim.route_progress).next_checkpoint(),
+            Some(0)
         );
         assert!(!sim.bell_armed());
     }
@@ -583,13 +593,16 @@ mod tests {
     }
 
     #[test]
-    fn loaded_lifetime_bank_keeps_gate3_checkpoint_requirement() {
+    fn loaded_lifetime_bank_keeps_first_checkpoint_requirement() {
         let mut sim = Sim::new(1);
         sim.apply_save(0, 300, 0, 0, 0);
 
         assert_eq!(sim.economy.total, 300);
         assert!(!sim.bell_armed());
-        assert_eq!(sim.meta.secondary_compass_id, 4);
+        assert_eq!(
+            sim.meta.secondary_compass_id,
+            crate::itinerary::ROUTE_GUIDE_ID_BASE
+        );
     }
 
     #[test]
@@ -614,11 +627,27 @@ mod tests {
         sim.publish(false);
 
         assert!(!sim.bell_armed());
-        assert_eq!(sim.meta.secondary_compass_id, 4);
+        assert_eq!(
+            sim.meta.secondary_compass_id,
+            crate::itinerary::ROUTE_GUIDE_ID_BASE
+        );
         let position = sim.player.pos;
         sim.step_boss(true, 0, false, false, false);
         assert_eq!(sim.boss.phase, BossPhase::Idle);
         assert_eq!(sim.player.pos, position);
+    }
+
+    #[test]
+    fn route_locked_gate_blocks_outsiders_but_not_a_player_already_inside() {
+        let mut sim = Sim::new(1);
+        sim.player.pos = COURT_CENTER;
+        assert!(!sim.court_gate_closed());
+        sim.player.pos = [
+            world::COURT_GATE_CENTER[0] - 2.0,
+            0.0,
+            world::COURT_GATE_CENTER[2],
+        ];
+        assert!(sim.court_gate_closed());
     }
 
     #[test]

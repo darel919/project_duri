@@ -1122,7 +1122,7 @@ def make_foliage_billboard(x: float, z: float, trunk_h: float, lean_x: float, le
     return merge_meshes(cards, material="foliage_lod")
 
 
-def build_trees(road_segments: tuple[RoadSegment, ...], legacy_diagonal_clearance: bool = True):
+def build_trees(road_segments: tuple[RoadSegment, ...]):
     rng = np.random.default_rng(42)
     accepted: list[tuple[float, float]] = []
     placements: list[FoliagePlacement] = []
@@ -1131,8 +1131,6 @@ def build_trees(road_segments: tuple[RoadSegment, ...], legacy_diagonal_clearanc
         attempts += 1
         x = float(rng.uniform(-27.0, 157.0))
         z = float(rng.uniform(-87.0, 27.0))
-        if legacy_diagonal_clearance and point_segment_distance(x, z, 0.0, 0.0, GATE_X, GATE_Z) < 6.5:
-            continue
         if any(
             point_segment_distance(x, z, *segment.start_xz, *segment.end_xz) < segment.width_m * 0.5 + 2.0
             for segment in road_segments
@@ -1629,11 +1627,7 @@ def main() -> None:
         if candidate_road_meshes:
             add_group("site_candidate_roads", candidate_road_meshes)
     else:
-        road = make_box(ROAD_LEN, 0.04, 7.0, center=(0.0, -0.02, 0.0), material="road_asphalt")
-        road.rotate_euler(ry=ROAD_YAW)
-        road.translate(ROAD_DX * 0.5, 0.0, ROAD_DZ * 0.5)
-        planar_uv(road, 8.0)
-        add_group("ground_and_road", [ground, road])
+        add_group("ground_and_road", [ground])
         add_group("osm_site_roads", build_osm_roads(road_segments))
     add_group("cafe_shell", build_cafe())
     add_group("cafe_veranda", build_veranda())
@@ -1645,7 +1639,7 @@ def main() -> None:
     add_group("corridor_boundary", build_boundary())
     add_group("bungalows", build_bungalows())
     add_group("roadside_props", build_roadside_props())
-    foliage_instances, tree_count, tree_attempts = build_trees(road_segments, legacy_diagonal_clearance=not candidate)
+    foliage_instances, tree_count, tree_attempts = build_trees(road_segments)
     high_parts_by_material: dict[str, list[MeshData]] = {"trunk": [], "canopy_a": [], "canopy_b": []}
     high_offsets = {material: 0 for material in high_parts_by_material}
     billboard_parts: list[MeshData] = []

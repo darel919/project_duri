@@ -18,7 +18,6 @@ export const STRINGS = {
   cafe: 'Cafe',
   drop: 'Drop',
   court: 'Court',
-  gate3: 'Gate 3',
   merapiCourt: 'Merapi Court',
   drone: 'Drone',
   bank: 'Bank',
@@ -29,7 +28,6 @@ export const STRINGS = {
   collectAndBank: 'Collect supplies, then bank at Cafe',
   returnToCafeBank: 'Return to Cafe to bank',
   bankMoreOrTag: 'Bank more at Cafe or tag bounty monkeys',
-  followRouteToGate3: 'Follow mapped walkways to Gate 3',
   followRouteToCourt: 'Follow the mapped walkway to Merapi court',
   goToCourtBell: 'Go to the Court Bell',
   pressEToRingBell: 'Press E to ring the bell',
@@ -92,6 +90,18 @@ export const STRINGS = {
 } as const
 
 export type Strings = { [Key in keyof typeof STRINGS]: string }
+
+export const ROUTE_CHECKPOINT_GUIDE_BASE = 16
+
+export const ROUTE_CHECKPOINTS = [
+  { label: 'Kerinci Complex', action: 'Walk the mapped walkway into Kerinci Complex' },
+  { label: 'Gate 3', action: 'Follow the walkway to Gate 3' },
+  { label: 'Gate 3 Main Road', action: 'Follow the walkway along Gate 3 Main Road' },
+  { label: 'Sibayak Complex', action: 'Walk beside the Sibayak Complex' },
+  { label: 'Tangki Putih', action: 'Pass the white water tank, Tangki Putih' },
+  { label: 'Taman Kolaborasi', action: 'Walk through Taman Kolaborasi' },
+  { label: STRINGS.merapiCourt, action: STRINGS.followRouteToCourt },
+] as const
 
 const UPGRADE_TEXT_KEYS = [
   ['upgradeSkateboard', 'upgradeSkateboardDesc'],

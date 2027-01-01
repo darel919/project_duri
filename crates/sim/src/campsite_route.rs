@@ -1,17 +1,17 @@
+use std::sync::OnceLock;
+
 #[path = "campsite_route_geometry.rs"]
 mod geometry;
 
 pub(crate) use self::geometry::{
-    CAMPSITE_ROUTE_HALF_WIDTH_M, CAMPSITE_ROUTE_SEGMENTS, CAMPSITE_ROUTE_SEGMENT_BOUNDS,
-    CANDIDATE_CAFE_FOOTPRINT, CANDIDATE_COURT_FOOTPRINT, CANDIDATE_ROAD_BOUNDARIES,
-    CANDIDATE_ROAD_BOUNDARY_BOUNDS, CANDIDATE_ROAD_EDGE_CLASS_IDS, CANDIDATE_ROAD_EDGE_COUNT,
-    CANDIDATE_ROAD_EDGE_NODE_INDICES, CANDIDATE_ROAD_EDGE_NODE_RANGES,
+    CAMPSITE_ROUTE_HALF_WIDTH_M, CAMPSITE_ROUTE_SEGMENTS, CANDIDATE_CAFE_FOOTPRINT,
+    CANDIDATE_COURT_FOOTPRINT, CANDIDATE_ROAD_BOUNDARIES, CANDIDATE_ROAD_EDGE_CLASS_IDS,
+    CANDIDATE_ROAD_EDGE_COUNT, CANDIDATE_ROAD_EDGE_NODE_INDICES, CANDIDATE_ROAD_EDGE_NODE_RANGES,
     CANDIDATE_ROAD_EDGE_SEGMENT_RANGES, CANDIDATE_ROAD_EDGE_SOURCE_RANGES,
     CANDIDATE_ROAD_EDGE_SOURCE_WAYS, CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES,
     CANDIDATE_ROAD_EDGE_WALKABLE, CANDIDATE_ROAD_EDGE_WIDTHS_M,
     CANDIDATE_ROAD_EDGE_WIDTH_SAMPLE_RANGES, CANDIDATE_ROAD_NODE_COUNT,
-    CANDIDATE_ROAD_NODE_POSITIONS_XZ, CANDIDATE_ROAD_SEGMENT_BOUNDS, CANDIDATE_ROAD_SEGMENT_COUNT,
-    CANDIDATE_ROAD_TRIANGLES, CANDIDATE_ROAD_TRIANGLE_BOUNDS, CANDIDATE_ROAD_TRIANGLE_COUNT,
+    CANDIDATE_ROAD_NODE_POSITIONS_XZ, CANDIDATE_ROAD_TRIANGLES, CANDIDATE_ROAD_TRIANGLE_COUNT,
     CANDIDATE_ROAD_WIDTH_SAMPLES_LEFT_M, CANDIDATE_ROAD_WIDTH_SAMPLES_RIGHT_M,
     CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT, CANDIDATE_ROAD_WIDTH_TRANSITION_EDGE_PAIRS,
     CANDIDATE_ROAD_WIDTH_TRANSITION_WIDTHS_M, GATE3_ROUTE_SEGMENT_COUNT, SITE_HASH_HEX,
@@ -30,7 +30,6 @@ const ROUTE_TRACKING_RADIUS: f32 = 1.65;
 
 const _: () = assert!(CAMPSITE_ROUTE_SEGMENTS.len() == TOTAL_ROUTE_SEGMENT_COUNT);
 const _: () = assert!(TOTAL_ROUTE_SEGMENT_COUNT <= u8::MAX as usize);
-const _: () = assert!(CANDIDATE_ROAD_SEGMENT_BOUNDS.len() == CANDIDATE_ROAD_SEGMENT_COUNT);
 const _: () = assert!(CANDIDATE_ROAD_TRIANGLES.len() == CANDIDATE_ROAD_TRIANGLE_COUNT);
 const _: () = assert!(CANDIDATE_ROAD_EDGE_SEGMENT_RANGES.len() == CANDIDATE_ROAD_EDGE_COUNT);
 const _: () = assert!(CANDIDATE_ROAD_EDGE_TRIANGLE_RANGES.len() == CANDIDATE_ROAD_EDGE_COUNT);
@@ -52,14 +51,6 @@ const _: () = assert!(
 const _: () = assert!(
     CANDIDATE_ROAD_WIDTH_TRANSITION_WIDTHS_M.len() == CANDIDATE_ROAD_WIDTH_TRANSITION_COUNT
 );
-const _: () = assert!(CANDIDATE_ROAD_BOUNDARIES.len() == CANDIDATE_ROAD_BOUNDARY_BOUNDS.len());
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RouteStage {
-    Gate3,
-    MerapiCourt,
-    Complete,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct RouteProgress {
@@ -120,18 +111,8 @@ impl RouteProgress {
         }
     }
 
-    pub(crate) fn stage(self) -> RouteStage {
-        if self.segment_index < GATE3_ROUTE_SEGMENT_COUNT {
-            RouteStage::Gate3
-        } else if self.segment_index < TOTAL_ROUTE_SEGMENT_COUNT {
-            RouteStage::MerapiCourt
-        } else {
-            RouteStage::Complete
-        }
-    }
-
-    pub(crate) fn court_approach_reached(self) -> bool {
-        self.segment_index >= TOTAL_ROUTE_SEGMENT_COUNT
+    pub(crate) fn segment_index(self) -> usize {
+        self.segment_index
     }
 
     pub(crate) fn next_target(self, position: [f32; 3]) -> Option<[f32; 2]> {
@@ -147,6 +128,75 @@ impl RouteProgress {
             Some(target)
         }
     }
+}
+
+pub(crate) const BOUNDS_SLACK_M: f32 = 0.01;
+
+pub(crate) fn segment_endpoints(segment: [f32; 4]) -> [[f32; 2]; 2] {
+    [[segment[0], segment[1]], [segment[2], segment[3]]]
+}
+
+pub(crate) fn padded_bounds(points: &[[f32; 2]], pad: f32) -> [f32; 4] {
+    let mut bounds = [
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    for point in points {
+        bounds[0] = bounds[0].min(point[0]);
+        bounds[1] = bounds[1].min(point[1]);
+        bounds[2] = bounds[2].max(point[0]);
+        bounds[3] = bounds[3].max(point[1]);
+    }
+    [
+        bounds[0] - pad,
+        bounds[1] - pad,
+        bounds[2] + pad,
+        bounds[3] + pad,
+    ]
+}
+
+pub(crate) fn route_segment_bounds(segment: [f32; 4]) -> [f32; 4] {
+    padded_bounds(
+        &segment_endpoints(segment),
+        CAMPSITE_ROUTE_HALF_WIDTH_M + BOUNDS_SLACK_M,
+    )
+}
+
+fn triangle_bounds(triangle: [f32; 6]) -> [f32; 4] {
+    padded_bounds(
+        &[
+            [triangle[0], triangle[1]],
+            [triangle[2], triangle[3]],
+            [triangle[4], triangle[5]],
+        ],
+        BOUNDS_SLACK_M,
+    )
+}
+
+pub(crate) struct BoundsTables {
+    pub(crate) route_segments: Vec<[f32; 4]>,
+    pub(crate) road_boundaries: Vec<[f32; 4]>,
+    pub(crate) road_triangles: Vec<[f32; 4]>,
+}
+
+pub(crate) fn bounds_tables() -> &'static BoundsTables {
+    static TABLES: OnceLock<BoundsTables> = OnceLock::new();
+    TABLES.get_or_init(|| BoundsTables {
+        route_segments: CAMPSITE_ROUTE_SEGMENTS
+            .iter()
+            .map(|segment| route_segment_bounds(*segment))
+            .collect(),
+        road_boundaries: CANDIDATE_ROAD_BOUNDARIES
+            .iter()
+            .map(|segment| padded_bounds(&segment_endpoints(*segment), BOUNDS_SLACK_M))
+            .collect(),
+        road_triangles: CANDIDATE_ROAD_TRIANGLES
+            .iter()
+            .map(|triangle| triangle_bounds(*triangle))
+            .collect(),
+    })
 }
 
 fn projection_fraction(x: f32, z: f32, segment: [f32; 4]) -> f32 {
@@ -170,22 +220,28 @@ fn point_on_segment(segment: [f32; 4], fraction: f32) -> [f32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::itinerary::{Itinerary, CHECKPOINT_SEGMENTS};
 
     #[test]
-    fn packed_cursor_resumes_at_gate3_then_advances_into_merapi() {
-        let segment_index = GATE3_ROUTE_SEGMENT_COUNT - 1;
+    fn packed_cursor_resumes_before_gate3_then_advances_to_the_next_checkpoint() {
+        let segment_index = CHECKPOINT_SEGMENTS[1] - 1;
         let segment = CAMPSITE_ROUTE_SEGMENTS[segment_index];
-        let mut progress = RouteProgress {
+        let progress = RouteProgress {
             segment_index,
             segment_fraction: 0.5,
         };
-        let restored = RouteProgress::from_packed_cursor(progress.to_packed_cursor()).unwrap();
-        assert_eq!(restored.stage(), RouteStage::Gate3);
+        let mut restored = RouteProgress::from_packed_cursor(progress.to_packed_cursor()).unwrap();
+        assert_eq!(
+            Itinerary::from_progress(restored).next_checkpoint(),
+            Some(1)
+        );
         assert!((restored.segment_fraction - 0.5).abs() <= 1.0 / 256.0);
 
-        progress = restored;
-        progress.advance([segment[2], 0.0, segment[3]]);
-        assert_eq!(progress.stage(), RouteStage::MerapiCourt);
+        restored.advance([segment[2], 0.0, segment[3]]);
+        assert_eq!(
+            Itinerary::from_progress(restored).next_checkpoint(),
+            Some(2)
+        );
     }
 
     #[test]
@@ -198,12 +254,9 @@ mod tests {
             RouteProgress::from_packed_cursor(((TOTAL_ROUTE_SEGMENT_COUNT as u16) << 8) | 1)
                 .is_none()
         );
-        assert_eq!(
-            RouteProgress::from_packed_cursor((TOTAL_ROUTE_SEGMENT_COUNT as u16) << 8)
-                .unwrap()
-                .stage(),
-            RouteStage::Complete
-        );
+        let complete =
+            RouteProgress::from_packed_cursor((TOTAL_ROUTE_SEGMENT_COUNT as u16) << 8).unwrap();
+        assert!(Itinerary::from_progress(complete).complete());
     }
 
     #[test]
