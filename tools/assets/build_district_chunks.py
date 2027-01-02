@@ -29,6 +29,16 @@ from site_candidate_roads import (
     road_ledger_records,
     triangle_area,
 )
+from osm_barriers import (
+    FENCE_HEIGHT_ESTIMATE_METERS,
+    GATE_POST_HEIGHT_ESTIMATE_METERS,
+    STREET_FEATURES_PATH,
+    MappedBarriers,
+    fence_segments,
+    gates_inside,
+    lift_gate_post_segments,
+    read_mapped_barriers,
+)
 
 
 SOURCE_PATH = REPO_ROOT / "tools" / "data" / "block1-geospatial-reference.geojson"
@@ -67,10 +77,14 @@ ROAD_WIDTHS_METERS = {
 }
 ROAD_DEFAULT_WIDTH_METERS = 5.0
 ROAD_MATERIAL = "route_asphalt"
+CONCRETE_ROAD_MATERIAL = "route_concrete"
+ROAD_MATERIALS = (ROAD_MATERIAL, CONCRETE_ROAD_MATERIAL)
 GRASSLAND_MATERIAL = "worldcover_grassland"
 TREE_COVER_MATERIAL = "worldcover_tree_cover"
 BUILDING_WALL_MATERIAL = "osm_building_walls_estimate"
 BUILDING_ROOF_MATERIAL = "osm_building_roof_estimate"
+FENCE_MATERIAL = "osm_barrier_fence_estimate"
+GATE_POST_MATERIAL = "osm_lift_gate_post_estimate"
 ROAD_TRIANGLE_AREA_EPSILON = 1e-8
 BLOCK1_CLEARANCE_EPSILON_METERS = 1e-4
 SEGMENT_LENGTH_EPSILON = 1e-7
@@ -91,6 +105,7 @@ Point3 = tuple[float, float, float]
 Rect = tuple[float, float, float, float]
 Triangle2 = tuple[Point2, Point2, Point2]
 Triangle3 = tuple[Point3, Point3, Point3]
+Segment2 = tuple[Point2, Point2]
 
 
 @dataclass(frozen=True)
@@ -297,50 +312,65 @@ def point_segment_distance_sq(point: Point2, first: Point2, second: Point2) -> f
     return (point[0] - nearest_x) ** 2 + (point[1] - nearest_z) ** 2
 
 
-def nearest_road_class(point: Point2, roads: list[tuple[int, str, list[Point2]]]) -> tuple[int, str, float]:
-    best: tuple[float, int, str] | None = None
-    for osm_id, highway, points in roads:
+def nearest_road_class(point: Point2, roads: list[tuple[int, str, str, list[Point2]]]) -> tuple[int, str, str, float]:
+    best: tuple[float, int, str, str] | None = None
+    for osm_id, highway, surface, points in roads:
         distance_sq = min(
             point_segment_distance_sq(point, first, second)
             for first, second in zip(points, points[1:])
         )
-        candidate = (distance_sq, osm_id, highway)
+        candidate = (distance_sq, osm_id, highway, surface)
         if best is None or candidate < best:
             best = candidate
     if best is None:
         raise ValueError("route width classification has no OSM road centerlines")
-    return best[1], best[2], math.sqrt(best[0])
+    return best[1], best[2], best[3], math.sqrt(best[0])
 
 
-def route_widths(route_points: list[Point2], road_features: list[dict]) -> tuple[list[float], dict[str, int], float]:
-    roads: list[tuple[int, str, list[Point2]]] = []
+def route_material(surface: str) -> str:
+    return CONCRETE_ROAD_MATERIAL if surface == "concrete" else ROAD_MATERIAL
+
+
+def route_widths(route_points: list[Point2], road_features: list[dict]) -> tuple[list[float], list[str], dict[str, int], float]:
+    roads: list[tuple[int, str, str, list[Point2]]] = []
     for feature in sorted(road_features, key=lambda entry: int(entry["properties"]["osm_id"])):
         properties = feature["properties"]
         coordinates = feature["geometry"].get("coordinates", [])
         points = [local_point(coordinate) for coordinate in coordinates]
         if len(points) < 2:
             continue
-        roads.append((int(properties["osm_id"]), str(properties.get("highway", "unknown")), points))
+        roads.append((int(properties["osm_id"]), str(properties.get("highway", "unknown")), str(properties.get("surface", "")), points))
     if not roads:
         raise ValueError("source has no usable OSM route centerlines")
     widths: list[float] = []
+    materials: list[str] = []
     classes: dict[str, int] = {}
     maximum_offset = 0.0
     for first, second in zip(route_points, route_points[1:]):
         midpoint = ((first[0] + second[0]) * 0.5, (first[1] + second[1]) * 0.5)
-        _osm_id, highway, offset = nearest_road_class(midpoint, roads)
+        _osm_id, highway, surface, offset = nearest_road_class(midpoint, roads)
         if offset > 5.0:
             raise ValueError(f"route point is too far from OSM centerline: {offset:.3f} m")
-        width = ROAD_WIDTHS_METERS.get(highway, ROAD_DEFAULT_WIDTH_METERS)
-        widths.append(width)
+        widths.append(ROAD_WIDTHS_METERS.get(highway, ROAD_DEFAULT_WIDTH_METERS))
+        materials.append(route_material(surface))
         classes[highway] = classes.get(highway, 0) + 1
         maximum_offset = max(maximum_offset, offset)
-    return widths, classes, maximum_offset
+    return widths, materials, classes, maximum_offset
 
 
-def route_triangles(points: list[Point2], widths: list[float]) -> list[tuple[Point2, Point2, Point2]]:
-    if len(points) < 2 or len(widths) != len(points) - 1:
+def route_triangles(points: list[Point2], widths: list[float], materials: list[str]) -> dict[str, list[Triangle2]]:
+    if len(points) < 2 or len(widths) != len(points) - 1 or len(materials) != len(widths):
         raise ValueError("route ribbon inputs have inconsistent lengths")
+    left, right = route_ribbon_edges(points, widths)
+    triangles_by_material: dict[str, list[Triangle2]] = {}
+    for index in range(len(points) - 1):
+        output = triangles_by_material.setdefault(materials[index], [])
+        output.append((left[index], left[index + 1], right[index + 1]))
+        output.append((left[index], right[index + 1], right[index]))
+    return triangles_by_material
+
+
+def route_ribbon_edges(points: list[Point2], widths: list[float]) -> tuple[list[Point2], list[Point2]]:
     normals: list[Point2] = []
     for first, second in zip(points, points[1:]):
         dx = second[0] - first[0]
@@ -373,11 +403,7 @@ def route_triangles(points: list[Point2], widths: list[float]) -> list[tuple[Poi
         distance = min(half_widths[index] / denominator, half_widths[index] * 2.0)
         left.append((point[0] + mx * distance, point[1] + mz * distance))
         right.append((point[0] - mx * distance, point[1] - mz * distance))
-    triangles: list[tuple[Point2, Point2, Point2]] = []
-    for index in range(len(points) - 1):
-        triangles.append((left[index], left[index + 1], right[index + 1]))
-        triangles.append((left[index], right[index + 1], right[index]))
-    return triangles
+    return left, right
 
 
 def clip_polygon_to_rect(points: list[Point2], rect: Rect) -> list[Point2]:
@@ -499,11 +525,25 @@ def add_surface_triangles(
 
 
 def building_wall_cells(building: MappedBuilding, block1: Rect) -> dict[tuple[int, int], list[Triangle3]]:
-    cells: dict[tuple[int, int], list[Triangle3]] = {}
     orientation = 1.0 if signed_area(list(building.ring)) > 0.0 else -1.0
-    base_y = BUILDING_BASE_Y
-    roof_y = base_y + building.height_meters
-    for first, second in zip(building.ring, building.ring[1:] + building.ring[:1]):
+    return wall_cells_for_segments(
+        list(zip(building.ring, building.ring[1:] + building.ring[:1])),
+        BUILDING_BASE_Y,
+        BUILDING_BASE_Y + building.height_meters,
+        orientation,
+        block1,
+    )
+
+
+def wall_cells_for_segments(
+    segments: list[Segment2],
+    base_y: float,
+    top_y: float,
+    orientation: float,
+    block1: Rect,
+) -> dict[tuple[int, int], list[Triangle3]]:
+    cells: dict[tuple[int, int], list[Triangle3]] = {}
+    for first, second in segments:
         if math.dist(first, second) < SEGMENT_LENGTH_EPSILON:
             continue
         first_cell_x = math.floor(min(first[0], second[0]) / CHUNK_SIZE_METERS)
@@ -523,14 +563,36 @@ def building_wall_cells(building: MappedBuilding, block1: Rect) -> dict[tuple[in
                         continue
                     start = (clipped[0][0], base_y, clipped[0][1])
                     end = (clipped[1][0], base_y, clipped[1][1])
-                    top_start = (clipped[0][0], roof_y, clipped[0][1])
-                    top_end = (clipped[1][0], roof_y, clipped[1][1])
+                    top_start = (clipped[0][0], top_y, clipped[0][1])
+                    top_end = (clipped[1][0], top_y, clipped[1][1])
                     if orientation > 0.0:
                         faces = ((start, top_end, end), (start, top_start, top_end))
                     else:
                         faces = ((start, end, top_end), (start, top_end, top_start))
                     cells.setdefault((cell_x, cell_z), []).extend(faces)
     return cells
+
+
+def add_barrier_walls(
+    chunk_geometry: dict[tuple[int, int], ChunkGeometry],
+    barriers: MappedBarriers,
+    block1: Rect,
+    legacy_block1: Rect,
+) -> dict[str, int]:
+    if gates_inside(barriers, legacy_block1):
+        raise ValueError("mapped lift gate lies inside the Block 1 world, which does not render gates")
+    triangle_counts: dict[str, int] = {}
+    for material, segments, height in (
+        (FENCE_MATERIAL, fence_segments(barriers), FENCE_HEIGHT_ESTIMATE_METERS),
+        (GATE_POST_MATERIAL, lift_gate_post_segments(barriers), GATE_POST_HEIGHT_ESTIMATE_METERS),
+    ):
+        cells = wall_cells_for_segments(segments, 0.0, height, 1.0, block1)
+        for cell_key, wall_triangles in sorted(cells.items()):
+            validate_wall_clearance(wall_triangles, legacy_block1, material)
+            chunk = chunk_geometry.setdefault(cell_key, ChunkGeometry())
+            chunk.triangles_by_material.setdefault(material, []).extend(wall_triangles)
+        triangle_counts[material] = sum(len(group) for group in cells.values())
+    return triangle_counts
 
 
 def cell_id(cell_x: int, cell_z: int) -> str:
@@ -547,7 +609,7 @@ def mesh_from_3d_triangles(triangles: list[Triangle3], material: str) -> MeshDat
     uvs: list[tuple[float, float]] = []
     indices: list[int] = []
     for first, second, third in triangles:
-        if material == ROAD_MATERIAL:
+        if material in ROAD_MATERIALS:
             first = tuple(float(np.float32(value)) for value in first)
             second = tuple(float(np.float32(value)) for value in second)
             third = tuple(float(np.float32(value)) for value in third)
@@ -558,7 +620,7 @@ def mesh_from_3d_triangles(triangles: list[Triangle3], material: str) -> MeshDat
         normal = np.cross(a, b)
         length = float(np.linalg.norm(normal))
         if length < 1e-12:
-            if material == ROAD_MATERIAL:
+            if material in ROAD_MATERIALS:
                 continue
             raise ValueError("generated source geometry contains a degenerate triangle")
         normalized = normal / length
@@ -903,7 +965,7 @@ def validate_triangles_clearance(triangles: list[Triangle2], block1: Rect, geome
 def validate_wall_clearance(
     triangles: list[Triangle3],
     block1: Rect,
-    building_id: str,
+    wall_id: str,
     allow_seam_contact: bool = False,
 ) -> None:
     min_x, max_x, min_z, max_z = block1
@@ -922,7 +984,7 @@ def validate_wall_clearance(
                 min_x + epsilon < midpoint_x < max_x - epsilon
                 and min_z + epsilon < midpoint_z < max_z - epsilon
             ):
-                raise ValueError(f"generated building wall crosses the legacy Block 1 world bounds: {building_id}")
+                raise ValueError(f"generated wall crosses the legacy Block 1 world bounds: {wall_id}")
 
 
 def validate_manifest(manifest: dict, candidate: bool = False) -> None:
@@ -1136,19 +1198,22 @@ def build(args: argparse.Namespace) -> dict:
     corridor_paths = [route_points[0], unique_approach_points]
     route_geometry_length = sum(line_length(points) for points in corridor_paths)
     road_classes: dict[str, int] = {}
+    road_surface_segment_counts: dict[str, int] = {}
+    route_triangles_by_material: dict[str, list[Triangle2]] = {}
     maximum_width_classification_offset = 0.0
     if candidate:
-        triangles = list(road_plan.district_triangles)
         for edge in road_plan.edges:
             road_classes[edge.road_class] = road_classes.get(edge.road_class, 0) + len(edge.centerline) - 1
     else:
-        triangles: list[tuple[Point2, Point2, Point2]] = []
         for points in corridor_paths:
-            widths, segment_classes, maximum_offset = route_widths(points, roads)
-            triangles.extend(route_triangles(points, widths))
+            widths, segment_materials, segment_classes, maximum_offset = route_widths(points, roads)
+            for material, material_triangles in route_triangles(points, widths, segment_materials).items():
+                route_triangles_by_material.setdefault(material, []).extend(material_triangles)
             maximum_width_classification_offset = max(maximum_width_classification_offset, maximum_offset)
             for highway, count in segment_classes.items():
                 road_classes[highway] = road_classes.get(highway, 0) + count
+            for material in segment_materials:
+                road_surface_segment_counts[material] = road_surface_segment_counts.get(material, 0) + 1
     route_properties = routes[0]["properties"]
     approach_properties = routes[1]["properties"]
     route_lengths = [line_length(points) for points in route_points]
@@ -1193,6 +1258,15 @@ def build(args: argparse.Namespace) -> dict:
             "nominalResolutionMeters": worldcover_source.get("nominal_resolution_m"),
         },
     }
+    if not candidate:
+        street_metadata = read_json(STREET_FEATURES_PATH).get("metadata", {})
+        source_metadata["evidenceSources"]["osmStreetDetails"] = {
+            "file": STREET_FEATURES_PATH.relative_to(REPO_ROOT).as_posix(),
+            "fileSha256": sha256_file(STREET_FEATURES_PATH),
+            "attribution": osm_attribution,
+            "license": "ODbL-1.0",
+            "osmBaseTimestamps": street_metadata.get("osm_base_timestamps"),
+        }
     source_metadata["groundCoverModel"] = {
         "sourceResolutionMeters": worldcover_source.get("nominal_resolution_m"),
         "renderedClasses": ["grassland", "tree_cover"],
@@ -1238,12 +1312,13 @@ def build(args: argparse.Namespace) -> dict:
     road_cells_by_material = {}
     if candidate:
         for edge in road_plan.edges:
-            material = "route_concrete" if edge.surface == "concrete" else ROAD_MATERIAL
+            material = CONCRETE_ROAD_MATERIAL if edge.surface == "concrete" else ROAD_MATERIAL
             edge_cells = cells_for_triangles(list(edge.district_triangles), block1)
             for cell_key, edge_triangles in edge_cells.items():
                 road_cells_by_material.setdefault(material, {}).setdefault(cell_key, []).extend(edge_triangles)
     else:
-        road_cells_by_material[ROAD_MATERIAL] = cells_for_triangles(triangles, block1)
+        for material, material_triangles in route_triangles_by_material.items():
+            road_cells_by_material[material] = cells_for_triangles(material_triangles, block1)
     road_cells = {
         cell_key: [triangle for cells in road_cells_by_material.values() for triangle in cells.get(cell_key, [])]
         for cell_key in {key for cells in road_cells_by_material.values() for key in cells}
@@ -1309,6 +1384,7 @@ def build(args: argparse.Namespace) -> dict:
             chunk = chunk_geometry.setdefault(cell_key, ChunkGeometry())
             chunk.triangles_by_material.setdefault(BUILDING_WALL_MATERIAL, []).extend(wall_triangles)
             building_wall_triangle_count += len(wall_triangles)
+    barrier_triangle_counts = {} if candidate else add_barrier_walls(chunk_geometry, read_mapped_barriers(), block1, legacy_block1)
     if not chunk_geometry:
         raise ValueError("source geometry has no streamed area outside legacy Block 1")
     requested_output_root = getattr(args, "output_dir", None)
@@ -1333,14 +1409,28 @@ def build(args: argparse.Namespace) -> dict:
         "osm_golf_course_area": PbrMaterial(name="osm_golf_course_area", base_color_factor=(0.25, 0.39, 0.17, 1.0), metallic_factor=0.0, roughness_factor=0.98),
         BUILDING_WALL_MATERIAL: PbrMaterial(name=BUILDING_WALL_MATERIAL, base_color_factor=(0.57, 0.53, 0.45, 1.0), metallic_factor=0.0, roughness_factor=0.9),
         BUILDING_ROOF_MATERIAL: PbrMaterial(name=BUILDING_ROOF_MATERIAL, base_color_factor=(0.24, 0.26, 0.27, 1.0), metallic_factor=0.0, roughness_factor=0.88),
-    }
-    if candidate:
-        material_specs["route_concrete"] = PbrMaterial(
-            name="route_concrete",
+        CONCRETE_ROAD_MATERIAL: PbrMaterial(
+            name=CONCRETE_ROAD_MATERIAL,
             base_color_factor=(0.48, 0.47, 0.43, 1.0),
             metallic_factor=0.0,
             roughness_factor=0.9,
-        )
+        ),
+        FENCE_MATERIAL: PbrMaterial(
+            name=FENCE_MATERIAL,
+            base_color_factor=(0.42, 0.44, 0.43, 0.35),
+            metallic_factor=0.3,
+            roughness_factor=0.5,
+            alpha_mode="BLEND",
+            double_sided=True,
+        ),
+        GATE_POST_MATERIAL: PbrMaterial(
+            name=GATE_POST_MATERIAL,
+            base_color_factor=(0.20, 0.21, 0.21, 1.0),
+            metallic_factor=0.3,
+            roughness_factor=0.6,
+            double_sided=True,
+        ),
+    }
     for (cell_x, cell_z), geometry in sorted(chunk_geometry.items()):
         identifier = cell_id(cell_x, cell_z)
         meshes = []
@@ -1351,7 +1441,7 @@ def build(args: argparse.Namespace) -> dict:
                 continue
             validate_block1_clearance(mesh, legacy_block1, material, allow_seam_contact=candidate)
             builder.add_material(material_specs[material])
-            node_name = "district_site_roads" if candidate and material in (ROAD_MATERIAL, "route_concrete") else f"campsite_{material}"
+            node_name = "district_site_roads" if candidate and material in ROAD_MATERIALS else f"campsite_{material}"
             builder.add_static_mesh(node_name, [mesh])
             meshes.append(mesh)
         if not meshes:
@@ -1390,7 +1480,7 @@ def build(args: argparse.Namespace) -> dict:
         total_triangles += int(stats["tris"])
         estimated_surface_area += sum(
             abs(signed_area([(point[0], point[2]) for point in triangle]))
-            for material in (ROAD_MATERIAL, "route_concrete")
+            for material in ROAD_MATERIALS
             for triangle in geometry.triangles_by_material.get(material, [])
         )
         if asset_bytes > MAX_CHUNK_ASSET_BYTES:
@@ -1419,7 +1509,7 @@ def build(args: argparse.Namespace) -> dict:
     ledger_path = output_root / "ledger.json" if candidate else None
     ledger_bytes = None
     if ledger is not None:
-        ledger_bytes = (json.dumps(ledger, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        ledger_bytes = (json.dumps(ledger, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
         if len(ledger_bytes) > MAX_LEDGER_BYTES:
             raise ValueError("generated candidate feature ledger exceeds its JSON size budget")
     largest_chunks = sorted(chunk_stats, key=lambda item: (-item["triangles"], item["id"]))[:MAX_RESIDENT_CHUNKS]
@@ -1494,6 +1584,10 @@ def build(args: argparse.Namespace) -> dict:
                 CANDIDATE_ROAD_DEFAULT_WIDTH_METERS if candidate else ROAD_DEFAULT_WIDTH_METERS
             ),
             "roadSegmentCountByHighwayClass": {key: road_classes[key] for key in sorted(road_classes)},
+            "roadSegmentCountBySurfaceMaterial": {key: road_surface_segment_counts[key] for key in sorted(road_surface_segment_counts)},
+            "barrierHeightsAreEstimates": True,
+            "fenceHeightMeters": FENCE_HEIGHT_ESTIMATE_METERS,
+            "liftGatePostHeightMeters": GATE_POST_HEIGHT_ESTIMATE_METERS,
             "widthClassificationMaximumCenterlineOffsetMeters": round(maximum_width_classification_offset, 3),
             "groundCoverYLocalModelingBaselineMeters": GROUND_COVER_Y,
             "buildingBaseYLocalModelingBaselineMeters": BUILDING_BASE_Y,
@@ -1519,6 +1613,8 @@ def build(args: argparse.Namespace) -> dict:
             "mappedGolfCourseTriangles": sum(len(group) for group in golf_course_cells.values()),
             "buildingRoofTriangles": building_roof_triangle_count,
             "buildingWallTriangles": building_wall_triangle_count,
+            "mappedBarrierFenceTriangles": barrier_triangle_counts.get(FENCE_MATERIAL, 0),
+            "mappedLiftGatePostTriangles": barrier_triangle_counts.get(GATE_POST_MATERIAL, 0),
             "maxResidentSetTriangles": max_resident_triangles,
             "maxResidentSetDrawCalls": max_resident_draw_calls,
             "estimatedRoadSurfaceAreaSquareMeters": round(estimated_surface_area, 3),

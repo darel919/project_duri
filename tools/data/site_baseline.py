@@ -16,17 +16,19 @@ PINNED_INPUTS = {
     "docs/evidence/block1-route/worldcover-cells.geojson":
         "fb8b6a72469d45cdba631d8693e2be2e755e64884190957e6d97a4bd9f149df6",
     "tools/data/block1-geospatial-reference.geojson":
-        "25d30f59d3cdd1196b5fa2763e64ca878ee0e034da710456cf05a35c4fdcc603",
+        "cee3821688fa9b98bfb88ea267f2cdf8b9948f21e4bd4301a0cefa4205b3fec5",
+    "docs/evidence/block1-site/street-details/street-features-local.geojson":
+        "ce58cb42db7800834b5dc9666c137ce0f1b20cf4f012ea73f4806ae50eaabb75",
 }
 PINNED_RELEASE = {
     "public/assets/block1/manifest.json":
-        "8f5a07806a52625a3d4655a5c37d17ecc0fad5700f1ec0749641e59ab18b2217",
+        "53cda80eb28748964f485472ad7f7b6e988f81ea426e6b03f61ad1be8bab5b74",
     "public/assets/district/campsite/spatial-chunks.v1.json":
-        "dd6bc5be01e93f2854bc4b20c23051d66fd11c0fd608cbc66684421823aeea93",
+        "9d35f3ffc68298f9e3cee86a921b0401504d36e93eab4712c4e5f8fb1ed3ce4e",
     "public/assets/block1/block1.glb":
-        "5d1b6e9c297ddb2093a65c36b761b1e30889491fe702c0cc25b4921d3d8b4e13",
+        "63e8bc2502fc9c7cb64f9830949985c8c2651bceb2a1c97d6dd05239b04229b1",
     "public/wasm/project_duri_sim.wasm":
-        "3b472b461417e92025b3049ca3b747e117a8812945df2a647178106a16087bb6",
+        "551cc95e9cd4095af5b48badc21f955e18f234eab905d83ba56389e43e88fe87",
 }
 
 

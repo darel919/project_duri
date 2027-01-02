@@ -44,6 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from site_geometry import clip_segment
+from osm_barriers import FENCE_HEIGHT_ESTIMATE_METERS, fence_segments, gates_inside, read_mapped_barriers
 from site_candidate_roads import BLOCK1_OWNERSHIP_BOUNDS, ROAD_SURFACE_Y, RoadRenderPlan, compile_road_render_plan, road_mesh
 from gltf_builder import (
     GlbBuilder,
@@ -871,6 +872,22 @@ def build_fences() -> list[MeshData]:
     ]
 
 
+def build_mapped_fence() -> MeshData | None:
+    barriers = read_mapped_barriers()
+    if gates_inside(barriers, CORRIDOR):
+        raise ValueError("mapped lift gate lies inside the Block 1 world, which does not render gates")
+    quads: list[MeshData] = []
+    for first, second in fence_segments(barriers):
+        clipped = clip_segment(first, second, CORRIDOR)
+        if clipped is None or math.dist(clipped[0], clipped[1]) < 1e-6:
+            continue
+        (x0, z0), (x1, z1) = clipped
+        quads.append(quad_vertical(x0, z0, x1, z1, FENCE_HEIGHT_ESTIMATE_METERS, "osm_barrier_fence_estimate"))
+    if not quads:
+        return None
+    return merge_meshes(quads, material="osm_barrier_fence_estimate")
+
+
 def build_hoops() -> list[MeshData]:
     steel: list[MeshData] = []
     boards: list[MeshData] = []
@@ -1523,6 +1540,7 @@ def register_materials(builder: GlbBuilder, textures: dict, candidate: bool = Fa
         ("lamp_black", (0.08, 0.09, 0.1), {"roughness": 0.5, "metallic": 0.4}),
         ("lamp_globe", (0.98, 0.88, 0.68), {"roughness": 0.4, "emissive": (1.0, 0.78, 0.45)}),
         ("fence_chain", (0.62, 0.66, 0.68), {"roughness": 0.5, "metallic": 0.3, "alpha": 0.35, "double": True}),
+        ("osm_barrier_fence_estimate", (0.42, 0.44, 0.43), {"roughness": 0.5, "metallic": 0.3, "alpha": 0.35, "double": True}),
         ("hedge", (0.15, 0.31, 0.15), {"roughness": 0.95}),
         ("bin_green", (0.13, 0.47, 0.23), {"roughness": 0.5}),
         ("bin_yellow", (0.9, 0.7, 0.1), {"roughness": 0.45}),
@@ -1577,6 +1595,9 @@ def main() -> None:
     court_markings = build_court_markings()
     add_group("court_markings", [court_markings])
     add_group("court_fences", build_fences())
+    mapped_fence = None if candidate else build_mapped_fence()
+    if mapped_fence is not None:
+        add_group("osm_barrier_fence", [mapped_fence])
     add_group("hoops", build_hoops())
     add_group("corridor_boundary", build_boundary())
     add_group("bungalows", build_bungalows())
@@ -1687,6 +1708,13 @@ def main() -> None:
             "surface_y_modeling_baseline_m": ROAD_SURFACE_Y,
             "elevation_status": "unknown",
             "ownership_bounds_xz_m": list(BLOCK1_OWNERSHIP_BOUNDS),
+        },
+        "osm_barrier_fence": None if mapped_fence is None else {
+            "node": "osm_barrier_fence",
+            "triangles": len(mapped_fence.indices) // 3,
+            "height_m_estimate": FENCE_HEIGHT_ESTIMATE_METERS,
+            "height_is_estimate": True,
+            "clipped_to": list(CORRIDOR),
         },
         "court_markings": {
             "node": "court_markings",

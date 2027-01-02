@@ -14,7 +14,7 @@ const output = resolve(candidate.length === 1
 
 mkdirSync(dirname(output), { recursive: true })
 
-const optimized = spawnSync('wasm-opt', ['-Oz', '--enable-bulk-memory', input, '-o', output], { stdio: 'inherit' })
+const optimized = spawnSync('wasm-opt', ['-Oz', '--enable-bulk-memory', '--enable-nontrapping-float-to-int', input, '-o', output], { stdio: 'inherit' })
 if (optimized.error && 'code' in optimized.error && optimized.error.code === 'ENOENT') {
   copyFileSync(input, output)
   process.stdout.write('wasm-opt unavailable; using the optimized Rust release artifact.\n')
