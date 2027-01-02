@@ -964,9 +964,9 @@
   "world": [
     {
       "file": "public/assets/block1/block1.glb",
-      "bytes": 3464036,
-      "tris": 73034,
-      "materials": 42,
+      "bytes": 3466736,
+      "tris": 73212,
+      "materials": 43,
       "textures": 27,
       "bbox_min": [
         -30.057,
@@ -975,12 +975,12 @@
       ],
       "bbox_max": [
         160.057,
-        5.625,
+        5.636,
         30.049
       ],
       "size_m": [
         190.125,
-        5.685,
+        5.696,
         120.109
       ],
       "court_markings": {
@@ -1013,12 +1013,12 @@
         15.398
       ],
       "uv1_nodes": {
-        "basketball_court": {
-          "primitives": 1,
-          "valid": true
-        },
         "cafe_shell": {
           "primitives": 13,
+          "valid": true
+        },
+        "basketball_court": {
+          "primitives": 1,
           "valid": true
         }
       }
@@ -1092,14 +1092,14 @@
     "total_pwa_icons": 4,
     "total_world_assets": 4,
     "total_wasm_modules": 1,
-    "total_bytes": 9140397,
+    "total_bytes": 9143020,
     "total_mb": 8.72,
     "mobile_15mb_budget_ok": true,
     "errors": []
   },
   "hudSprite": {
     "file": "app/assets/icons/hud-sprite.svg",
-    "bytes": 5742,
+    "bytes": 5673,
     "symbols": [
       "icon-jump",
       "icon-ollie",

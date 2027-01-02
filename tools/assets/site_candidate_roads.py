@@ -583,7 +583,13 @@ def road_mesh(triangles: tuple[Triangle2, ...] | list[Triangle2], material: str)
 
     from gltf_builder import MeshData
 
-    upward_triangles = [(triangle[0], triangle[2], triangle[1]) for triangle in triangles]
+    upward_triangles = [
+        (triangle[0], triangle[2], triangle[1])
+        for triangle in triangles
+        if len({(np.float32(point[0]), np.float32(point[1])) for point in triangle}) == 3
+    ]
+    if not upward_triangles:
+        return None
     positions = np.asarray(
         [(point[0], ROAD_SURFACE_Y, point[1]) for triangle in upward_triangles for point in triangle],
         dtype=np.float32,
