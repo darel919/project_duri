@@ -22,13 +22,13 @@ PINNED_INPUTS = {
 }
 PINNED_RELEASE = {
     "public/assets/block1/manifest.json":
-        "53cda80eb28748964f485472ad7f7b6e988f81ea426e6b03f61ad1be8bab5b74",
+        "939961e3d470f3aae73a49efe906ce27dba4e39b24ef3d99a14a989296af3c78",
     "public/assets/district/campsite/spatial-chunks.v1.json":
         "9d35f3ffc68298f9e3cee86a921b0401504d36e93eab4712c4e5f8fb1ed3ce4e",
     "public/assets/block1/block1.glb":
         "63e8bc2502fc9c7cb64f9830949985c8c2651bceb2a1c97d6dd05239b04229b1",
     "public/wasm/project_duri_sim.wasm":
-        "551cc95e9cd4095af5b48badc21f955e18f234eab905d83ba56389e43e88fe87",
+        "706d92d9708ef32fe7c16ff9fc021089621536599f13f90b9f8b27c49e578744",
 }
 
 

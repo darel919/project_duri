@@ -251,10 +251,10 @@ impl Sim {
     }
 
     fn ground_rule(&self) -> GroundRule {
-        if !self.court_unlocked() {
-            GroundRule::CampWalkway(self.route_progress)
-        } else if self.candidate_site {
+        if self.candidate_site {
             GroundRule::CandidateSite
+        } else if !self.court_unlocked() {
+            GroundRule::CampWalkway(self.route_progress)
         } else {
             GroundRule::Legacy
         }
@@ -648,6 +648,15 @@ mod tests {
         assert_eq!(sim_get_route_cursor(), 0);
         assert!(SIM.with(|sim| sim.borrow().candidate_site));
         set_candidate_site(0);
+    }
+
+    #[test]
+    fn candidate_site_overrides_the_court_lock_corridor() {
+        let mut sim = Sim::new(0);
+        sim.candidate_site = true;
+        assert_eq!(sim.ground_rule(), GroundRule::CandidateSite);
+        sim.candidate_site = false;
+        assert!(matches!(sim.ground_rule(), GroundRule::CampWalkway(_)));
     }
 
     #[test]
