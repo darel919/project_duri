@@ -104,12 +104,12 @@
       v-if="showPrimaryCompass"
       class="pd-pill pd-compass pd-compass-cafe"
       :class="{ 'pd-compass-return': hud.carried > 0 }"
-      :aria-label="strings.cafe + ': ' + Math.round(hud.compassDist) + strings.meters"
+      :aria-label="primaryCompassLabel + ': ' + Math.round(hud.compassDist) + strings.meters"
     >
       <span class="pd-compass-chevron" :style="{ transform: 'rotate(' + compassDeg + 'deg)' }">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-chevron" /></svg>
       </span>
-      <span class="pd-tabular">{{ Math.round(hud.compassDist) }}{{ strings.meters }} {{ strings.cafe }}</span>
+      <span class="pd-tabular">{{ Math.round(hud.compassDist) }}{{ strings.meters }} {{ primaryCompassLabel }}</span>
     </span>
     <span
       v-if="showSecondary"
@@ -298,6 +298,10 @@ const routeCheckpoint = computed(() => {
   const index = props.meta.secondaryId - ROUTE_CHECKPOINT_GUIDE_BASE
   return index >= 0 && index < ROUTE_CHECKPOINTS.length ? ROUTE_CHECKPOINTS[index] : null
 })
+const carriedBankAction = computed(() =>
+  routeCheckpoint.value ? props.strings.bankAtCheckpointOrCafe : props.strings.returnToCafeBank,
+)
+const primaryCompassLabel = computed(() => routeCheckpoint.value?.label ?? props.strings.cafe)
 const objective = computed<ObjectiveView | null>(() => {
   if (props.hud.bossPhase !== 0) return null
 
@@ -311,7 +315,7 @@ const objective = computed<ObjectiveView | null>(() => {
   }
 
   const action = props.hud.carried > 0
-    ? props.strings.returnToCafeBank
+    ? carriedBankAction.value
     : routeCheckpoint.value
       ? routeCheckpoint.value.action
       : props.hud.totalBanked === 0 && props.meta.bountiesCleared === 0

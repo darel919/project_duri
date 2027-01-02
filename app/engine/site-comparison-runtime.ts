@@ -36,9 +36,8 @@ const candidateSourceColors: Readonly<Record<string, number>> = Object.freeze({
   district_site_roads: currentColor,
 })
 const currentSourceColors: Readonly<Record<string, number>> = Object.freeze({
-  district_site_roads: currentColor,
-  campsite_road_asphalt: currentColor,
-  ground_and_road: currentColor,
+  campsite_route_asphalt: currentColor,
+  campsite_route_concrete: currentColor,
   osm_site_roads: currentColor,
 })
 

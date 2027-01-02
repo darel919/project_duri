@@ -1,4 +1,3 @@
-/* @ts-ignore */
 import * as THREE from 'three'
 import { disposeKtx2Workers, finishKtx2Uploads } from './assets'
 

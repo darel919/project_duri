@@ -27,6 +27,7 @@ export const STRINGS = {
   nextAction: 'Next',
   collectAndBank: 'Collect supplies, then bank at Cafe',
   returnToCafeBank: 'Return to Cafe to bank',
+  bankAtCheckpointOrCafe: 'Bank at the next checkpoint or Cafe',
   bankMoreOrTag: 'Bank more at Cafe or tag bounty monkeys',
   followRouteToCourt: 'Follow the mapped walkway to Merapi court',
   goToCourtBell: 'Go to the Court Bell',

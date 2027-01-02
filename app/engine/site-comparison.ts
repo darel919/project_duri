@@ -50,6 +50,7 @@ export function setComparisonTint(
   root.traverse((node: any) => {
     if (!node?.isMesh || !node.material) return
     let cached = materialCache.get(node)
+    if (!cached && color === null) return
     if (!cached) {
       const original = node.material
       const tinted = Array.isArray(original)

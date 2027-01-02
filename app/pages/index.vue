@@ -105,9 +105,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { initSim } from '../engine/bridge'
-import type { SimBridge } from '../engine/bridge'
-import { createDefaultSave, loadSave, resetSaveStorage, writeSave } from '../engine/save'
-import type { SaveState } from '../engine/save'
+import type { SfxEvent, SimBridge } from '../engine/bridge'
+import { createDefaultSave, createSaveWriter, loadSave, resetSaveStorage } from '../engine/save'
+import type { RouteCursor, SaveState } from '../engine/save'
 import { createRenderer } from '../engine/renderer'
 import { loadBlock1Assets } from '../engine/assets'
 import { WorldSync } from '../engine/sync'
@@ -130,9 +130,9 @@ import type { HudView, MetaView } from '../components/GameHud.vue'
 import ShopModal from '../components/ShopModal.vue'
 import PauseModal from '../components/PauseModal.vue'
 import '../assets/css/hud.css'
-/* @ts-ignore */
 import spriteRaw from '../assets/icons/hud-sprite.svg?raw'
 
+const SIM_SAVE_DIRTY = 2
 const spriteSvg = ref<string>(typeof spriteRaw === 'string' ? spriteRaw : '')
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const debugRef = ref<HTMLElement | null>(null)
@@ -224,8 +224,8 @@ let lastFrameMs = 0
 let fpsEma = 60
 let rotateQuery: MediaQueryList | null = null
 let lastHpForHaptics: number | null = null
-let pendingSaveWrite: SaveState | null = null
-let saveWriteTimer: ReturnType<typeof setTimeout> | null = null
+let lastRouteCursor: RouteCursor | null = null
+let inputWasLocked = false
 let sprintHeld = false
 
 function buzz(ms: number): void {
@@ -236,11 +236,15 @@ function buzz(ms: number): void {
   }
 }
 
+function isInputLocked(): boolean {
+  return pauseOpen.value || !started.value || contextLost.value
+}
+
 function writeFlags(): void {
   if (!bridge) return
   let composed = 0
   if (inputMode.value === 'touch') composed |= 1
-  if (pauseOpen.value || !started.value || contextLost.value) composed |= 2
+  if (isInputLocked()) composed |= 2
   if (shopOpen.value) composed |= 4
   if (inputMode.value === 'kbm' && sprintHeld) composed |= 8
   if (rotateGuard.value) composed |= 16
@@ -279,38 +283,22 @@ function makeWriter(activeBridge: SimBridge): any {
   }
 }
 
-function queueSaveWrite(snapshot: SaveState): void {
-  if (candidateMode.value) {
-    pendingSaveWrite = null
-    return
-  }
-  pendingSaveWrite = { ...snapshot }
-  if (saveWriteTimer !== null) return
-  saveWriteTimer = setTimeout(() => {
-    saveWriteTimer = null
-    const pending = pendingSaveWrite
-    pendingSaveWrite = null
-    if (pending) writeSave(pending)
-  }, 0)
+function readSaveSnapshot(): SaveState | null {
+  if (!bridge || candidateMode.value) return null
+  return { ...saveState.value, routeCursor: bridge.getRouteCursor() ?? saveState.value.routeCursor }
 }
 
-function flushPendingSaveWrite(): void {
-  if (saveWriteTimer !== null) clearTimeout(saveWriteTimer)
-  saveWriteTimer = null
-  const pending = pendingSaveWrite
-  pendingSaveWrite = null
-  if (pending && !candidateMode.value) writeSave(pending)
-}
+const saveWriter = createSaveWriter(readSaveSnapshot)
 
-function cancelPendingSaveWrite(): void {
-  if (saveWriteTimer !== null) clearTimeout(saveWriteTimer)
-  saveWriteTimer = null
-  pendingSaveWrite = null
+function noteRouteCursor(routeCursor: RouteCursor): void {
+  const last = lastRouteCursor
+  if (last !== null && last.segmentIndex === routeCursor.segmentIndex && last.fraction === routeCursor.fraction) return
+  lastRouteCursor = routeCursor
+  saveWriter.schedule()
 }
 
 function persistSave(): void {
   if (!bridge) return
-  const routeCursor = bridge.getRouteCursor()
   saveState.value = {
     ...saveState.value,
     coinsBanked: hud.banked >>> 0,
@@ -318,9 +306,8 @@ function persistSave(): void {
     upgradesMask: meta.upgradesMask >>> 0,
     bountiesCleared: meta.bountiesCleared,
     bossDefeated: saveState.value.bossDefeated || hud.bossPhase === 99,
-    routeCursor: routeCursor ?? saveState.value.routeCursor,
   }
-  queueSaveWrite(saveState.value)
+  saveWriter.schedule()
 }
 
 function pollHud(): void {
@@ -354,13 +341,7 @@ function pollHud(): void {
   meta.secCompassDist = metaView.getFloat32(20, true)
 
   const routeCursor = bridge.getRouteCursor()
-  if (routeCursor && (
-    routeCursor.segmentIndex !== saveState.value.routeCursor.segmentIndex
-    || routeCursor.fraction !== saveState.value.routeCursor.fraction
-  )) {
-    saveState.value = { ...saveState.value, routeCursor }
-    queueSaveWrite(saveState.value)
-  }
+  if (routeCursor) noteRouteCursor(routeCursor)
 
   if (hud.bossPhase === 99 && !saveState.value.bossDefeated && !victoryDismissed.value) {
     victory.value = true
@@ -406,7 +387,10 @@ function pollHud(): void {
 
 function handleFlags(flags: number): void {
   if (!bridge) return
-  if ((flags & 2) !== 0) {
+  const inputLocked = isInputLocked()
+  const inputLockRose = inputLocked && !inputWasLocked
+  inputWasLocked = inputLocked
+  if (inputLockRose || (flags & SIM_SAVE_DIRTY) !== 0) {
     pollHud()
     persistSave()
   }
@@ -419,6 +403,14 @@ function handleFlags(flags: number): void {
   if (now - lastPollMs >= 100) {
     pollHud()
     lastPollMs = now
+  }
+}
+
+function playSfxEvent(event: SfxEvent): void {
+  try {
+    audioHandle?.play?.(event.id, event.x, event.y, event.z)
+  } catch {
+    return
   }
 }
 
@@ -512,7 +504,7 @@ function toggleAudio(): void {
   } catch {
     /* audio toggle unavailable */
   }
-  queueSaveWrite(saveState.value)
+  saveWriter.schedule()
 }
 
 function toggleGraphics(): void {
@@ -528,12 +520,12 @@ function toggleGraphics(): void {
   } catch {
     /* resize unavailable */
   }
-  queueSaveWrite(saveState.value)
+  saveWriter.schedule()
 }
 
 function resetAll(): void {
   if (!bridge) return
-  cancelPendingSaveWrite()
+  saveWriter.cancel()
   bridge.resetSave()
   if (candidateMode.value) {
     saveState.value = createDefaultSave()
@@ -542,6 +534,7 @@ function resetAll(): void {
     saveState.value = loadSave()
   }
   bridge.applySave(saveState.value)
+  lastRouteCursor = saveState.value.routeCursor
   try {
     rendererHandle?.setGraphicsMode?.(saveState.value.graphicsMode)
   } catch {
@@ -582,7 +575,7 @@ function onAnyPointerDown(event: PointerEvent): void {
 function onVisibilityChange(): void {
   if (document.visibilityState === 'hidden') {
     clearInput()
-    flushPendingSaveWrite()
+    saveWriter.flush()
   }
 }
 
@@ -643,6 +636,7 @@ async function boot(): Promise<void> {
       bridge = await initSim(RELEASE_SITE_WASM_URL)
     }
     bridge.applySave(saveState.value)
+    lastRouteCursor = saveState.value.routeCursor
     const canvas = canvasRef.value
     if (!canvas) throw new Error('Game canvas is missing.')
     const timingRecorder = debugTimingRecorder
@@ -783,13 +777,7 @@ async function boot(): Promise<void> {
           refreshSiteComparisonStatus()
           siteStatusPollMs = now
         }
-        bridge?.drainSfx?.((event: { id: number; x: number; y: number; z: number }) => {
-          try {
-            audioHandle?.play?.(event.id, event.x, event.y, event.z)
-          } catch {
-            /* sfx playback unavailable */
-          }
-        })
+        bridge?.drainSfx?.(playSfxEvent)
       },
       onTiming: timingRecorder ? (sample) => timingRecorder.recordFrame(sample) : undefined,
       applyDpr: (dpr: number) => {
@@ -862,7 +850,7 @@ onMounted(() => {
   rotateQuery.addEventListener('change', applyRotate)
   window.addEventListener('resize', onResize)
   window.addEventListener('pointerdown', onAnyPointerDown)
-  window.addEventListener('pagehide', flushPendingSaveWrite)
+  window.addEventListener('pagehide', saveWriter.flush)
   document.addEventListener('visibilitychange', onVisibilityChange)
   void boot()
 })
@@ -873,7 +861,7 @@ onUnmounted(() => {
   } catch {
     /* loop stop unavailable */
   }
-  flushPendingSaveWrite()
+  saveWriter.flush()
   try {
     pointerHandle?.destroy?.()
   } catch {
@@ -881,7 +869,7 @@ onUnmounted(() => {
   }
   window.removeEventListener('resize', onResize)
   window.removeEventListener('pointerdown', onAnyPointerDown)
-  window.removeEventListener('pagehide', flushPendingSaveWrite)
+  window.removeEventListener('pagehide', saveWriter.flush)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   if (rotateQuery) rotateQuery.removeEventListener('change', applyRotate)
   spatialWorldHandle?.dispose()
