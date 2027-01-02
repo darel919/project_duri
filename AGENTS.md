@@ -129,3 +129,8 @@ bun run generate
 - `tools/assets/encode_sfx.ps1` uses built-in WinRT `MediaTranscoder` to produce mono 48 kHz / 48 kbps AAC `.m4a` files without `ffmpeg`.
 - When adding external assets, record provenance in [ASSET_LICENSES.md](ASSET_LICENSES.md) and scrub corporate trademarks/gate codes prior to public release.
 - See [docs/ASSET_FOLLOWUPS.md](docs/ASSET_FOLLOWUPS.md) before starting asset or map tasks.
+
+## 8. Dependency & Tool Installs
+
+- The owner gives standing approval for dependency and tool installs in this project. Agents never ask for install approval and install what the work needs immediately.
+- This does not change memory or resource limits, or the rules for deleting data.
