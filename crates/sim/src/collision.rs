@@ -28,6 +28,31 @@ pub fn point_in_obb2d(position: [f32; 3], collider: &Obb2d) -> bool {
     local_x.abs() <= collider.hx && local_z.abs() <= collider.hz
 }
 
+pub(crate) fn obb2d_contains_xz(point: [f32; 2], collider: &Obb2d) -> bool {
+    let [local_x, local_z] = obb2d_local_xz(point, collider);
+    local_x.abs() <= collider.hx && local_z.abs() <= collider.hz
+}
+
+pub(crate) fn obb2d_nearest_xz(point: [f32; 2], collider: &Obb2d, margin: f32) -> [f32; 2] {
+    let (cos_y, sin_y) = normalized_rotation(collider.cos_y, collider.sin_y);
+    let [local_x, local_z] = obb2d_local_xz(point, collider);
+    let limit_x = (collider.hx - margin).max(0.0);
+    let limit_z = (collider.hz - margin).max(0.0);
+    let clamped_x = local_x.clamp(-limit_x, limit_x);
+    let clamped_z = local_z.clamp(-limit_z, limit_z);
+    [
+        collider.cx + cos_y * clamped_x + sin_y * clamped_z,
+        collider.cz - sin_y * clamped_x + cos_y * clamped_z,
+    ]
+}
+
+fn obb2d_local_xz(point: [f32; 2], collider: &Obb2d) -> [f32; 2] {
+    let (cos_y, sin_y) = normalized_rotation(collider.cos_y, collider.sin_y);
+    let dx = point[0] - collider.cx;
+    let dz = point[1] - collider.cz;
+    [cos_y * dx - sin_y * dz, sin_y * dx + cos_y * dz]
+}
+
 pub fn push_capsule_obb2d(
     position: [f32; 3],
     vel_y: f32,

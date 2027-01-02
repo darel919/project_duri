@@ -207,6 +207,9 @@ impl Sim {
     fn publish_hud(&mut self, safe: bool) {
         let pos = self.player.pos;
         let (secondary_id, secondary) = self.secondary_target();
+        let checkpoint = self
+            .carried_checkpoint(secondary_id, secondary)
+            .filter(|_| !safe);
         let armed = self.bell_armed();
         self.hud = HudDelta {
             coins_banked: self.economy.banked,
@@ -217,9 +220,10 @@ impl Sim {
             compass_rad: if safe {
                 0.0
             } else {
-                self.bearing(world::SPAWN_POS)
+                self.bearing(checkpoint.unwrap_or(world::SPAWN_POS))
             },
-            compass_dist: world::safe_distance(pos),
+            compass_dist: checkpoint
+                .map_or(world::safe_distance(pos), |target| distance(pos, target)),
             context_id: if self.player.dead > 0.0 {
                 0
             } else {
@@ -267,6 +271,18 @@ impl Sim {
     fn bearing(&self, target: [f32; 3]) -> f32 {
         let [x, _, z] = self.player.pos;
         angle_delta((x - target[0]).atan2(z - target[2]), self.player.camera_yaw)
+    }
+
+    fn carried_checkpoint(
+        &self,
+        secondary_id: u8,
+        secondary: Option<[f32; 3]>,
+    ) -> Option<[f32; 3]> {
+        if self.economy.carried > 0 && secondary_id >= ROUTE_GUIDE_ID_BASE {
+            secondary
+        } else {
+            None
+        }
     }
 
     fn secondary_target(&self) -> (u8, Option<[f32; 3]>) {

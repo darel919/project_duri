@@ -33,6 +33,10 @@ impl Itinerary {
         self.reached == CHECKPOINT_COUNT
     }
 
+    pub(crate) fn reached_since(self, previous: Self) -> bool {
+        self.reached > previous.reached
+    }
+
     pub(crate) fn next_checkpoint(self) -> Option<usize> {
         (!self.complete()).then_some(self.reached)
     }

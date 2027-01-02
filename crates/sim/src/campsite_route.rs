@@ -115,6 +115,10 @@ impl RouteProgress {
         self.segment_index
     }
 
+    pub(crate) fn walkable_segment_limit(self) -> usize {
+        (self.segment_index + 1).min(TOTAL_ROUTE_SEGMENT_COUNT - 1)
+    }
+
     pub(crate) fn next_target(self, position: [f32; 3]) -> Option<[f32; 2]> {
         let segment = *CAMPSITE_ROUTE_SEGMENTS.get(self.segment_index)?;
         let projection = projection_fraction(position[0], position[2], segment);
