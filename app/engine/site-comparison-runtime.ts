@@ -36,7 +36,9 @@ const candidateSourceColors: Readonly<Record<string, number>> = Object.freeze({
   district_site_roads: currentColor,
 })
 const currentSourceColors: Readonly<Record<string, number>> = Object.freeze({
-  district_site_roads: currentColor,
+  campsite_route_asphalt: currentColor,
+  campsite_route_concrete: currentColor,
+  osm_site_roads: currentColor,
 })
 
 function emptySpatialStatus(): SpatialWorldSnapshot {
@@ -115,6 +117,7 @@ export function createSiteComparisonRuntime(options: SiteComparisonRuntimeOption
       currentLoad = (async () => {
         try {
           const world = await options.loadWorld(RELEASE_SITE_WORLD_URL, true)
+          if (disposed) return
           if (!world) throw new Error('Current release GLB did not produce a scene')
           currentWorld = world
           options.scene.add(world)
@@ -143,13 +146,19 @@ export function createSiteComparisonRuntime(options: SiteComparisonRuntimeOption
     legacyLoad = (async () => {
       try {
         const world = await options.loadWorld(CANDIDATE_LEGACY_WORLD_URL, false)
+        if (disposed) return
         if (!world) throw new Error('Legacy GLB did not produce a scene')
         legacyWorld = world
         legacyStatus = 'Legacy view: historical Block 1 GLB.'
         options.scene.add(world)
       } catch {
-        legacyFallback = options.makeFallbackWorld()
-        options.scene.add(legacyFallback)
+        if (disposed) return
+        try {
+          legacyFallback = options.makeFallbackWorld()
+        } catch {
+          legacyFallback = null
+        }
+        if (legacyFallback) options.scene.add(legacyFallback)
         legacyStatus = legacyFallback
           ? 'Historical legacy GLB unavailable; showing a procedural fallback.'
           : 'Historical legacy GLB and procedural fallback are unavailable.'

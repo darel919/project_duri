@@ -9,6 +9,7 @@ const DETECT_RADIUS: f32 = 13.0;
 const GREED_DETECT_RADIUS: f32 = 17.0;
 const FTUE_CHASE_DISTANCE_MIN: f32 = 15.0;
 const FTUE_CHASE_DISTANCE_MAX: f32 = 40.0;
+const MAX_AMBIENT_ENGAGED: usize = 2;
 const CHASE_SPEED: f32 = 4.8;
 const BOSS_HELPER_CHASE_SPEED: f32 = 6.4;
 const MELEE_RANGE: f32 = 1.35;
@@ -436,6 +437,23 @@ impl MonkeySystem {
             position: self.monkeys[index].position,
             active: self.monkeys[index].active,
         });
+        let ambient_engaged = self
+            .monkeys
+            .iter()
+            .filter(|monkey| {
+                monkey.active
+                    && !matches!(monkey.kind, MonkeyKind::BossHelper)
+                    && matches!(
+                        monkey.state,
+                        MonkeyState::Alert
+                            | MonkeyState::Chase
+                            | MonkeyState::Melee
+                            | MonkeyState::BoundaryHalt
+                            | MonkeyState::AntiCheeseLob
+                    )
+            })
+            .count();
+        let mut ambient_chase_slots = MAX_AMBIENT_ENGAGED.saturating_sub(ambient_engaged);
         let local_player = safe_zone.local_position(input.player_position);
         let player_distance_from_safe_zone = (local_player[0].abs() - safe_zone.hx)
             .max(0.0)
@@ -502,6 +520,7 @@ impl MonkeySystem {
             if slot >= ROAMER_START && rehomed[slot - ROAMER_START] {
                 continue;
             }
+            let was_idle = monkey.state == MonkeyState::Idle;
             monkey.attack_cooldown = (monkey.attack_cooldown - dt).max(0.0);
             step_monkey(
                 monkey,
@@ -511,9 +530,16 @@ impl MonkeySystem {
                 safe_zone,
                 &snapshots,
                 opening_chase,
+                matches!(monkey.kind, MonkeyKind::BossHelper) || ambient_chase_slots > 0,
                 &mut resolve_movement,
                 &mut output,
             );
+            if was_idle
+                && monkey.state == MonkeyState::Alert
+                && !matches!(monkey.kind, MonkeyKind::BossHelper)
+            {
+                ambient_chase_slots = ambient_chase_slots.saturating_sub(1);
+            }
             if monkey.state == MonkeyState::AntiCheeseLob {
                 output.anti_cheese_warn = true;
             }
@@ -533,6 +559,7 @@ fn step_monkey(
     safe_zone: SafeZone2d,
     snapshots: &[MonkeySample; MAX_MONKEYS],
     opening_chase: OpeningChase,
+    ambient_chase_available: bool,
     resolve_movement: &mut impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],
     output: &mut MonkeyStepOutput,
 ) {
@@ -567,7 +594,8 @@ fn step_monkey(
                     OpeningChase::WaitingForDistance => false,
                     OpeningChase::Only(selected_slot) => slot == selected_slot,
                     OpeningChase::Unrestricted => true,
-                };
+                } && (matches!(monkey.kind, MonkeyKind::BossHelper)
+                    || ambient_chase_available);
                 if player_distance <= detect_radius && can_start_chase {
                     face(monkey, input.player_position);
                     monkey.state = MonkeyState::Alert;
@@ -1191,16 +1219,33 @@ mod tests {
         assert!(system.configure_bounty(0, [45.0, 0.0, 2.0], [45.0, 0.0, 2.0]));
         assert!(system.configure_roamer(0, [45.0, 0.0, 0.0]));
         assert!(system.configure_roamer(1, [45.0, 0.0, 3.0]));
-        let state = input([45.0, 0.0, 0.0]);
+        let state = input([50.0, 0.0, 0.0]);
 
         system.step(0.05, state, safe_zone());
 
         assert_eq!(system.monkeys()[0].state, MonkeyState::Alert);
         assert_eq!(system.monkeys()[ROAMER_START].state, MonkeyState::Alert);
-        assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Alert);
+        assert_eq!(system.monkeys()[ROAMER_START + 1].state, MonkeyState::Idle);
         assert!(system.opening_chase_released);
         assert!(system.clear_bounty(0));
         assert!(!system.monkeys()[0].active);
+    }
+
+    #[test]
+    fn ambient_engagement_limit_does_not_restrict_boss_helpers() {
+        let mut system = MonkeySystem::new(0);
+        system.monkeys[0].state = MonkeyState::Chase;
+        system.monkeys[1].state = MonkeyState::Chase;
+        system.monkeys[0].position = [45.0, 0.0, 0.0];
+        system.monkeys[1].position = [45.0, 0.0, 0.0];
+        system.configure_helpers([[45.0, 0.0, 0.0]; HELPER_COUNT], HELPER_COUNT as u8);
+        let state = input([50.0, 0.0, 0.0]);
+
+        system.step(0.05, state, safe_zone());
+
+        assert_eq!(system.monkeys()[0].state, MonkeyState::Chase);
+        assert_eq!(system.monkeys()[1].state, MonkeyState::Chase);
+        assert_eq!(system.monkeys()[HELPER_START].state, MonkeyState::Alert);
     }
 
     #[test]

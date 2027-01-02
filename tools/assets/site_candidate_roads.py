@@ -59,6 +59,7 @@ class RoadRenderEdge:
     width_m: float
     width_source: str
     road_class: str
+    surface: str
     centerline: tuple[Point2, ...]
     from_node: str
     to_node: str
@@ -84,6 +85,8 @@ class RoadRenderPlan:
     coordinate_frame: str
     nodes: tuple[RoadRenderNode, ...]
     edges: tuple[RoadRenderEdge, ...]
+    source_files: tuple[tuple[str, str], ...]
+    site_context_files: tuple[tuple[str, str], ...]
 
     @property
     def block1_triangles(self) -> tuple[Triangle2, ...]:
@@ -339,6 +342,9 @@ def normalize_edge(raw: object) -> dict:
         if triangle_area(normalized_triangle) > ROAD_TRIANGLE_AREA_EPSILON:
             triangles.append(normalized_triangle)
     road_class = raw.get("road_class", raw.get("highway", "unknown"))
+    surface = raw.get("surface", "unknown")
+    if not isinstance(surface, str) or not surface:
+        surface = "unknown"
     return {
         "id": identifier,
         "source_way": source_way,
@@ -346,6 +352,7 @@ def normalize_edge(raw: object) -> dict:
         "width_m": float(width_m),
         "width_source": width_source,
         "road_class": str(road_class),
+        "surface": surface,
         "centerline": centerline,
         "from_node": from_node,
         "to_node": to_node,
@@ -390,7 +397,14 @@ def normalize_node(raw: object) -> RoadRenderNode:
     )
 
 
-def source_road_records(compiled: dict | None = None) -> tuple[str, str, list[RoadRenderNode], list[dict]]:
+def source_road_records(compiled: dict | None = None) -> tuple[
+    str,
+    str,
+    list[RoadRenderNode],
+    list[dict],
+    tuple[tuple[str, str], ...],
+    tuple[tuple[str, str], ...],
+]:
     if compiled is None:
         compiled = compile_site_roads()
     if not isinstance(compiled, dict):
@@ -451,7 +465,24 @@ def source_road_records(compiled: dict | None = None) -> tuple[str, str, list[Ro
     frame = compiled.get("coordinate_frame", "three-y-up-x-east-z-south")
     if not isinstance(frame, str) or not frame:
         raise ValueError("compile_site_roads() returned an invalid coordinate frame")
-    return site_hash, frame, nodes, edges
+    source_files = normalize_source_files(compiled.get("source_files"), "source files")
+    site_context_files = normalize_source_files(compiled.get("site_context_files"), "site context files")
+    return site_hash, frame, nodes, edges, source_files, site_context_files
+
+
+def normalize_source_files(raw: object, label: str) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError(f"compile_site_roads() returned no {label}")
+    normalized = []
+    for source in raw:
+        if not isinstance(source, dict):
+            raise ValueError(f"compile_site_roads() returned an invalid {label} record")
+        path = source.get("path")
+        digest = source.get("sha256")
+        if not isinstance(path, str) or not path or not isinstance(digest, str) or not SITE_HASH_PATTERN.fullmatch(digest):
+            raise ValueError(f"compile_site_roads() returned an invalid {label} record")
+        normalized.append((path, digest))
+    return tuple(normalized)
 
 
 def bbox_overlaps(first: Triangle2, second: Triangle2) -> bool:
@@ -507,7 +538,7 @@ def union_edge_triangles(edges: list[dict]) -> list[tuple[dict, list[Triangle2],
 
 
 def compile_road_render_plan(compiled: dict | None = None) -> RoadRenderPlan:
-    site_hash, coordinate_frame, nodes, edges = source_road_records(compiled)
+    site_hash, coordinate_frame, nodes, edges, source_files, site_context_files = source_road_records(compiled)
     compiled: list[RoadRenderEdge] = []
     for raw_edge, union_triangles, overlap_clipped_area, overlap_clipped_count in union_edge_triangles(edges):
         block1_triangles: list[Triangle2] = []
@@ -523,6 +554,7 @@ def compile_road_render_plan(compiled: dict | None = None) -> RoadRenderPlan:
             width_m=raw_edge["width_m"],
             width_source=raw_edge["width_source"],
             road_class=raw_edge["road_class"],
+            surface=raw_edge["surface"],
             centerline=raw_edge["centerline"],
             from_node=raw_edge["from_node"],
             to_node=raw_edge["to_node"],
@@ -541,7 +573,7 @@ def compile_road_render_plan(compiled: dict | None = None) -> RoadRenderPlan:
             overlap_clipped_area_m2=overlap_clipped_area,
             overlap_clipped_triangle_count=overlap_clipped_count,
         ))
-    return RoadRenderPlan(site_hash, coordinate_frame, tuple(nodes), tuple(compiled))
+    return RoadRenderPlan(site_hash, coordinate_frame, tuple(nodes), tuple(compiled), source_files, site_context_files)
 
 
 def road_mesh(triangles: tuple[Triangle2, ...] | list[Triangle2], material: str) -> MeshData | None:
@@ -551,7 +583,13 @@ def road_mesh(triangles: tuple[Triangle2, ...] | list[Triangle2], material: str)
 
     from gltf_builder import MeshData
 
-    upward_triangles = [(triangle[0], triangle[2], triangle[1]) for triangle in triangles]
+    upward_triangles = [
+        (triangle[0], triangle[2], triangle[1])
+        for triangle in triangles
+        if len({(np.float32(point[0]), np.float32(point[1])) for point in triangle}) == 3
+    ]
+    if not upward_triangles:
+        return None
     positions = np.asarray(
         [(point[0], ROAD_SURFACE_Y, point[1]) for triangle in upward_triangles for point in triangle],
         dtype=np.float32,
@@ -610,6 +648,7 @@ def road_ledger_records(plan: RoadRenderPlan) -> tuple[list[dict], list[dict], l
             "source_way": edge.source_way,
             "source_range": list(edge.source_range) if edge.source_range is not None else None,
             "road_class": edge.road_class,
+            "surface": edge.surface,
             "owner": owners,
             "status": status,
             "reason": reason,

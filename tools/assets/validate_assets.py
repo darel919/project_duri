@@ -380,7 +380,7 @@ def inspect_glb(path: Path, allow_meshopt_decode: bool = True) -> dict:
             assert 0 <= ch["sampler"] < len(anim["samplers"])
 
     uv1_nodes = {}
-    for target_name in {spec["node"] for spec in WORLD_LIGHTMAPS.values()}:
+    for target_name in dict.fromkeys(spec["node"] for spec in WORLD_LIGHTMAPS.values()):
         target_indices = [index for index, node in enumerate(nodes) if node.get("name") == target_name]
         if not target_indices:
             continue

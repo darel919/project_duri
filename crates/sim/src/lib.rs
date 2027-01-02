@@ -5,8 +5,10 @@ mod campsite_route;
 mod candidate_site;
 pub mod collision;
 mod economy;
+mod itinerary;
 mod monkey;
 mod player;
+mod route_corridor;
 pub mod types;
 pub mod world;
 
@@ -17,12 +19,13 @@ use boss::{Boss, BossPhase};
 use cafe::Context;
 use campsite_route::RouteProgress;
 use economy::Economy;
+use itinerary::Itinerary;
 use monkey::{spawn_monkeys, MonkeyKind, MonkeyState, MonkeySystem};
 use player::{Player, Shot};
 use types::{
     distance, HudDelta, InputState, MetaDelta, PickupSlots, SfxEventRing, TransformSlots, STEP_DT,
 };
-use world::{BOSS_BELL, CAFE_COUNTER, COURT_CENTER};
+use world::{GroundRule, BOSS_BELL, CAFE_COUNTER, COURT_CENTER};
 
 const HUD_DIRTY: u32 = 1;
 const SAVE_DIRTY: u32 = 2;
@@ -35,6 +38,7 @@ struct Sim {
     hud: HudDelta,
     meta: MetaDelta,
     transforms: TransformSlots,
+    previous_transforms: TransformSlots,
     pickups: PickupSlots,
     audio: Audio,
     player: Player,
@@ -69,6 +73,7 @@ impl Sim {
             hud: HudDelta::default(),
             meta: MetaDelta::default(),
             transforms: TransformSlots::default(),
+            previous_transforms: TransformSlots::default(),
             pickups: PickupSlots::default(),
             audio: Audio::default(),
             player: Player::default(),
@@ -116,6 +121,7 @@ impl Sim {
             }
             self.accumulator = (self.accumulator - STEP_DT).max(0.0);
             let edges = std::mem::take(&mut self.pending_edges);
+            self.previous_transforms.slots = self.transforms.slots;
             flags |= self.tick(input, edges);
             self.input.look_dx = 0.0;
             self.input.look_dy = 0.0;
@@ -139,7 +145,15 @@ impl Sim {
             self.boss.phase,
             BossPhase::Idle | BossPhase::RetreatOne | BossPhase::RetreatTwo
         ) && (self.economy.total >= 300 || self.economy.bounties >= 3)
-            && self.route_progress.court_approach_reached()
+            && self.court_unlocked()
+    }
+
+    fn court_gate_closed(&self) -> bool {
+        self.boss.sealed() || (!self.court_unlocked() && !world::is_in_court(self.player.pos))
+    }
+
+    fn court_unlocked(&self) -> bool {
+        Itinerary::from_progress(self.route_progress).complete()
     }
 
     fn update_context(&mut self, safe: bool) {
@@ -177,7 +191,7 @@ impl Sim {
             edges |= 1;
         }
         self.move_player(input, edges);
-        self.route_progress.advance(self.player.pos);
+        let checkpoint_reached = self.advance_route();
         let safe = world::is_safe(self.player.pos);
         self.update_context(safe);
         let interact = edges & 8 != 0;
@@ -185,11 +199,11 @@ impl Sim {
         let mut dirty = self.combat(input, edges, safe);
         if safe {
             self.player.hp = (self.player.hp + 25.0 * STEP_DT).min(100.0);
-            if self.economy.bank(true) {
-                self.monkeys.release_opening_chase();
-                self.audio.emit(2, self.player.pos);
-                dirty |= SAVE_DIRTY;
-            }
+        }
+        if self.economy.bank(safe || checkpoint_reached) {
+            self.monkeys.release_opening_chase();
+            self.audio.emit(2, self.player.pos);
+            dirty |= SAVE_DIRTY;
         }
         self.publish(true);
         dirty
@@ -198,6 +212,12 @@ impl Sim {
             } else {
                 0
             }
+    }
+
+    fn advance_route(&mut self) -> bool {
+        let before = Itinerary::from_progress(self.route_progress);
+        self.route_progress.advance(self.player.pos);
+        Itinerary::from_progress(self.route_progress).reached_since(before)
     }
 
     fn collect_supplies(&mut self, interact: bool) {
@@ -216,17 +236,27 @@ impl Sim {
 
     fn move_player(&mut self, input: InputState, edges: u32) {
         let delta = self.player.controls(input, edges, self.economy.upgrades);
-        let (pos, grounded) = world::move_player_with_candidate_site(
+        let (pos, grounded) = world::move_player_with_rule(
             self.player.pos,
             delta,
-            self.boss.sealed(),
-            self.candidate_site,
+            self.court_gate_closed(),
+            self.ground_rule(),
         );
         self.player.moved(pos, grounded);
         self.footstep = (self.footstep - STEP_DT).max(0.0);
         if grounded && self.player.speed > 0.0 && self.footstep == 0.0 {
             self.audio.emit(1, pos);
             self.footstep = if self.player.skating { 0.2 } else { 0.44 };
+        }
+    }
+
+    fn ground_rule(&self) -> GroundRule {
+        if self.candidate_site {
+            GroundRule::CandidateSite
+        } else if !self.court_unlocked() {
+            GroundRule::CampWalkway(self.route_progress)
+        } else {
+            GroundRule::Legacy
         }
     }
 
@@ -338,6 +368,11 @@ pub extern "C" fn sim_step(dt_s: f32) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn sim_render_alpha() -> f32 {
+    SIM.with(|sim| (sim.borrow().accumulator / STEP_DT).clamp(0.0, 1.0))
+}
+
+#[no_mangle]
 pub extern "C" fn sim_buy_upgrade(bit: u8) -> u8 {
     SIM.with(|sim| {
         let mut sim = sim.borrow_mut();
@@ -428,6 +463,11 @@ pointer!(sim_input_ptr, InputState, input);
 pointer!(sim_hud_ptr, HudDelta, hud);
 pointer!(sim_meta_ptr, MetaDelta, meta);
 pointer!(sim_transforms_ptr, TransformSlots, transforms);
+pointer!(
+    sim_previous_transforms_ptr,
+    TransformSlots,
+    previous_transforms
+);
 pointer!(sim_pickups_ptr, PickupSlots, pickups);
 pointer!(sim_sfx_ptr, SfxEventRing, audio.ring);
 
@@ -442,6 +482,7 @@ mod tests {
 
     fn opening_alert() -> (Sim, usize, f32) {
         let mut sim = Sim::new(1);
+        unlock_camp_route(&mut sim);
         sim.input.move_y = 1.0;
         for _ in 0..600 {
             sim.frame(STEP_DT);
@@ -456,6 +497,12 @@ mod tests {
             }
         }
         panic!("opening route should alert a monkey");
+    }
+
+    fn unlock_camp_route(sim: &mut Sim) {
+        let complete_cursor = (crate::campsite_route::TOTAL_ROUTE_SEGMENT_COUNT as u16) << 8;
+        sim.route_progress = RouteProgress::from_packed_cursor(complete_cursor)
+            .expect("completed route cursor should be valid");
     }
 
     fn place_player_near_opening_pursuers(sim: &mut Sim) {
@@ -492,6 +539,37 @@ mod tests {
     }
 
     #[test]
+    fn previous_pose_is_the_state_before_the_latest_tick() {
+        let mut sim = Sim::new(1);
+        sim.publish(false);
+        sim.input.move_y = 1.0;
+        sim.frame(STEP_DT);
+        let before = sim.transforms.slots[0];
+        sim.frame(STEP_DT);
+        assert_eq!(sim.previous_transforms.slots[0], before);
+        assert_ne!(sim.transforms.slots[0], before);
+    }
+
+    #[test]
+    fn carried_coins_point_the_return_compass_at_the_next_checkpoint_while_locked() {
+        let mut sim = Sim::new(1);
+        let segment = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS[40];
+        sim.route_progress = RouteProgress::from_packed_cursor(40 << 8).unwrap();
+        sim.player.pos = [segment[0], 0.0, segment[1]];
+        sim.economy.carried = 10;
+        sim.publish(false);
+        let checkpoint = [segment[2], segment[3]];
+        let expected_distance =
+            types::distance(sim.player.pos, [checkpoint[0], 0.0, checkpoint[1]]);
+        assert!((sim.hud.compass_dist - expected_distance).abs() < 1e-3);
+        let expected_bearing = types::angle_delta(
+            (segment[0] - checkpoint[0]).atan2(segment[1] - checkpoint[1]),
+            sim.player.camera_yaw,
+        );
+        assert!((sim.hud.compass_rad - expected_bearing).abs() < 1e-4);
+    }
+
+    #[test]
     fn spawn_banks_and_heals_through_frame_entry() {
         let mut sim = Sim::new(9);
         sim.economy.carried = 25;
@@ -506,6 +584,7 @@ mod tests {
     #[test]
     fn first_bank_releases_opening_chase_limiter() {
         let mut sim = Sim::new(1);
+        unlock_camp_route(&mut sim);
         sim.economy.carried = 10;
         assert_eq!(sim.frame(STEP_DT) & SAVE_DIRTY, SAVE_DIRTY);
         assert_eq!(sim.economy.banked, 10);
@@ -520,6 +599,7 @@ mod tests {
         let mut sim = Sim::new(1);
         sim.apply_save(0, 1, 0, 0, 0);
         assert_eq!(sim.economy.total, 1);
+        unlock_camp_route(&mut sim);
 
         place_player_near_opening_pursuers(&mut sim);
         sim.frame(STEP_DT);
@@ -550,8 +630,8 @@ mod tests {
         assert!((restored_position[0] - resume_position[0]).abs() < 0.03);
         assert!((restored_position[2] - resume_position[2]).abs() < 0.03);
         assert_eq!(
-            sim.route_progress.stage(),
-            crate::campsite_route::RouteStage::Gate3
+            Itinerary::from_progress(sim.route_progress).next_checkpoint(),
+            Some(0)
         );
         assert!(!sim.bell_armed());
     }
@@ -571,6 +651,15 @@ mod tests {
     }
 
     #[test]
+    fn candidate_site_overrides_the_court_lock_corridor() {
+        let mut sim = Sim::new(0);
+        sim.candidate_site = true;
+        assert_eq!(sim.ground_rule(), GroundRule::CandidateSite);
+        sim.candidate_site = false;
+        assert!(matches!(sim.ground_rule(), GroundRule::CampWalkway(_)));
+    }
+
+    #[test]
     fn candidate_site_toggle_does_not_rewrite_ordered_route_progress() {
         let mut sim = Sim::new(0);
         let segment = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS[0];
@@ -583,13 +672,16 @@ mod tests {
     }
 
     #[test]
-    fn loaded_lifetime_bank_keeps_gate3_checkpoint_requirement() {
+    fn loaded_lifetime_bank_keeps_first_checkpoint_requirement() {
         let mut sim = Sim::new(1);
         sim.apply_save(0, 300, 0, 0, 0);
 
         assert_eq!(sim.economy.total, 300);
         assert!(!sim.bell_armed());
-        assert_eq!(sim.meta.secondary_compass_id, 4);
+        assert_eq!(
+            sim.meta.secondary_compass_id,
+            crate::itinerary::ROUTE_GUIDE_ID_BASE
+        );
     }
 
     #[test]
@@ -597,6 +689,7 @@ mod tests {
         let mut sim = Sim::new(1);
         sim.apply_save(0, 0, 0, 1, 0);
         assert_eq!(sim.economy.bounties, 1);
+        unlock_camp_route(&mut sim);
         assert!(sim
             .monkeys
             .configure_bounty(1, [21.5, 0.0, -10.5], [21.5, 0.0, -10.5]));
@@ -614,7 +707,10 @@ mod tests {
         sim.publish(false);
 
         assert!(!sim.bell_armed());
-        assert_eq!(sim.meta.secondary_compass_id, 4);
+        assert_eq!(
+            sim.meta.secondary_compass_id,
+            crate::itinerary::ROUTE_GUIDE_ID_BASE
+        );
         let position = sim.player.pos;
         sim.step_boss(true, 0, false, false, false);
         assert_eq!(sim.boss.phase, BossPhase::Idle);
@@ -622,30 +718,134 @@ mod tests {
     }
 
     #[test]
-    fn starter_pickup_is_reachable_and_banks_after_returning_to_cafe() {
+    fn route_locked_gate_blocks_outsiders_but_not_a_player_already_inside() {
         let mut sim = Sim::new(1);
-        sim.input.move_y = 1.0;
-        let mut pickup_distance = None;
-        for _ in 0..600 {
-            sim.frame(STEP_DT);
-            if sim.economy.carried != 0 {
-                pickup_distance = Some(world::safe_distance(sim.player.pos));
-                break;
-            }
-        }
-        let pickup_distance = pickup_distance.expect("starter pickup should be collected");
-        assert!((15.0..=40.0).contains(&pickup_distance));
-        assert_eq!(sim.economy.carried, 10);
+        sim.player.pos = COURT_CENTER;
+        assert!(!sim.court_gate_closed());
+        sim.player.pos = [
+            world::COURT_GATE_CENTER[0] - 2.0,
+            0.0,
+            world::COURT_GATE_CENTER[2],
+        ];
+        assert!(sim.court_gate_closed());
+    }
 
-        sim.input.look_dx = std::f32::consts::PI;
-        for _ in 0..600 {
-            sim.frame(STEP_DT);
-            if sim.economy.banked == 10 {
+    fn steer_toward(sim: &mut Sim, target: [f32; 2]) -> u32 {
+        let [x, _, z] = sim.player.pos;
+        let yaw = (x - target[0]).atan2(z - target[1]);
+        sim.player.camera_yaw = yaw;
+        sim.player.yaw = yaw;
+        sim.input.move_y = 1.0;
+        sim.frame(STEP_DT)
+    }
+
+    fn planar_distance(position: [f32; 3], target: [f32; 2]) -> f32 {
+        (position[0] - target[0]).hypot(position[2] - target[1])
+    }
+
+    fn walk_toward(
+        sim: &mut Sim,
+        frames: usize,
+        target: impl Fn(&Sim) -> Option<[f32; 2]>,
+        done: impl Fn(&Sim) -> bool,
+    ) -> bool {
+        for _ in 0..frames {
+            if done(sim) {
+                return true;
+            }
+            let Some(point) = target(sim) else {
+                return false;
+            };
+            steer_toward(sim, point);
+        }
+        done(sim)
+    }
+
+    #[test]
+    fn camp_pass_reaches_every_fixed_pickup_and_the_cafe_is_reachable_after_the_route() {
+        let mut sim = Sim::new(1);
+        sim.publish(false);
+        let pickups: Vec<[f32; 3]> = sim.pickups.slots[..24]
+            .iter()
+            .map(|slot| [slot[0], slot[1], slot[2]])
+            .collect();
+        let pass_value: u32 = sim.pickups.slots[..24]
+            .iter()
+            .map(|slot| if slot[3] == 2.0 { 25 } else { 10 })
+            .sum();
+        assert!(pass_value >= 300 + 30, "one pass yields {pass_value} coins");
+        let mut reached = [false; 24];
+        let mut first_pickup = None;
+        let mut checkpoint_banks = 0;
+        for frame in 0..120_000 {
+            if sim.court_unlocked() {
                 break;
             }
+            let Some(target) = sim.route_progress.next_target(sim.player.pos) else {
+                break;
+            };
+            let itinerary_before = Itinerary::from_progress(sim.route_progress);
+            let banked_before = sim.economy.banked;
+            let flags = steer_toward(&mut sim, target);
+            if Itinerary::from_progress(sim.route_progress).reached_since(itinerary_before) {
+                assert!(!world::is_safe(sim.player.pos));
+                assert_eq!(sim.economy.carried, 0, "checkpoint left coins carried");
+                if sim.economy.banked > banked_before {
+                    assert_ne!(flags & SAVE_DIRTY, 0, "checkpoint bank did not save");
+                    checkpoint_banks += 1;
+                }
+            }
+            if first_pickup.is_none() && sim.economy.carried != 0 {
+                first_pickup = Some((frame, world::safe_distance(sim.player.pos)));
+            }
+            for (index, pickup) in pickups.iter().enumerate() {
+                reached[index] |= types::distance(sim.player.pos, *pickup) <= economy::PICKUP_REACH;
+            }
         }
-        assert_eq!((sim.economy.carried, sim.economy.banked), (0, 10));
-        assert!(world::is_safe(sim.player.pos));
+        assert!(sim.court_unlocked(), "route walk stalled");
+        assert!(checkpoint_banks > 0, "no checkpoint banked carried coins");
+        let (first_frame, first_safe_distance) = first_pickup.expect("no pickup was collected");
+        assert!(first_frame <= 900);
+        assert!((15.0..=40.0).contains(&first_safe_distance));
+        let unreached: Vec<usize> = (0..24).filter(|index| !reached[*index]).collect();
+        assert!(unreached.is_empty(), "unreachable pickups {unreached:?}");
+
+        assert!(walk_toward(
+            &mut sim,
+            3600,
+            |_| Some([0.0, 0.0]),
+            |sim| world::is_safe(sim.player.pos),
+        ));
+    }
+
+    #[test]
+    fn checkpoint_restored_from_save_does_not_bank_again_on_reentry() {
+        let mut sim = Sim::new(1);
+        let checkpoint = crate::itinerary::CHECKPOINT_SEGMENTS[0];
+        let route = crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS;
+        let vertex = [route[checkpoint][0], route[checkpoint][1]];
+        let previous = route[checkpoint - 1];
+        let before_vertex = [
+            (previous[0] + previous[2]) * 0.5,
+            (previous[1] + previous[3]) * 0.5,
+        ];
+        sim.apply_save(0, 0, ((checkpoint as u32) << 8) << 6, 0, 0);
+        sim.economy.carried = 25;
+
+        assert!(walk_toward(
+            &mut sim,
+            1800,
+            |_| Some(before_vertex),
+            |sim| planar_distance(sim.player.pos, before_vertex) < 0.5,
+        ));
+        assert!(walk_toward(
+            &mut sim,
+            1800,
+            |_| Some(vertex),
+            |sim| planar_distance(sim.player.pos, vertex) < 0.5,
+        ));
+        assert_eq!(sim.economy.banked, 0);
+        assert!(sim.economy.carried >= 25);
     }
 
     #[test]
@@ -683,6 +883,7 @@ mod tests {
     #[test]
     fn unupgraded_sprint_outpaces_an_ordinary_chase_and_returns_to_the_cafe() {
         let mut sim = Sim::new(1);
+        unlock_camp_route(&mut sim);
         let outward = player::heading(world::SPAWN_YAW);
         let return_distance = 40.0;
         let route_radius = return_distance + world::CAFE_SAFE_ZONE.hz;

@@ -71,8 +71,9 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   let stickId: number | null = null
   let stickOriginX = 0
   let stickOriginY = 0
-  let nubAppliedX = 0
-  let nubAppliedY = 0
+  let stickRadius = 60
+  let nubBaseX = 0
+  let nubBaseY = 0
   let mouseToolId: number | null = null
 
   const lookPointers = new Map<number, { x: number; y: number }>()
@@ -92,8 +93,6 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   }
 
   const resetNub = (): void => {
-    nubAppliedX = 0
-    nubAppliedY = 0
     if (nub) {
       try {
         nub.style.transform = 'translate3d(0px, 0px, 0px)'
@@ -103,19 +102,20 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     }
   }
 
+  const measureStick = (): void => {
+    stickRadius = ringRadius()
+    if (!nub) return
+    const rect = nub.getBoundingClientRect()
+    const width = rect.width || nub.clientWidth || 0
+    const height = rect.height || nub.clientHeight || 0
+    nubBaseX = rect.left + width / 2
+    nubBaseY = rect.top + height / 2
+  }
+
   const layoutNub = (clientX: number, clientY: number): void => {
     if (!nub) return
     try {
-      const rect = nub.getBoundingClientRect()
-      const width = rect.width || nub.clientWidth || 0
-      const height = rect.height || nub.clientHeight || 0
-      const baseCx = rect.left + width / 2 - nubAppliedX
-      const baseCy = rect.top + height / 2 - nubAppliedY
-      const tx = clientX - baseCx
-      const ty = clientY - baseCy
-      nubAppliedX = tx
-      nubAppliedY = ty
-      nub.style.transform = `translate3d(${tx}px, ${ty}px, 0px)`
+      nub.style.transform = `translate3d(${clientX - nubBaseX}px, ${clientY - nubBaseY}px, 0px)`
     } catch {
       /* ignore */
     }
@@ -276,6 +276,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
     stickOriginY = event.clientY
     tryCapture(stickZone, event.pointerId)
     resetNub()
+    measureStick()
     layoutRing(event.clientX, event.clientY)
     layoutNub(event.clientX, event.clientY)
   }
@@ -299,7 +300,7 @@ export function createPointerController(opts: PointerControllerOptions): Pointer
   const onPointerMove = (event: PointerEvent): void => {
     if (stickId !== null && event.pointerId === stickId) {
       fireFirstMove()
-      const radius = ringRadius()
+      const radius = stickRadius
       const dx = event.clientX - stickOriginX
       const dy = event.clientY - stickOriginY
       const len = Math.hypot(dx, dy)

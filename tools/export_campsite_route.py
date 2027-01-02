@@ -26,7 +26,6 @@ GATE3_WAYPOINT_FEATURE_ID = "gate-3-entrance-reference"
 COURT_PLUS_CODE_FEATURE_ID = "basketball-court-plus-code-centre"
 COURT_PITCH_FEATURE_ID = "osm-basketball-pitch-887556859"
 CAMPSITE_ROUTE_HALF_WIDTH_METERS = 2.0
-CAMPSITE_ROUTE_BOUNDS_PADDING_METERS = 0.01
 MAX_ENDPOINT_SNAP_METERS = 10.0
 MAX_COURT_APPROACH_SNAP_METERS = 25.0
 MAX_ROUTE_TO_OSM_CENTERLINE_METERS = 5.0
@@ -251,9 +250,7 @@ def render_module(
         for first, second in zip(points, points[1:])
     ]
     candidate_segments = []
-    candidate_segment_bounds = []
     candidate_triangles = []
-    candidate_triangle_bounds = []
     candidate_edge_segment_ranges = []
     candidate_edge_triangle_ranges = []
     candidate_edge_source_ways = []
@@ -305,15 +302,6 @@ def render_module(
             first_width = float(width_samples[segment_index])
             second_width = float(width_samples[segment_index + 1])
             candidate_segments.append((first_x, first_z, second_x, second_z, first_width, second_width))
-            padding = max(first_width, second_width) * 0.5 + CAMPSITE_ROUTE_BOUNDS_PADDING_METERS
-            candidate_segment_bounds.append(
-                (
-                    min(first_x, second_x) - padding,
-                    min(first_z, second_z) - padding,
-                    max(first_x, second_x) + padding,
-                    max(first_z, second_z) + padding,
-                )
-            )
         runtime_triangles = (
             render_edge.block1_triangles + render_edge.district_triangles
             if render_edge.walkable
@@ -324,14 +312,6 @@ def render_module(
                 raise ValueError(f"site road edge {edge['id']} has an invalid triangle")
             points_2d = [tuple(float(value) for value in point) for point in triangle]
             candidate_triangles.append(tuple(value for point in points_2d for value in point))
-            candidate_triangle_bounds.append(
-                (
-                    min(point[0] for point in points_2d) - CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                    min(point[1] for point in points_2d) - CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                    max(point[0] for point in points_2d) + CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                    max(point[1] for point in points_2d) + CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                )
-            )
         candidate_edge_segment_ranges.append((edge_segment_start, len(candidate_segments)))
         candidate_edge_triangle_ranges.append((edge_triangle_start, len(candidate_triangles)))
         candidate_edge_source_ways.append(int(edge["source_way"]))
@@ -402,19 +382,6 @@ def render_module(
         f"{rust_number(second[0])}, {rust_number(second[1])}],"
         for first, second in segment_pairs
     )
-    lines.append("];")
-    lines.append(
-        f"pub(crate) const CAMPSITE_ROUTE_SEGMENT_BOUNDS: [[f32; 4]; {len(segment_pairs)}] = ["
-    )
-    padding = CAMPSITE_ROUTE_HALF_WIDTH_METERS + CAMPSITE_ROUTE_BOUNDS_PADDING_METERS
-    for first, second in segment_pairs:
-        bounds = (
-            min(first[0], second[0]) - padding,
-            min(first[1], second[1]) - padding,
-            max(first[0], second[0]) + padding,
-            max(first[1], second[1]) + padding,
-        )
-        lines.append(f"    [{', '.join(rust_number(value) for value in bounds)}],")
     lines.extend(
         [
             "];",
@@ -429,7 +396,6 @@ def render_module(
         [
             f"pub(crate) static SITE_HASH_HEX: [u8; 64] = *b\"{site_roads['site_hash']}\";",
             f"pub(crate) const CANDIDATE_ROAD_EDGE_COUNT: usize = {len(candidate_edge_source_ways)};",
-            f"pub(crate) const CANDIDATE_ROAD_SEGMENT_COUNT: usize = {len(candidate_segments)};",
             f"pub(crate) const CANDIDATE_ROAD_TRIANGLE_COUNT: usize = {len(candidate_triangles)};",
             f"pub(crate) const CANDIDATE_ROAD_EDGE_SEGMENT_RANGES: [[u32; 2]; {len(candidate_edge_segment_ranges)}] = [",
         ]
@@ -560,34 +526,10 @@ def render_module(
     lines.extend(f"    {rust_f32_number(width)}," for _, _, width in candidate_width_transitions)
     lines.append("];")
     lines.append(
-        f"pub(crate) const CANDIDATE_ROAD_SEGMENT_BOUNDS: [[f32; 4]; {len(candidate_segment_bounds)}] = ["
-    )
-    lines.extend(
-        "    [" + ", ".join(rust_f32_number(value) for value in bounds) + "],"
-        for bounds in candidate_segment_bounds
-    )
-    lines.append("];")
-    lines.append(
         f"pub(crate) const CANDIDATE_ROAD_BOUNDARIES: [[f32; 4]; {len(candidate_road_boundaries)}] = ["
     )
     lines.extend(
         "    [" + ", ".join(rust_f32_number(value) for value in segment) + "],"
-        for segment in candidate_road_boundaries
-    )
-    lines.append("];")
-    lines.append(
-        f"pub(crate) const CANDIDATE_ROAD_BOUNDARY_BOUNDS: [[f32; 4]; {len(candidate_road_boundaries)}] = ["
-    )
-    lines.extend(
-        "    [" + ", ".join(
-            rust_f32_number(value)
-            for value in (
-                min(segment[0], segment[2]) - CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                min(segment[1], segment[3]) - CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                max(segment[0], segment[2]) + CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-                max(segment[1], segment[3]) + CAMPSITE_ROUTE_BOUNDS_PADDING_METERS,
-            )
-        ) + "],"
         for segment in candidate_road_boundaries
     )
     lines.append("];")
@@ -613,14 +555,6 @@ def render_module(
     lines.extend(
         "    [" + ", ".join(rust_f32_number(value) for value in triangle) + "],"
         for triangle in candidate_triangles
-    )
-    lines.append("];")
-    lines.append(
-        f"pub(crate) const CANDIDATE_ROAD_TRIANGLE_BOUNDS: [[f32; 4]; {len(candidate_triangle_bounds)}] = ["
-    )
-    lines.extend(
-        "    [" + ", ".join(rust_f32_number(value) for value in bounds) + "],"
-        for bounds in candidate_triangle_bounds
     )
     lines.extend(["];", ""])
     return "\n".join(lines)

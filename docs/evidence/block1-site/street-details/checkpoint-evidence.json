@@ -1,0 +1,2230 @@
+{
+  "metadata": {
+    "coordinate_frame": "local metres: x east, z south from origin WGS84 lat 1.251290 lon 101.203248 (tools/geo_to_local.py)",
+    "source": "OpenStreetMap contributors via Overpass API, ODbL-1.0",
+    "osm_base_timestamps": {
+      "overpass-route-box.json": "2027-01-02T14:15:33Z",
+      "overpass-park-and-court-geometry.json": "2027-01-02T14:16:36Z",
+      "overpass-tanks-parks-fences.json": "2027-01-02T14:16:36Z",
+      "overpass-alt-name-search.json": "2027-01-02T14:16:36Z",
+      "overpass-duri-name-search.json": "2027-01-02T14:15:33Z"
+    },
+    "note": "Contributor-mapped geometry and tags, not survey data. Missing features are not evidence of absence."
+  },
+  "checkpoints": [
+    {
+      "checkpoint": 0,
+      "name": "Kerinci Complex entrance",
+      "route_vertex_index": 29,
+      "local_m": [
+        158.148,
+        -312.042
+      ],
+      "runtime_local_m": [
+        158.148,
+        -312.042
+      ],
+      "wgs84": [
+        1.254111999,
+        101.204669004
+      ],
+      "route_bend_deg": 0.32,
+      "features_within_150m_by_category": {
+        "landuse": 2,
+        "highway": 18,
+        "building": 12,
+        "barrier": 1
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Kompleks Kerinci",
+          "osm_type": "way",
+          "osm_id": 207170753,
+          "distance_m": 4.66,
+          "inside": false
+        },
+        {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 38.98,
+          "inside": false
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 883709042,
+          "distance_m": 150.98,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 38.98,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 1447272948,
+          "distance_m": 35.93,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8430581707,
+          "distance_m": 490.03,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "residential",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 206964790,
+          "distance_m": 0.02,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "pitch",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890142583,
+          "distance_m": 213.99,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 1084.95,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 201856202,
+          "distance_m": 798.06,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 168.09,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1169.91,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 510.84,
+          "inside": false
+        }
+      },
+      "name_pattern": "Kerinci",
+      "name_pattern_matches": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Kompleks Kerinci",
+          "osm_type": "way",
+          "osm_id": 207170753
+        }
+      ]
+    },
+    {
+      "checkpoint": 1,
+      "name": "Gate 3",
+      "route_vertex_index": 94,
+      "local_m": [
+        -1065.409,
+        -1228.486
+      ],
+      "runtime_local_m": [
+        -1065.409,
+        -1228.486
+      ],
+      "wgs84": [
+        1.262399999,
+        101.193675001
+      ],
+      "route_bend_deg": -180.0,
+      "features_within_150m_by_category": {
+        "landuse": 3,
+        "highway": 25,
+        "barrier": 2,
+        "amenity": 1
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814870022,
+          "distance_m": 0.03,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814905571,
+          "distance_m": 8.67,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 814870027,
+          "distance_m": 8.79,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 814870026,
+          "distance_m": 12.45,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Aman",
+          "osm_type": "way",
+          "osm_id": 812392769,
+          "distance_m": 37.59,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Seroja",
+          "osm_type": "way",
+          "osm_id": 173255884,
+          "distance_m": 45.45,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Melur",
+          "osm_type": "way",
+          "osm_id": 173255879,
+          "distance_m": 57.22,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 1328727478,
+          "distance_m": 70.69,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "living_street",
+          "name": "Gang Cempaka",
+          "osm_type": "way",
+          "osm_id": 173258424,
+          "distance_m": 104.61,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Aman",
+          "osm_type": "way",
+          "osm_id": 812751927,
+          "distance_m": 111.04,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Aman",
+          "osm_type": "way",
+          "osm_id": 812751928,
+          "distance_m": 111.04,
+          "inside": false
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890620878,
+          "distance_m": 88.49,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "lift_gate",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8199155166,
+          "distance_m": 0.83,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "school",
+          "name": "MDA AL AMIN",
+          "osm_type": "way",
+          "osm_id": 751221732,
+          "distance_m": 821.07,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8443410312,
+          "distance_m": 1446.25,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814870022,
+          "distance_m": 0.03,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "playground",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890620874,
+          "distance_m": 253.91,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 1961.23,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 1120010862,
+          "distance_m": 645.05,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 1518.61,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1169.49,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 1609.34,
+          "inside": false
+        }
+      },
+      "name_pattern": "Gate 3",
+      "name_pattern_matches": [
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814870022
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814905571
+        }
+      ]
+    },
+    {
+      "checkpoint": 2,
+      "name": "Gate 3 Main Road turn",
+      "route_vertex_index": 98,
+      "local_m": [
+        -1022.895,
+        -1222.183
+      ],
+      "runtime_local_m": [
+        -1022.895,
+        -1222.183
+      ],
+      "wgs84": [
+        1.262342997,
+        101.194057001
+      ],
+      "route_bend_deg": -4.79,
+      "features_within_150m_by_category": {
+        "landuse": 3,
+        "highway": 25,
+        "barrier": 2,
+        "amenity": 1
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814870022,
+          "distance_m": 37.63,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814905571,
+          "distance_m": 39.06,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Aman",
+          "osm_type": "way",
+          "osm_id": 812392769,
+          "distance_m": 44.2,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Seroja",
+          "osm_type": "way",
+          "osm_id": 173255884,
+          "distance_m": 45.66,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Melur",
+          "osm_type": "way",
+          "osm_id": 173255879,
+          "distance_m": 47.26,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 814870027,
+          "distance_m": 51.73,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 814870026,
+          "distance_m": 52.85,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 1328727478,
+          "distance_m": 113.37,
+          "inside": false
+        },
+        {
+          "category": "highway",
+          "subtype": "living_street",
+          "name": "Gang Cempaka",
+          "osm_type": "way",
+          "osm_id": 173258424,
+          "distance_m": 142.76,
+          "inside": false
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890620878,
+          "distance_m": 59.51,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "lift_gate",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8199155166,
+          "distance_m": 43.81,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "school",
+          "name": "MDA AL AMIN",
+          "osm_type": "way",
+          "osm_id": 751221732,
+          "distance_m": 817.75,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8443410312,
+          "distance_m": 1420.11,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 814870023,
+          "distance_m": 0.04,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "playground",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890620874,
+          "distance_m": 215.54,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 1941.29,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 1120010862,
+          "distance_m": 604.83,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 1483.49,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1161.02,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 1580.54,
+          "inside": false
+        }
+      },
+      "name_pattern": "Rangau|Gate 3",
+      "name_pattern_matches": [
+        {
+          "category": "highway",
+          "subtype": "primary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 661388669
+        },
+        {
+          "category": "highway",
+          "subtype": "primary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 661388670
+        },
+        {
+          "category": "highway",
+          "subtype": "primary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 667499767
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814870022
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 814870026
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 814870027
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Gate 3 PT CPI",
+          "osm_type": "way",
+          "osm_id": 814905571
+        },
+        {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 1328727478
+        },
+        {
+          "category": "highway",
+          "subtype": "primary",
+          "name": "Jalan Rangau",
+          "osm_type": "way",
+          "osm_id": 1552770303
+        }
+      ]
+    },
+    {
+      "checkpoint": 3,
+      "name": "Sibayak Complex",
+      "route_vertex_index": 108,
+      "local_m": [
+        -592.858,
+        -1111.056
+      ],
+      "runtime_local_m": [
+        -592.858,
+        -1111.056
+      ],
+      "wgs84": [
+        1.261338003,
+        101.197921004
+      ],
+      "route_bend_deg": 0.49,
+      "features_within_150m_by_category": {
+        "landuse": 1,
+        "highway": 9,
+        "barrier": 1
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 125.57,
+          "inside": false
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890620878,
+          "distance_m": 386.94,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 125.57,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "school",
+          "name": "MDA AL AMIN",
+          "osm_type": "way",
+          "osm_id": 751221732,
+          "distance_m": 867.24,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8443410312,
+          "distance_m": 1164.61,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "tertiary",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 173255886,
+          "distance_m": 0.01,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "playground",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 890620874,
+          "distance_m": 237.02,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 1738.69,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 1120010862,
+          "distance_m": 207.68,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 1119.02,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1120.04,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 1288.09,
+          "inside": false
+        }
+      },
+      "name_pattern": "Sibayak",
+      "name_pattern_matches": []
+    },
+    {
+      "checkpoint": 4,
+      "name": "Tangki Putih",
+      "route_vertex_index": 120,
+      "local_m": [
+        66.108,
+        -913.016
+      ],
+      "runtime_local_m": [
+        66.108,
+        -913.016
+      ],
+      "wgs84": [
+        1.259546998,
+        101.203841999
+      ],
+      "route_bend_deg": 10.11,
+      "features_within_150m_by_category": {
+        "landuse": 1,
+        "highway": 2
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 883709042,
+          "distance_m": 719.46,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 388.42,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 1447272988,
+          "distance_m": 587.38,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8430581707,
+          "distance_m": 954.74,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "residential",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 459521553,
+          "distance_m": 0.01,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "playground",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 887816532,
+          "distance_m": 201.93,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 1600.14,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 201856202,
+          "distance_m": 221.81,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 723.43,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1352.32,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 1036.15,
+          "inside": false
+        }
+      },
+      "name_pattern": "Tangki",
+      "name_pattern_matches": []
+    },
+    {
+      "checkpoint": 5,
+      "name": "Taman Kolaborasi",
+      "route_vertex_index": 145,
+      "local_m": [
+        -46.743,
+        -561.609
+      ],
+      "runtime_local_m": [
+        -46.743,
+        -561.609
+      ],
+      "wgs84": [
+        1.256368996,
+        101.202828001
+      ],
+      "route_bend_deg": -6.99,
+      "features_within_150m_by_category": {
+        "landuse": 2,
+        "highway": 13,
+        "barrier": 1,
+        "leisure": 1
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Kompleks Kerinci",
+          "osm_type": "way",
+          "osm_id": 207170753,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 116.5,
+          "inside": false
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Kompleks Kerinci",
+          "osm_type": "way",
+          "osm_id": 207170753,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 883709042,
+          "distance_m": 382.64,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 116.5,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 1447272947,
+          "distance_m": 356.22,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8430581707,
+          "distance_m": 585.66,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "residential",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 206964790,
+          "distance_m": 0.02,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Kompleks Kerinci",
+          "osm_type": "way",
+          "osm_id": 207170753,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "playground",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 887816532,
+          "distance_m": 127.61,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 1231.11,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 201856202,
+          "distance_m": 579.8,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 382.23,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1062.81,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 670.51,
+          "inside": false
+        }
+      },
+      "name_pattern": "Kolaborasi",
+      "name_pattern_matches": [
+        {
+          "category": "leisure",
+          "subtype": "park",
+          "name": "Taman Kolaborasi",
+          "osm_type": "way",
+          "osm_id": 881891845
+        }
+      ]
+    },
+    {
+      "checkpoint": 6,
+      "name": "Merapi Complex court (route end)",
+      "route_vertex_index": 181,
+      "local_m": [
+        147.909,
+        -54.513
+      ],
+      "runtime_local_m": [
+        147.909,
+        -54.513
+      ],
+      "wgs84": [
+        1.251782997,
+        101.204577004
+      ],
+      "route_bend_deg": null,
+      "features_within_150m_by_category": {
+        "landuse": 1,
+        "highway": 17,
+        "leisure": 4,
+        "building": 2,
+        "amenity": 3
+      },
+      "named_features_within_150m": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        {
+          "category": "amenity",
+          "subtype": "cafe",
+          "name": "Rock'an Cafe",
+          "osm_type": "way",
+          "osm_id": 173664276,
+          "distance_m": 145.35,
+          "inside": false
+        }
+      ],
+      "containing_features": [
+        {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        }
+      ],
+      "nearest_by_category": {
+        "amenity": {
+          "category": "amenity",
+          "subtype": "motorcycle_parking",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 887556858,
+          "distance_m": 134.76,
+          "inside": false
+        },
+        "barrier": {
+          "category": "barrier",
+          "subtype": "fence",
+          "name": "Duri Golf Course",
+          "osm_type": "way",
+          "osm_id": 306143197,
+          "distance_m": 165.85,
+          "inside": false
+        },
+        "building": {
+          "category": "building",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 906167485,
+          "distance_m": 116.78,
+          "inside": false
+        },
+        "entrance": {
+          "category": "entrance",
+          "subtype": "yes",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8430581707,
+          "distance_m": 373.47,
+          "inside": false
+        },
+        "highway": {
+          "category": "highway",
+          "subtype": "residential",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 171586557,
+          "distance_m": 0.03,
+          "inside": false
+        },
+        "landuse": {
+          "category": "landuse",
+          "subtype": "residential",
+          "name": "Perumahan Pertamina Hulu Rokan",
+          "osm_type": "way",
+          "osm_id": 1362146526,
+          "distance_m": 0.0,
+          "inside": true
+        },
+        "leisure": {
+          "category": "leisure",
+          "subtype": "pitch",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 887556859,
+          "distance_m": 17.84,
+          "inside": false
+        },
+        "man_made": {
+          "category": "man_made",
+          "subtype": "storage_tank",
+          "name": null,
+          "osm_type": "node",
+          "osm_id": 8254413296,
+          "distance_m": 868.04,
+          "inside": false
+        },
+        "natural": {
+          "category": "natural",
+          "subtype": "water",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 201856202,
+          "distance_m": 1052.49,
+          "inside": false
+        },
+        "other": {
+          "category": "other",
+          "subtype": "named",
+          "name": "Swalayan PHR",
+          "osm_type": "node",
+          "osm_id": 1844168164,
+          "distance_m": 171.58,
+          "inside": false
+        },
+        "place": {
+          "category": "place",
+          "subtype": "village",
+          "name": "Pematang Pudu",
+          "osm_type": "node",
+          "osm_id": 12237223535,
+          "distance_m": 1132.62,
+          "inside": false
+        },
+        "tourism": {
+          "category": "tourism",
+          "subtype": "apartment",
+          "name": null,
+          "osm_type": "way",
+          "osm_id": 888708330,
+          "distance_m": 328.41,
+          "inside": false
+        }
+      },
+      "name_pattern": "Merapi",
+      "name_pattern_matches": []
+    }
+  ],
+  "gate3_junctions_within_150m": [
+    {
+      "local_m": [
+        -1025.388,
+        -1269.377
+      ],
+      "ways": [
+        {
+          "osm_id": 173255879,
+          "name": "Jalan Melur",
+          "highway": "tertiary",
+          "surface": null
+        },
+        {
+          "osm_id": 173255884,
+          "name": "Jalan Seroja",
+          "highway": "tertiary",
+          "surface": null
+        }
+      ],
+      "distance_from_gate3_m": 57.22,
+      "distance_from_gate3_turn_m": 47.26
+    },
+    {
+      "local_m": [
+        -941.629,
+        -1203.563
+      ],
+      "ways": [
+        {
+          "osm_id": 173255886,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 661504644,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 890620875,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 890620876,
+          "name": null,
+          "highway": "unclassified",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 126.26,
+      "distance_from_gate3_turn_m": 83.37
+    },
+    {
+      "local_m": [
+        -915.241,
+        -1304.219
+      ],
+      "ways": [
+        {
+          "osm_id": 173648136,
+          "name": null,
+          "highway": "residential",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 890620876,
+          "name": null,
+          "highway": "unclassified",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 890620877,
+          "name": null,
+          "highway": "service",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 1432692865,
+          "name": null,
+          "highway": "unclassified",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 168.18,
+      "distance_from_gate3_turn_m": 135.35
+    },
+    {
+      "local_m": [
+        -1175.623,
+        -1215.007
+      ],
+      "ways": [
+        {
+          "osm_id": 812392769,
+          "name": "Jalan Aman",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 812751927,
+          "name": "Jalan Aman",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 812751928,
+          "name": "Jalan Aman",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 111.04,
+      "distance_from_gate3_turn_m": 152.9
+    },
+    {
+      "local_m": [
+        -1073.934,
+        -1230.609
+      ],
+      "ways": [
+        {
+          "osm_id": 814870022,
+          "name": "Gate 3 PT CPI",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 814870027,
+          "name": "Jalan Rangau",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 8.79,
+      "distance_from_gate3_turn_m": 51.73
+    },
+    {
+      "local_m": [
+        -1060.189,
+        -1227.237
+      ],
+      "ways": [
+        {
+          "osm_id": 814870022,
+          "name": "Gate 3 PT CPI",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 814870023,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 5.37,
+      "distance_from_gate3_turn_m": 37.63
+    },
+    {
+      "local_m": [
+        -947.093,
+        -1205.055
+      ],
+      "ways": [
+        {
+          "osm_id": 814870023,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 814870028,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 890620875,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 120.61,
+      "distance_from_gate3_turn_m": 77.71
+    },
+    {
+      "local_m": [
+        -1075.737,
+        -1221.542
+      ],
+      "ways": [
+        {
+          "osm_id": 814870026,
+          "name": "Jalan Rangau",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 814905571,
+          "name": "Gate 3 PT CPI",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 12.45,
+      "distance_from_gate3_turn_m": 52.85
+    },
+    {
+      "local_m": [
+        -1133.02,
+        -1249.119
+      ],
+      "ways": [
+        {
+          "osm_id": 814870026,
+          "name": "Jalan Rangau",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 814870027,
+          "name": "Jalan Rangau",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 1328727478,
+          "name": "Jalan Rangau",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 70.69,
+      "distance_from_gate3_turn_m": 113.37
+    },
+    {
+      "local_m": [
+        -1061.825,
+        -1219.021
+      ],
+      "ways": [
+        {
+          "osm_id": 814870028,
+          "name": null,
+          "highway": "tertiary",
+          "surface": "asphalt"
+        },
+        {
+          "osm_id": 814905571,
+          "name": "Gate 3 PT CPI",
+          "highway": "tertiary",
+          "surface": "asphalt"
+        }
+      ],
+      "distance_from_gate3_m": 10.12,
+      "distance_from_gate3_turn_m": 39.06
+    }
+  ],
+  "taman_kolaborasi_park": {
+    "osm_id": 881891845,
+    "tags": {
+      "leisure": "park",
+      "name": "Taman Kolaborasi",
+      "name:en": "Collaboration Park",
+      "surface": "grass"
+    },
+    "centroid_local_m": [
+      -144.9,
+      300.68
+    ],
+    "min_route_vertex_gap_m": 162.67,
+    "nearest_route_vertex_index": 13,
+    "checkpoint5_distance_to_park_m": 737.93
+  },
+  "merapi_court": {
+    "pitch_osm_id": 887556859,
+    "pitch_vertices_local_m": [
+      [
+        113.163,
+        -66.754
+      ],
+      [
+        131.292,
+        -64.089
+      ],
+      [
+        126.896,
+        -34.521
+      ],
+      [
+        108.767,
+        -37.186
+      ]
+    ],
+    "radius_m": 45.0,
+    "features_within_radius_by_category": {
+      "landuse": 1,
+      "leisure": 2,
+      "highway": 3
+    },
+    "features_within_radius": [
+      {
+        "category": "landuse",
+        "subtype": "residential",
+        "name": "Perumahan Pertamina Hulu Rokan",
+        "osm_type": "way",
+        "osm_id": 1362146526,
+        "distance_m": 0.0,
+        "inside": false
+      },
+      {
+        "category": "leisure",
+        "subtype": "pitch",
+        "name": null,
+        "osm_type": "way",
+        "osm_id": 890142583,
+        "distance_m": 4.34,
+        "inside": false
+      },
+      {
+        "category": "leisure",
+        "subtype": "pitch",
+        "name": null,
+        "osm_type": "way",
+        "osm_id": 890142582,
+        "distance_m": 6.44,
+        "inside": false
+      },
+      {
+        "category": "highway",
+        "subtype": "residential",
+        "name": null,
+        "osm_type": "way",
+        "osm_id": 171586557,
+        "distance_m": 17.56,
+        "inside": false
+      },
+      {
+        "category": "highway",
+        "subtype": "unclassified",
+        "name": null,
+        "osm_type": "way",
+        "osm_id": 76367741,
+        "distance_m": 18.6,
+        "inside": false
+      },
+      {
+        "category": "highway",
+        "subtype": "service",
+        "name": null,
+        "osm_type": "way",
+        "osm_id": 171588703,
+        "distance_m": 21.36,
+        "inside": false
+      }
+    ],
+    "nearest_barrier_or_entrance_or_gate": [
+      {
+        "category": "barrier",
+        "subtype": "fence",
+        "name": "Duri Golf Course",
+        "osm_type": "way",
+        "osm_id": 306143197,
+        "distance_m": 129.5,
+        "inside": false
+      },
+      {
+        "category": "entrance",
+        "subtype": "yes",
+        "name": null,
+        "osm_type": "node",
+        "osm_id": 8430581707,
+        "distance_m": 332.52,
+        "inside": false
+      },
+      {
+        "category": "entrance",
+        "subtype": "yes",
+        "name": null,
+        "osm_type": "node",
+        "osm_id": 8443410312,
+        "distance_m": 462.0,
+        "inside": false
+      },
+      {
+        "category": "barrier",
+        "subtype": "fence",
+        "name": "SMA Cendana",
+        "osm_type": "way",
+        "osm_id": 881618499,
+        "distance_m": 749.69,
+        "inside": false
+      },
+      {
+        "category": "barrier",
+        "subtype": "fence",
+        "name": "SMP Cendana",
+        "osm_type": "way",
+        "osm_id": 200605427,
+        "distance_m": 1507.0,
+        "inside": false
+      }
+    ]
+  },
+  "nearest_features_to_route": [
+    {
+      "category": "amenity",
+      "subtype": "parking",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 883709041,
+      "distance_m": 0.0,
+      "inside": false
+    },
+    {
+      "category": "landuse",
+      "subtype": "residential",
+      "name": "Kompleks Kerinci",
+      "osm_type": "way",
+      "osm_id": 207170753,
+      "distance_m": 0.0,
+      "inside": false
+    },
+    {
+      "category": "landuse",
+      "subtype": "residential",
+      "name": "Perumahan Pertamina Hulu Rokan",
+      "osm_type": "way",
+      "osm_id": 1362146526,
+      "distance_m": 0.0,
+      "inside": false
+    },
+    {
+      "category": "barrier",
+      "subtype": "lift_gate",
+      "name": null,
+      "osm_type": "node",
+      "osm_id": 8199155166,
+      "distance_m": 0.83,
+      "inside": false
+    },
+    {
+      "category": "barrier",
+      "subtype": "lift_gate",
+      "name": null,
+      "osm_type": "node",
+      "osm_id": 8199155167,
+      "distance_m": 8.8,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "cafe",
+      "name": "Rock'an Cafe",
+      "osm_type": "way",
+      "osm_id": 173664276,
+      "distance_m": 9.65,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "playground",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 888708324,
+      "distance_m": 9.89,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272949,
+      "distance_m": 13.18,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272953,
+      "distance_m": 13.4,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "outdoor_seating",
+      "name": "Pentagon",
+      "osm_type": "node",
+      "osm_id": 8262441322,
+      "distance_m": 16.76,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "parking",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 883709042,
+      "distance_m": 17.28,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "pitch",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 887556859,
+      "distance_m": 17.84,
+      "inside": false
+    },
+    {
+      "category": "barrier",
+      "subtype": "fence",
+      "name": "Duri Golf Course",
+      "osm_type": "way",
+      "osm_id": 306143197,
+      "distance_m": 18.21,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "pitch",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 890142583,
+      "distance_m": 19.23,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272948,
+      "distance_m": 23.53,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 906167485,
+      "distance_m": 25.59,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272947,
+      "distance_m": 27.24,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "motorcycle_parking",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 887556858,
+      "distance_m": 28.25,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "pitch",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 890142582,
+      "distance_m": 29.73,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "commercial",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 171588701,
+      "distance_m": 32.92,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272951,
+      "distance_m": 39.55,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272954,
+      "distance_m": 41.5,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272950,
+      "distance_m": 41.78,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "bowling_alley",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 306137764,
+      "distance_m": 42.34,
+      "inside": false
+    },
+    {
+      "category": "other",
+      "subtype": "named",
+      "name": "Swalayan PHR",
+      "osm_type": "node",
+      "osm_id": 1844168164,
+      "distance_m": 42.67,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "atm",
+      "name": "ATM Centre",
+      "osm_type": "node",
+      "osm_id": 3109756699,
+      "distance_m": 45.6,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "parking",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 890620878,
+      "distance_m": 45.65,
+      "inside": false
+    },
+    {
+      "category": "landuse",
+      "subtype": "residential",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1103765513,
+      "distance_m": 47.03,
+      "inside": false
+    },
+    {
+      "category": "landuse",
+      "subtype": "residential",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1362146524,
+      "distance_m": 50.91,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272952,
+      "distance_m": 70.44,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 906167486,
+      "distance_m": 70.86,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272956,
+      "distance_m": 74.34,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "playground",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 887816532,
+      "distance_m": 78.12,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": "Recreation",
+      "osm_type": "way",
+      "osm_id": 200691812,
+      "distance_m": 86.96,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "parking",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 306137762,
+      "distance_m": 87.32,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 1447272988,
+      "distance_m": 94.13,
+      "inside": false
+    },
+    {
+      "category": "amenity",
+      "subtype": "karaoke_box",
+      "name": null,
+      "osm_type": "node",
+      "osm_id": 8262441323,
+      "distance_m": 100.32,
+      "inside": false
+    },
+    {
+      "category": "other",
+      "subtype": "named",
+      "name": "Barber Shop",
+      "osm_type": "node",
+      "osm_id": 2106545554,
+      "distance_m": 103.85,
+      "inside": false
+    },
+    {
+      "category": "building",
+      "subtype": "yes",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 907937515,
+      "distance_m": 104.12,
+      "inside": false
+    },
+    {
+      "category": "leisure",
+      "subtype": "sports_centre",
+      "name": null,
+      "osm_type": "way",
+      "osm_id": 907937516,
+      "distance_m": 104.12,
+      "inside": false
+    }
+  ]
+}

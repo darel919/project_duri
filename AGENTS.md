@@ -23,8 +23,8 @@ Concise onboarding & contract guide for future LLM/coding agents working in this
 | `app/engine/bridge.ts` | Implemented | Zero-copy WASM bridge exposing `InputState`, `HudDelta`, `MetaDelta`, `TransformSlots`, `PickupSlots`, `SfxEventRing` with detached-buffer guards. |
 | `app/engine/save.ts` | Implemented | `localStorage` save schema v1 load/validate/write/reset helpers. |
 | `app/assets/icons/hud-sprite.svg` | Implemented | 21-symbol SVG HUD sprite matching PRD §15. |
-| `public/assets/block1/` | Implemented (manifest package `8.72 MB`, `9,140,397` bytes) | Procedural world `block1.glb` with split cafe/court lightmaps (PNG sources + KTX2 runtime files) and `env_afternoon.hdr`; `player.glb`, `monkey.glb`, `boss_monkey.glb`, 15 props under `props/`, 8 mono AAC SFX under `sfx/`, 9 textures under `tex/`, 6 shop icons under `ui/`, and `manifest.json`. |
-| `public/assets/site-candidate/`, `public/assets/district/campsite/` | Implemented | Developer fidelity candidate (candidate world/WASM, 40 streamed chunks, feature ledger, site hash `625e6c4c…`) and the default release's 23 streamed campsite chunks. The candidate is not promoted; see [fidelity-candidate.md](docs/evidence/block1-site/fidelity-candidate.md). |
+| `public/assets/block1/` | Implemented (manifest package `8.72 MB`, `9,143,972` bytes) | Procedural world `block1.glb` with split cafe/court lightmaps (PNG sources + KTX2 runtime files) and `env_afternoon.hdr`; `player.glb`, `monkey.glb`, `boss_monkey.glb`, 15 props under `props/`, 8 mono AAC SFX under `sfx/`, 9 textures under `tex/`, 6 shop icons under `ui/`, and `manifest.json`. |
+| `public/assets/site-candidate/`, `public/assets/district/campsite/` | Implemented | Developer fidelity candidate (candidate world/WASM, 53 streamed chunks, feature ledger, site hash `4c67672a…`) and the default release's 33 streamed campsite chunks. The candidate is not promoted; see [fidelity-candidate.md](docs/evidence/block1-site/fidelity-candidate.md). |
 | `public/icons/`, `public/favicon.svg`, `public/manifest.webmanifest` | Implemented | PWA icons (`192`, `512`, `maskable-512`, `apple-touch-icon`) and landscape fullscreen manifest. |
 | `tools/geo_to_local.py` | Implemented | `f64` WGS84/GeoJSON -> local `(x, z)` meter converter for `world.rs` / Blender. |
 | `tools/assets/` | Implemented | Reproducible pure-Python GLB builder, character/prop/VFX/UI generators, SFX synth + WinRT AAC encoder, software preview renderer, and asset validator. |
@@ -67,7 +67,7 @@ After both reviews pass, the parent promptly commits and pushes each completed i
    - **No** `SharedArrayBuffer` / COOP / COEP multithreading requirements (single-threaded WASM only).
    - **No** global shop button outside Rock'an Cafe's veranda trigger (`context_id = 3`).
 5. **Budgets (Mobile Baseline):**
-   - Initial download `< 15 MB` (`< 25 MB` desktop); current manifest package is `8.72 MB` (`9,140,397` bytes).
+   - Initial download `< 15 MB` (`< 25 MB` desktop); current manifest package is `8.72 MB` (`9,143,972` bytes).
    - WASM binary `< 300 KB` gzip.
    - VRAM `<= 150 MB`, draw calls `< 100`, visible tris `<= 150,000`, DPR capped at `1.5` (auto-steps down if `< 45 FPS`).
    - Asset triangle caps: `player.glb <= 4,500`, `monkey.glb <= 1,800` (cloned 12x), `boss_monkey.glb <= 6,000`.
@@ -106,14 +106,14 @@ python tools/assets/render_previews.py
 python tools/assets/validate_assets.py
 ```
 
-Build the Rust WASM simulation with Bun (requires `cargo` + the `wasm32-unknown-unknown` target; `tools/assets/finalize_wasm.ts` runs `wasm-opt -Oz --enable-bulk-memory` when available, falls back to the optimized Rust release artifact, and enforces the `< 300 KB` gzip budget):
+Build the Rust WASM simulation with Bun (requires `cargo` + the `wasm32-unknown-unknown` target; `tools/assets/finalize_wasm.ts` runs `wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int` when available, falls back to the optimized Rust release artifact, and enforces the `< 300 KB` gzip budget):
 
 ```powershell
 bun run build:wasm
 python tools/assets/validate_assets.py
 ```
 
-Commit the rebuilt `public/wasm/project_duri_sim.wasm` and refreshed `public/assets/block1/manifest.json` in the same PR; static deployments serve the committed binary and never compile Rust.
+Commit the rebuilt `public/wasm/project_duri_sim.wasm` and refreshed `public/assets/block1/manifest.json` in the same PR. The Vercel build does compile Rust: its `bun run generate` runs `tools/assets/build_wasm.ts`, which installs rustup only on `VERCEL=1` or CI when Rust is missing and installs nothing elsewhere. The preview's WASM hash must match the committed binary (see `docs/STATIC_HOSTING.md`).
 
 Run the app locally and type-check before handing off TypeScript changes:
 
@@ -129,3 +129,8 @@ bun run generate
 - `tools/assets/encode_sfx.ps1` uses built-in WinRT `MediaTranscoder` to produce mono 48 kHz / 48 kbps AAC `.m4a` files without `ffmpeg`.
 - When adding external assets, record provenance in [ASSET_LICENSES.md](ASSET_LICENSES.md) and scrub corporate trademarks/gate codes prior to public release.
 - See [docs/ASSET_FOLLOWUPS.md](docs/ASSET_FOLLOWUPS.md) before starting asset or map tasks.
+
+## 8. Dependency & Tool Installs
+
+- The owner gives standing approval for dependency and tool installs in this project. Agents never ask for install approval and install what the work needs immediately.
+- This does not change memory or resource limits, or the rules for deleting data.

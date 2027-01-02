@@ -88,7 +88,12 @@ fn abi_layout() {
     assert_eq!(offset_of!(SfxEvent, z), 12);
 }
 
-use crate::{boss::BossPhase, campsite_route::RouteStage, coconut_supply, world, Sim};
+use crate::{
+    boss::BossPhase,
+    coconut_supply,
+    itinerary::{Itinerary, ROUTE_GUIDE_ID_BASE},
+    world, Sim,
+};
 
 impl Sim {
     pub(super) fn publish(&mut self, tick: bool) {
@@ -165,7 +170,7 @@ impl Sim {
             self.elapsed,
             defeat_fx,
         ];
-        self.transforms.slots[16] = world::gate_transform(self.boss.sealed());
+        self.transforms.slots[16] = world::gate_transform(self.court_gate_closed());
         self.arena_attacks
             .transforms(&mut self.transforms.slots[17..21], self.boss.windup_ratio());
         self.transforms.slots[21..33].fill([0.0; 8]);
@@ -202,6 +207,9 @@ impl Sim {
     fn publish_hud(&mut self, safe: bool) {
         let pos = self.player.pos;
         let (secondary_id, secondary) = self.secondary_target();
+        let checkpoint = self
+            .carried_checkpoint(secondary_id, secondary)
+            .filter(|_| !safe);
         let armed = self.bell_armed();
         self.hud = HudDelta {
             coins_banked: self.economy.banked,
@@ -212,9 +220,10 @@ impl Sim {
             compass_rad: if safe {
                 0.0
             } else {
-                self.bearing(world::SPAWN_POS)
+                self.bearing(checkpoint.unwrap_or(world::SPAWN_POS))
             },
-            compass_dist: world::safe_distance(pos),
+            compass_dist: checkpoint
+                .map_or(world::safe_distance(pos), |target| distance(pos, target)),
             context_id: if self.player.dead > 0.0 {
                 0
             } else {
@@ -264,6 +273,18 @@ impl Sim {
         angle_delta((x - target[0]).atan2(z - target[2]), self.player.camera_yaw)
     }
 
+    fn carried_checkpoint(
+        &self,
+        secondary_id: u8,
+        secondary: Option<[f32; 3]>,
+    ) -> Option<[f32; 3]> {
+        if self.economy.carried > 0 && secondary_id >= ROUTE_GUIDE_ID_BASE {
+            secondary
+        } else {
+            None
+        }
+    }
+
     fn secondary_target(&self) -> (u8, Option<[f32; 3]>) {
         if self.economy.drop.remaining > 0.0 {
             return (3, Some(self.economy.drop.pos));
@@ -272,23 +293,15 @@ impl Sim {
             if self.bell_armed() {
                 return (2, Some(world::BOSS_BELL));
             }
-            match self.route_progress.stage() {
-                RouteStage::Gate3 => {
-                    let target = self
-                        .route_progress
-                        .next_target(self.player.pos)
-                        .map(|[x, z]| [x, 0.0, z]);
-                    return (4, target);
-                }
-                RouteStage::MerapiCourt => {
-                    let target = self
-                        .route_progress
-                        .next_target(self.player.pos)
-                        .map(|[x, z]| [x, 0.0, z]);
-                    return (5, target);
-                }
-                RouteStage::Complete => return (5, Some(world::BOSS_BELL)),
-            }
+            let Some(checkpoint) = Itinerary::from_progress(self.route_progress).next_checkpoint()
+            else {
+                return (5, Some(world::BOSS_BELL));
+            };
+            let target = self
+                .route_progress
+                .next_target(self.player.pos)
+                .map(|[x, z]| [x, 0.0, z]);
+            return (ROUTE_GUIDE_ID_BASE + checkpoint as u8, target);
         }
         if let Some(target) = self.drone_target {
             return (1, Some(target));

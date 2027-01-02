@@ -104,12 +104,12 @@
       v-if="showPrimaryCompass"
       class="pd-pill pd-compass pd-compass-cafe"
       :class="{ 'pd-compass-return': hud.carried > 0 }"
-      :aria-label="strings.cafe + ': ' + Math.round(hud.compassDist) + strings.meters"
+      :aria-label="primaryCompassLabel + ': ' + Math.round(hud.compassDist) + strings.meters"
     >
       <span class="pd-compass-chevron" :style="{ transform: 'rotate(' + compassDeg + 'deg)' }">
         <svg class="pd-icon" aria-hidden="true"><use href="#icon-chevron" /></svg>
       </span>
-      <span class="pd-tabular">{{ Math.round(hud.compassDist) }}{{ strings.meters }} {{ strings.cafe }}</span>
+      <span class="pd-tabular">{{ Math.round(hud.compassDist) }}{{ strings.meters }} {{ primaryCompassLabel }}</span>
     </span>
     <span
       v-if="showSecondary"
@@ -213,7 +213,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { getUpgradeText } from '../utils/strings'
+import { getUpgradeText, ROUTE_CHECKPOINTS, ROUTE_CHECKPOINT_GUIDE_BASE } from '../utils/strings'
 import type { Strings } from '../utils/strings'
 
 export type HudView = {
@@ -294,6 +294,14 @@ const actionPointerIds = new Map<number, number>()
 const skating = computed(() => (props.hud.stateFlags & 4) !== 0)
 const primaryIcon = computed(() => (skating.value ? 'icon-ollie' : 'icon-jump'))
 const bossActive = computed(() => props.hud.bossPhase >= 1 && props.hud.bossPhase <= 3)
+const routeCheckpoint = computed(() => {
+  const index = props.meta.secondaryId - ROUTE_CHECKPOINT_GUIDE_BASE
+  return index >= 0 && index < ROUTE_CHECKPOINTS.length ? ROUTE_CHECKPOINTS[index] : null
+})
+const carriedBankAction = computed(() =>
+  routeCheckpoint.value ? props.strings.bankAtCheckpointOrCafe : props.strings.returnToCafeBank,
+)
+const primaryCompassLabel = computed(() => routeCheckpoint.value?.label ?? props.strings.cafe)
 const objective = computed<ObjectiveView | null>(() => {
   if (props.hud.bossPhase !== 0) return null
 
@@ -307,14 +315,12 @@ const objective = computed<ObjectiveView | null>(() => {
   }
 
   const action = props.hud.carried > 0
-    ? props.strings.returnToCafeBank
-    : props.meta.secondaryId === 4
-      ? props.strings.followRouteToGate3
-      : props.meta.secondaryId === 5
-        ? props.strings.followRouteToCourt
-        : props.hud.totalBanked === 0 && props.meta.bountiesCleared === 0
-          ? props.strings.collectAndBank
-          : props.strings.bankMoreOrTag
+    ? carriedBankAction.value
+    : routeCheckpoint.value
+      ? routeCheckpoint.value.action
+      : props.hud.totalBanked === 0 && props.meta.bountiesCleared === 0
+        ? props.strings.collectAndBank
+        : props.strings.bankMoreOrTag
 
   return {
     kind: 'locked',
@@ -389,14 +395,14 @@ const contextLabel = computed(() => {
 const secondaryLabel = computed(() => {
   if (props.meta.secondaryId === 1) return props.strings.drone
   if (props.meta.secondaryId === 3) return props.strings.drop
-  if (props.meta.secondaryId === 4) return props.strings.gate3
+  if (routeCheckpoint.value) return routeCheckpoint.value.label
   if (props.meta.secondaryId === 5) return props.strings.merapiCourt
   return props.strings.court
 })
 
 const secondaryClass = computed(() => {
   if (props.meta.secondaryId === 3) return 'pd-compass-drop'
-  if (props.meta.secondaryId === 2 || props.meta.secondaryId === 4 || props.meta.secondaryId === 5) {
+  if (props.meta.secondaryId === 2 || routeCheckpoint.value || props.meta.secondaryId === 5) {
     return 'pd-compass-court'
   }
   return 'pd-compass-drone'

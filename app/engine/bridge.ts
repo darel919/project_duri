@@ -23,6 +23,8 @@ type SimExports = {
   sim_hud_ptr(): number
   sim_meta_ptr(): number
   sim_transforms_ptr(): number
+  sim_previous_transforms_ptr?(): number
+  sim_render_alpha?(): number
   sim_pickups_ptr(): number
   sim_sfx_ptr(): number
   sim_sfx_write_idx(): number
@@ -34,6 +36,7 @@ type Views = {
   hud: DataView
   meta: DataView
   transforms: Float32Array
+  previousTransforms: Float32Array
   pickups: Float32Array
   sfx: DataView
 }
@@ -45,10 +48,12 @@ export type SimBridge = {
   readonly hud: DataView
   readonly meta: DataView
   readonly transforms: Float32Array
+  readonly previousTransforms: Float32Array
   readonly pickups: Float32Array
   readonly sfx: DataView
   ensureViews(): void
   step(dt: number): number
+  renderAlpha(): number
   buyUpgrade(bit: number): number
   applySave(save: SaveState): void
   getTotalBanked(): number
@@ -64,12 +69,15 @@ export interface SimInitOptions {
 
 function buildViews(exports: SimExports): Views {
   const buffer = exports.memory.buffer
+  const transforms = new Float32Array(buffer, exports.sim_transforms_ptr(), transformFloats)
+  const previousPointer = exports.sim_previous_transforms_ptr?.()
   return {
     buffer,
     input: new DataView(buffer, exports.sim_input_ptr(), inputBytes),
     hud: new DataView(buffer, exports.sim_hud_ptr(), hudBytes),
     meta: new DataView(buffer, exports.sim_meta_ptr(), metaBytes),
-    transforms: new Float32Array(buffer, exports.sim_transforms_ptr(), transformFloats),
+    transforms,
+    previousTransforms: previousPointer === undefined ? transforms : new Float32Array(buffer, previousPointer, transformFloats),
     pickups: new Float32Array(buffer, exports.sim_pickups_ptr(), pickupFloats),
     sfx: new DataView(buffer, exports.sim_sfx_ptr(), sfxEvents * sfxEventBytes),
   }
@@ -137,6 +145,10 @@ export async function initSim(
       ensureViews()
       return views.transforms
     },
+    get previousTransforms() {
+      ensureViews()
+      return views.previousTransforms
+    },
     get pickups() {
       ensureViews()
       return views.pickups
@@ -151,6 +163,9 @@ export async function initSim(
       const result = exports.sim_step(dt) >>> 0
       ensureViews()
       return result
+    },
+    renderAlpha() {
+      return exports.sim_render_alpha?.() ?? 1
     },
     buyUpgrade(bit) {
       if (!Number.isInteger(bit) || bit < 0 || bit > 5) return 0

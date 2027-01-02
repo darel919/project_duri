@@ -1,4 +1,7 @@
-use crate::collision;
+use crate::campsite_route::RouteProgress;
+use crate::{collision, route_corridor};
+
+const SNAP_INSET_M: f32 = 0.01;
 
 pub const GROUND_HEIGHT: f32 = 0.0;
 pub const CAMERA_GROUND_CLEARANCE: f32 = 0.35;
@@ -346,23 +349,30 @@ pub fn vault_distance(position: [f32; 3], _sealed: bool) -> Option<f32> {
         .min_by(f32::total_cmp)
 }
 
-pub fn move_player(position: [f32; 3], delta: [f32; 3], sealed: bool) -> ([f32; 3], bool) {
-    move_player_with_candidate_site(position, delta, sealed, false)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GroundRule {
+    Legacy,
+    CandidateSite,
+    CampWalkway(RouteProgress),
 }
 
-pub(crate) fn move_player_with_candidate_site(
+pub fn move_player(position: [f32; 3], delta: [f32; 3], court_closed: bool) -> ([f32; 3], bool) {
+    move_player_with_rule(position, delta, court_closed, GroundRule::Legacy)
+}
+
+pub(crate) fn move_player_with_rule(
     position: [f32; 3],
     delta: [f32; 3],
-    sealed: bool,
-    candidate_site: bool,
+    court_closed: bool,
+    rule: GroundRule,
 ) -> ([f32; 3], bool) {
     let moved = move_actor(
         position,
         delta,
         collision::PLAYER_RADIUS,
         collision::PLAYER_HEIGHT,
-        sealed,
-        candidate_site,
+        court_closed,
+        rule,
     );
     let requested_y = position[1] + delta[1];
     let grounded =
@@ -377,7 +387,7 @@ pub fn move_monkey(position: [f32; 3], target: [f32; 3], sealed: bool) -> [f32; 
         0.42,
         1.15,
         sealed,
-        false,
+        GroundRule::Legacy,
     )
 }
 
@@ -386,12 +396,12 @@ fn move_actor(
     delta: [f32; 3],
     radius: f32,
     height: f32,
-    sealed: bool,
-    candidate_site: bool,
+    court_closed: bool,
+    rule: GroundRule,
 ) -> [f32; 3] {
     let mut moved =
         collision::move_capsule(position, delta, delta[1], radius, height, &PROPS, &SOLIDS);
-    if sealed {
+    if court_closed {
         moved = collision::move_capsule(
             moved,
             [0.0; 3],
@@ -402,22 +412,30 @@ fn move_actor(
             &[COURT_GATE],
         );
     }
-    let [x, z] = if candidate_site {
-        crate::candidate_site::constrain(
+    let [x, z] = match rule {
+        GroundRule::Legacy => constrain_to_ground_footprint(moved[0], moved[2], radius),
+        GroundRule::CandidateSite => crate::candidate_site::constrain(
             moved[0],
             moved[2],
             radius,
             [position[0], position[2]],
             delta[0].hypot(delta[2]),
-        )
-    } else {
-        constrain_to_ground_footprint(moved[0], moved[2], radius)
+        ),
+        GroundRule::CampWalkway(progress) => constrain_to_camp_walkway(
+            [position[0], position[2]],
+            [moved[0], moved[2]],
+            radius,
+            progress,
+        ),
     };
     [x, moved[1].max(GROUND_HEIGHT), z]
 }
 
 fn constrain_to_ground_footprint(x: f32, z: f32, radius: f32) -> [f32; 2] {
-    if within_legacy_footprint(x, z, radius) || within_campsite_route(x, z, radius) {
+    let last_segment = crate::campsite_route::TOTAL_ROUTE_SEGMENT_COUNT - 1;
+    if within_legacy_footprint(x, z, radius)
+        || route_corridor::any_contains([x, z], radius, last_segment)
+    {
         return [x, z];
     }
 
@@ -426,19 +444,13 @@ fn constrain_to_ground_footprint(x: f32, z: f32, radius: f32) -> [f32; 2] {
         z.clamp(-90.0 + radius, 30.0 - radius),
     ];
     let mut nearest_distance_sq = horizontal_distance_sq(x, z, nearest[0], nearest[1]);
-    let half_width = (crate::campsite_route::CAMPSITE_ROUTE_HALF_WIDTH_M - radius).max(0.0);
+    let tables = crate::campsite_route::bounds_tables();
 
-    for (index, segment) in crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS
-        .iter()
-        .enumerate()
-    {
-        let bounds = crate::campsite_route::CAMPSITE_ROUTE_SEGMENT_BOUNDS[index];
-        if distance_to_bounds_sq(x, z, bounds) >= nearest_distance_sq {
+    for (index, bounds) in tables.route_segments.iter().enumerate() {
+        if route_corridor::distance_to_bounds_sq(x, z, *bounds) >= nearest_distance_sq {
             continue;
         }
-        let first = [segment[0], segment[1]];
-        let second = [segment[2], segment[3]];
-        let closest = closest_point_in_route_segment(x, z, first, second, half_width);
+        let closest = route_corridor::closest(index, [x, z], radius);
         let distance_sq = horizontal_distance_sq(x, z, closest[0], closest[1]);
         if distance_sq < nearest_distance_sq {
             nearest = closest;
@@ -448,68 +460,46 @@ fn constrain_to_ground_footprint(x: f32, z: f32, radius: f32) -> [f32; 2] {
     nearest
 }
 
+fn constrain_to_camp_walkway(
+    from: [f32; 2],
+    to: [f32; 2],
+    radius: f32,
+    progress: RouteProgress,
+) -> [f32; 2] {
+    let last_segment = progress.walkable_segment_limit();
+    if walkway_contains(to, radius, last_segment) {
+        return to;
+    }
+    let [own, joint] = route_corridor::slide_targets(from, to, progress.segment_index());
+    if let Some(joint_target) = joint {
+        return nearest_walkway_point(joint_target, radius, last_segment);
+    }
+    let blocked_target = own.unwrap_or(to);
+    if walkway_contains(blocked_target, radius, last_segment) {
+        return blocked_target;
+    }
+    nearest_walkway_point(blocked_target, radius, last_segment)
+}
+
+fn walkway_contains(point: [f32; 2], radius: f32, last_segment: usize) -> bool {
+    collision::obb2d_contains_xz(point, &CAFE_SAFE_ZONE)
+        || route_corridor::any_contains(point, radius, last_segment)
+}
+
+fn nearest_walkway_point(point: [f32; 2], radius: f32, last_segment: usize) -> [f32; 2] {
+    let corridor = route_corridor::nearest_through(point, radius + SNAP_INSET_M, last_segment);
+    let zone = collision::obb2d_nearest_xz(point, &CAFE_SAFE_ZONE, SNAP_INSET_M);
+    if horizontal_distance_sq(point[0], point[1], corridor[0], corridor[1])
+        <= horizontal_distance_sq(point[0], point[1], zone[0], zone[1])
+    {
+        corridor
+    } else {
+        zone
+    }
+}
+
 fn within_legacy_footprint(x: f32, z: f32, radius: f32) -> bool {
     x >= -30.0 + radius && x <= 160.0 - radius && z >= -90.0 + radius && z <= 30.0 - radius
-}
-
-fn within_campsite_route(x: f32, z: f32, radius: f32) -> bool {
-    let half_width = crate::campsite_route::CAMPSITE_ROUTE_HALF_WIDTH_M - radius;
-    if half_width < 0.0 {
-        return false;
-    }
-    let half_width_sq = half_width * half_width;
-    for (index, segment) in crate::campsite_route::CAMPSITE_ROUTE_SEGMENTS
-        .iter()
-        .enumerate()
-    {
-        let bounds = crate::campsite_route::CAMPSITE_ROUTE_SEGMENT_BOUNDS[index];
-        if x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] {
-            continue;
-        }
-        let dx = segment[2] - segment[0];
-        let dz = segment[3] - segment[1];
-        let length_sq = dx * dx + dz * dz;
-        let relative_x = x - segment[0];
-        let relative_z = z - segment[1];
-        let projection = (relative_x * dx + relative_z * dz) / length_sq;
-        if !(0.0..=1.0).contains(&projection) {
-            continue;
-        }
-        let cross = dx * relative_z - dz * relative_x;
-        if cross * cross <= half_width_sq * length_sq {
-            return true;
-        }
-    }
-    false
-}
-
-fn closest_point_in_route_segment(
-    x: f32,
-    z: f32,
-    first: [f32; 2],
-    second: [f32; 2],
-    half_width: f32,
-) -> [f32; 2] {
-    let dx = second[0] - first[0];
-    let dz = second[1] - first[1];
-    let length = dx.hypot(dz);
-    let direction_x = dx / length;
-    let direction_z = dz / length;
-    let relative_x = x - first[0];
-    let relative_z = z - first[1];
-    let along = (relative_x * direction_x + relative_z * direction_z).clamp(0.0, length);
-    let lateral =
-        (-relative_x * direction_z + relative_z * direction_x).clamp(-half_width, half_width);
-    [
-        first[0] + direction_x * along - direction_z * lateral,
-        first[1] + direction_z * along + direction_x * lateral,
-    ]
-}
-
-fn distance_to_bounds_sq(x: f32, z: f32, bounds: [f32; 4]) -> f32 {
-    let dx = (bounds[0] - x).max(0.0) + (x - bounds[2]).max(0.0);
-    let dz = (bounds[1] - z).max(0.0) + (z - bounds[3]).max(0.0);
-    dx * dx + dz * dz
 }
 
 fn horizontal_distance_sq(first_x: f32, first_z: f32, second_x: f32, second_z: f32) -> f32 {
@@ -588,91 +578,149 @@ mod tests {
     }
 
     #[test]
-    fn player_can_walk_cafe_gate3_waypoint_and_court_road_approach() {
-        let routes: [(&[[f32; 2]], f32, usize, f32); 2] = [
-            (
-                &crate::campsite_route::CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE,
-                2_629.8,
-                95,
-                0.1,
-            ),
-            (
-                &crate::campsite_route::CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE,
-                2_389.06,
-                88,
-                0.1,
-            ),
+    fn player_walks_camp_checkpoints_in_order_before_the_court_unlocks() {
+        use crate::campsite_route::{
+            RouteProgress, CAMPSITE_ROUTE_SEGMENTS, CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE,
+            CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE,
+        };
+        use crate::itinerary::{Itinerary, CHECKPOINT_COUNT, CHECKPOINT_SEGMENTS};
+
+        let legs: [(&[[f32; 2]], f32); 2] = [
+            (&CAMPSITE_ROUTE_TO_GATE3_WAYPOINT_CENTERLINE, 2_629.8),
+            (&CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE, 2_389.06),
         ];
-        let first_route_end = routes[0].0.last().unwrap();
-        let second_route_start = routes[1].0.first().unwrap();
-        let join_distance = horizontal_distance_sq(
-            first_route_end[0],
-            first_route_end[1],
-            second_route_start[0],
-            second_route_start[1],
-        )
-        .sqrt();
-        assert!(join_distance <= 0.05);
-        let mut route_progress = crate::campsite_route::RouteProgress::default();
-        route_progress.advance(BOSS_BELL);
-        assert_eq!(
-            route_progress.stage(),
-            crate::campsite_route::RouteStage::Gate3
-        );
+        let mut route_progress = RouteProgress::default();
         let mut position = SPAWN_POS;
-        for (route_index, (centerline, expected_length, expected_points, tolerance)) in
-            routes.iter().enumerate()
-        {
-            assert_eq!(centerline.len(), *expected_points);
+        let mut next_checkpoint = Itinerary::from_progress(route_progress).next_checkpoint();
+        let mut checkpoints_passed = 0;
+        for (centerline, expected_length) in legs {
             let route_length: f32 = centerline
                 .windows(2)
-                .map(|segment| {
-                    let dx = segment[1][0] - segment[0][0];
-                    let dz = segment[1][1] - segment[0][1];
-                    dx.hypot(dz)
-                })
+                .map(|segment| (segment[1][0] - segment[0][0]).hypot(segment[1][1] - segment[0][1]))
                 .sum();
-            assert!((route_length - expected_length).abs() < *tolerance);
-            for (index, target) in centerline.iter().enumerate() {
-                let start_x = position[0];
-                let start_z = position[2];
-                let delta_x = target[0] - start_x;
-                let delta_z = target[1] - start_z;
-                let distance = delta_x.hypot(delta_z);
-                let steps = (distance / 0.5).ceil().max(1.0) as usize;
+            assert!((route_length - expected_length).abs() < 0.1);
+            for target in centerline {
+                let start = position;
+                let delta_x = target[0] - start[0];
+                let delta_z = target[1] - start[2];
+                let steps = (delta_x.hypot(delta_z) / 0.5).ceil().max(1.0) as usize;
                 for step in 1..=steps {
                     let progress = step as f32 / steps as f32;
-                    let target_x = start_x + delta_x * progress;
-                    let target_z = start_z + delta_z * progress;
+                    let target_x = start[0] + delta_x * progress;
+                    let target_z = start[2] + delta_z * progress;
+                    let court_closed = !Itinerary::from_progress(route_progress).complete();
                     let delta = [target_x - position[0], 0.0, target_z - position[2]];
-                    let (moved, _) = move_player(position, delta, false);
+                    let rule = if court_closed {
+                        GroundRule::CampWalkway(route_progress)
+                    } else {
+                        GroundRule::Legacy
+                    };
+                    let (moved, _) = move_player_with_rule(position, delta, court_closed, rule);
                     assert!(
                         (moved[0] - target_x).abs() <= 0.01 && (moved[2] - target_z).abs() <= 0.01,
-                        "route traversal stopped on leg {route_index}, point {index}, step {step}"
+                        "route traversal stopped at checkpoint {checkpoints_passed}"
                     );
                     position = moved;
                     route_progress.advance(position);
+                    let itinerary = Itinerary::from_progress(route_progress);
+                    if itinerary.next_checkpoint() != next_checkpoint {
+                        let passed = next_checkpoint.expect("the itinerary only advances forward");
+                        assert_eq!(passed, checkpoints_passed);
+                        let checkpoint_segment = CHECKPOINT_SEGMENTS[passed];
+                        let vertex = match CAMPSITE_ROUTE_SEGMENTS.get(checkpoint_segment) {
+                            Some(segment) => [segment[0], segment[1]],
+                            None => {
+                                let last = CAMPSITE_ROUTE_SEGMENTS[checkpoint_segment - 1];
+                                [last[2], last[3]]
+                            }
+                        };
+                        assert!(
+                            horizontal_distance_sq(position[0], position[2], vertex[0], vertex[1])
+                                <= 4.0
+                        );
+                        checkpoints_passed += 1;
+                        next_checkpoint = itinerary.next_checkpoint();
+                    }
                 }
-            }
-            if route_index == 0 {
-                assert!(!route_progress.court_approach_reached());
-                assert_eq!(
-                    route_progress.stage(),
-                    crate::campsite_route::RouteStage::MerapiCourt
-                );
             }
         }
 
-        let destination = crate::campsite_route::CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE
-            .last()
-            .unwrap();
+        assert_eq!(checkpoints_passed, CHECKPOINT_COUNT);
+        assert!(Itinerary::from_progress(route_progress).complete());
+        let destination = CAMPSITE_ROUTE_TO_COURT_APPROACH_CENTERLINE.last().unwrap();
         assert!((position[0] - destination[0]).abs() <= 0.01);
         assert!((position[2] - destination[1]).abs() <= 0.01);
-        assert!(route_progress.court_approach_reached());
-        assert_eq!(
-            route_progress.stage(),
-            crate::campsite_route::RouteStage::Complete
+    }
+
+    #[test]
+    fn locked_walk_cannot_cut_from_a_junction_to_a_later_route_part() {
+        use crate::campsite_route::{RouteProgress, CAMPSITE_ROUTE_SEGMENTS};
+
+        let junction_segment = 24;
+        let junction = CAMPSITE_ROUTE_SEGMENTS[junction_segment];
+        let later = CAMPSITE_ROUTE_SEGMENTS[163];
+        let target = [later[2], later[3]];
+        let progress = RouteProgress::from_packed_cursor((junction_segment as u16) << 8).unwrap();
+        let mut position = [junction[2], 0.0, junction[3]];
+        let heading = [target[0] - position[0], target[1] - position[2]];
+        let length = heading[0].hypot(heading[1]);
+        let step = [heading[0] / length * 0.1, 0.0, heading[1] / length * 0.1];
+        let mut closest_approach_sq = f32::INFINITY;
+        for _ in 0..400 {
+            position =
+                move_player_with_rule(position, step, false, GroundRule::CampWalkway(progress)).0;
+            closest_approach_sq = closest_approach_sq.min(horizontal_distance_sq(
+                position[0],
+                position[2],
+                target[0],
+                target[1],
+            ));
+        }
+
+        assert!(
+            closest_approach_sq > 10.0 * 10.0,
+            "walk cut to the later route part"
         );
+    }
+
+    #[test]
+    fn outward_drift_at_a_bend_slides_onto_the_next_leg() {
+        use crate::campsite_route::{RouteProgress, CAMPSITE_ROUTE_SEGMENTS};
+
+        let bend_segment = CAMPSITE_ROUTE_SEGMENTS[5];
+        let bend = [bend_segment[2], bend_segment[3]];
+        let mut progress = RouteProgress::from_packed_cursor(5 << 8).unwrap();
+        let mut position = [bend[0] + 4.0, 0.0, bend[1] - 0.2];
+        let mut farthest_north = 0.0_f32;
+        for _ in 0..600 {
+            let (moved, _) = move_player_with_rule(
+                position,
+                [-0.1, 0.0, -0.015],
+                false,
+                GroundRule::CampWalkway(progress),
+            );
+            position = moved;
+            progress.advance(position);
+            farthest_north = farthest_north.max(position[2] - bend[1]);
+        }
+
+        assert!(
+            farthest_north >= 2.0,
+            "walk stalled at the bend {farthest_north:.2} m past the corner"
+        );
+    }
+
+    #[test]
+    fn court_gate_blocks_entry_until_the_camp_itinerary_is_complete() {
+        let walk_toward_court = |court_closed: bool| {
+            let mut position = [COURT_GATE_CENTER[0] - 1.0, 0.0, COURT_GATE_CENTER[2]];
+            for _ in 0..30 {
+                position = move_player(position, [0.1, 0.0, 0.0], court_closed).0;
+            }
+            position
+        };
+        assert!(!is_in_court(walk_toward_court(true)));
+        assert!(is_in_court(walk_toward_court(false)));
     }
 
     #[test]

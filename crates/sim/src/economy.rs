@@ -2,33 +2,35 @@ use crate::types::{distance, PickupSlots, STEP_DT};
 
 pub const PRICES: [u32; 6] = [120, 60, 180, 250, 100, 200];
 
+pub(crate) const PICKUP_REACH: f32 = 1.1;
+
 const COINS: [[f32; 2]; 18] = [
-    [24.0, -10.0],
-    [20.0, -6.0],
-    [26.0, -12.0],
-    [33.0, -14.0],
-    [39.0, -15.0],
-    [44.0, -20.0],
-    [48.0, -26.0],
-    [53.0, -18.0],
-    [61.0, -24.0],
-    [69.0, -32.0],
-    [76.0, -34.0],
-    [83.0, -39.0],
-    [93.0, -41.0],
-    [98.0, -43.0],
-    [109.0, -48.0],
-    [116.0, -51.0],
-    [127.0, -45.0],
-    [138.0, -47.0],
+    [-15.3, -16.67],
+    [-27.3, -16.56],
+    [-41.86, -4.81],
+    [-41.85, 9.19],
+    [-5.48, 38.14],
+    [94.64, -206.17],
+    [-75.33, -640.06],
+    [-84.84, -807.61],
+    [36.89, -961.27],
+    [-484.26, -1082.0],
+    [-743.77, -1150.24],
+    [-1001.22, -1222.9],
+    [-609.5, -1115.35],
+    [-350.25, -1046.13],
+    [-90.86, -977.42],
+    [-157.47, -690.88],
+    [-16.8, -509.1],
+    [161.57, -308.73],
 ];
 const CRATES: [[f32; 2]; 6] = [
-    [29.0, -21.0],
-    [46.0, -32.0],
-    [67.0, -43.0],
-    [83.0, -49.0],
-    [122.0, -69.0],
-    [139.0, -60.0],
+    [-33.3, -16.48],
+    [67.74, -410.87],
+    [-224.91, -1013.14],
+    [-868.97, -1183.73],
+    [28.56, -869.7],
+    [154.44, -92.82],
 ];
 
 #[derive(Default, Clone, Copy)]
@@ -51,8 +53,8 @@ pub struct Economy {
 }
 
 impl Economy {
-    pub fn bank(&mut self, safe: bool) -> bool {
-        if !safe || self.carried == 0 {
+    pub fn bank(&mut self, allowed: bool) -> bool {
+        if !allowed || self.carried == 0 {
             return false;
         }
         let amount = std::mem::take(&mut self.carried);
@@ -100,7 +102,8 @@ impl Economy {
         }
         for (i, point) in points().enumerate() {
             self.respawn[i] = (self.respawn[i] - STEP_DT).max(0.0);
-            if self.respawn[i] == 0.0 && reachable(pos, point, if interact { 2.0 } else { 1.1 }) {
+            let reach = if interact { 2.0 } else { PICKUP_REACH };
+            if self.respawn[i] == 0.0 && reachable(pos, point, reach) {
                 self.respawn[i] = 60.0;
                 self.carried = self.carried.saturating_add(if i < 18 { 10 } else { 25 });
             }
@@ -153,7 +156,7 @@ fn reachable(a: [f32; 3], b: [f32; 3], range: f32) -> bool {
 }
 
 #[test]
-fn bank_only_in_safe_zone_and_never_spend_lifetime_balance() {
+fn bank_only_when_allowed_and_never_spend_lifetime_balance() {
     let mut economy = Economy {
         carried: 120,
         ..Economy::default()

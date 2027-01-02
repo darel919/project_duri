@@ -128,3 +128,41 @@ export function resetSaveStorage(): void {
     storageOutOfSync = true
   }
 }
+
+const saveWriteDelayMs = 1000
+
+export type SaveWriter = {
+  schedule(): void
+  flush(): void
+  cancel(): void
+}
+
+export function createSaveWriter(readSnapshot: () => SaveState | null): SaveWriter {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let dirty = false
+
+  function clearTimer(): void {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
+
+  function flush(): void {
+    clearTimer()
+    if (!dirty) return
+    dirty = false
+    const snapshot = readSnapshot()
+    if (snapshot) writeSave(snapshot)
+  }
+
+  return {
+    schedule(): void {
+      dirty = true
+      if (timer === null) timer = setTimeout(flush, saveWriteDelayMs)
+    },
+    flush,
+    cancel(): void {
+      clearTimer()
+      dirty = false
+    },
+  }
+}

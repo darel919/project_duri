@@ -1,0 +1,152 @@
+{
+  "osm_base_timestamps": {
+    "overpass-route-box.json": "2027-01-02T14:15:33Z",
+    "overpass-park-and-court-geometry.json": "2027-01-02T14:16:36Z",
+    "overpass-tanks-parks-fences.json": "2027-01-02T14:16:36Z",
+    "overpass-alt-name-search.json": "2027-01-02T14:16:36Z",
+    "overpass-duri-name-search.json": "2027-01-02T14:15:33Z"
+  },
+  "route_envelope": {
+    "features": 273,
+    "by_category": {
+      "amenity": 12,
+      "barrier": 3,
+      "building": 19,
+      "entrance": 2,
+      "highway": 209,
+      "landuse": 4,
+      "leisure": 17,
+      "natural": 2,
+      "other": 2,
+      "place": 1,
+      "tourism": 2
+    },
+    "by_category_subtype": {
+      "amenity=cafe": 1,
+      "amenity=community_centre": 1,
+      "amenity=parking": 6,
+      "amenity=place_of_worship": 1,
+      "amenity=motorcycle_parking": 1,
+      "amenity=atm": 1,
+      "amenity=karaoke_box": 1,
+      "barrier=fence": 1,
+      "barrier=lift_gate": 2,
+      "building=commercial": 1,
+      "building=yes": 15,
+      "building=roof": 1,
+      "building=school": 2,
+      "entrance=yes": 2,
+      "highway=residential": 77,
+      "highway=unclassified": 4,
+      "highway=service": 75,
+      "highway=tertiary": 18,
+      "highway=living_street": 18,
+      "highway=path": 8,
+      "highway=stop": 4,
+      "highway=crossing": 2,
+      "highway=footway": 2,
+      "highway=turning_circle": 1,
+      "landuse=residential": 4,
+      "leisure=swimming_pool": 2,
+      "leisure=bowling_alley": 1,
+      "leisure=pitch": 8,
+      "leisure=playground": 4,
+      "leisure=sports_centre": 1,
+      "leisure=outdoor_seating": 1,
+      "natural=water": 2,
+      "other=named": 2,
+      "place=village": 1,
+      "tourism=apartment": 2
+    },
+    "attributes": {
+      "building_features": 25,
+      "building_levels_tag": 0,
+      "building_roof_tag": 0,
+      "building_height_tag": 0,
+      "road_features": 209,
+      "road_surface_tag": 99,
+      "road_width_tag": 0,
+      "road_lanes_tag": 1,
+      "road_highway_values": {
+        "residential": 77,
+        "unclassified": 4,
+        "service": 75,
+        "tertiary": 18,
+        "living_street": 18,
+        "path": 8,
+        "stop": 4,
+        "crossing": 2,
+        "footway": 2,
+        "turning_circle": 1
+      },
+      "road_surface_values": {
+        "asphalt": 72,
+        "concrete": 27
+      },
+      "barrier_values": {
+        "fence": 1,
+        "lift_gate": 2
+      },
+      "barrier_fence_type_values": {},
+      "street_lamp_features": 0,
+      "tree_features": 0
+    }
+  },
+  "targeted_outside_route_envelope": {
+    "features": 17,
+    "by_category": {
+      "amenity": 2,
+      "barrier": 4,
+      "highway": 5,
+      "leisure": 3,
+      "man_made": 2,
+      "other": 1
+    },
+    "by_category_subtype": {
+      "amenity=fuel": 2,
+      "barrier=fence": 3,
+      "barrier=wall": 1,
+      "highway=primary": 4,
+      "highway=footway": 1,
+      "leisure=park": 3,
+      "man_made=storage_tank": 2,
+      "other=named": 1
+    },
+    "attributes": {
+      "building_features": 0,
+      "building_levels_tag": 0,
+      "building_roof_tag": 0,
+      "building_height_tag": 0,
+      "road_features": 5,
+      "road_surface_tag": 4,
+      "road_width_tag": 0,
+      "road_lanes_tag": 0,
+      "road_highway_values": {
+        "primary": 4,
+        "footway": 1
+      },
+      "road_surface_values": {
+        "asphalt": 4
+      },
+      "barrier_values": {
+        "fence": 3,
+        "wall": 1
+      },
+      "barrier_fence_type_values": {},
+      "street_lamp_features": 0,
+      "tree_features": 0
+    }
+  },
+  "wide_box_counts_1.20_101.15_to_1.30_101.27": {
+    "highway_street_lamp_nodes": 0,
+    "man_made_tank_like": 2,
+    "building_water_tower_or_tank": 0,
+    "leisure_park": 3,
+    "natural_tree": 0,
+    "barrier_fence": 4,
+    "barrier_wall": 1,
+    "building_all": 437,
+    "highway_all": 4849,
+    "name_match_sibayak_tangki_kolaborasi_merapi": 1
+  }
+}

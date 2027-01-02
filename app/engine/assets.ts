@@ -1,12 +1,7 @@
-/* @ts-ignore */
 import * as THREE from 'three'
-/* @ts-ignore */
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-/* @ts-ignore */
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
-/* @ts-ignore */
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
-/* @ts-ignore */
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { loadCandidateBaseWorld } from './site-candidate'
 

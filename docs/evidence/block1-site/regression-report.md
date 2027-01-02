@@ -55,3 +55,25 @@ The regenerated candidate base GLB, manifest, feature ledger, all 40 manifest-li
 Site acceptance also remains pending authorized controls and withheld checkpoints, matched current imagery, a named vertical datum and measured elevations, an approved coverage inventory, human visual review, and cold and warm device profiles. Keep the site verdict failed until those gates and the regenerated candidate bundle pass against one pinned compiler hash.
 
 The section 6 unit checks now exercise shared road triangle edges, polygon winding and holes against route-footprint geometry, residual statistics, f32 ABI coordinates, and mismatch counts by radius. The final stable WASM run passes surface parity and all 1,332,910 walkability probes. Raw source-to-render-plan parity remains 33/855,216, and each itinerary leg retains six centerline misses. Baseline pins pass. The earlier 43-payload compression check passed, but current `public` sidecars are missing and the generated static output omits the candidate manifest. Elevation interpolation remains unimplemented because the saved elevation sources returned no data and no measured elevation samples are available. Rust attachment parity and bidirectional walk, skate, gate, and route-transition replays remain unverified against this candidate. Device profiles, network/cache behavior and deployed content negotiation still need their target environments. Keep site certification pending until the candidate output is present in the current static build and the remaining geographic and target-environment acceptance evidence is collected.
+
+## Follow-up run, 2027-01-02
+
+Scope: candidate verification after candidate mode began to override the court-lock route corridor, with refreshed release pins. A sub-millimetre sliver filter was tried and reverted; it is not part of this change.
+
+| Check | Result |
+| --- | --- |
+| `cargo test -j2 --manifest-path crates/sim/Cargo.toml` | Pass, 75 tests, including `candidate_site_overrides_the_court_lock_corridor`. |
+| Python suites: `test_verify_site.py` (20), `test_site_baseline_pins.py` (5), `test_site_roads.py` (4), `test_export_campsite_route.py` (2), `test_build_district_chunks.py` (7) | Pass. |
+| `validate_assets.py` | Pass. The block1 manifest is byte-stable across hash seeds. |
+| `bun run check` | Pass. |
+| `verify_site.py --mode baseline` | Pass. Release pins are refreshed to manifest `939961e3…` and WASM `706d92d9…`. |
+| `verify_site.py --mode geometry` | Fail. Raw source-to-render-plan parity still reports 37 mismatches across 1,273,442 samples. |
+| `verify_site.py --mode candidate` | Fail. Road-surface parity still reports 10 mismatches and WASM walkability 18. The candidate road replay now moves 2.4001 m against the 2.4 m target. |
+| Candidate with sidecars (`--public-root` on a scratch copy, `--require-compressed`) | Sidecar check passes for the WASM and one chunk. The same 10 and 18 mismatches remain. |
+| `verify_site.py --mode release` | Fail. The committed `public` tree has no sidecars for the candidate payloads, so release stops before the evidence gates. On the scratch copy with sidecars, the same 10 and 18 mismatches remain and all seven evidence gates report pending: `absolute_position`, `hero_geometry`, `streets`, `vertical`, `visual`, `coverage`, `devices`. |
+
+The candidate and release WASM are 390,702 bytes, or 167,926 bytes gzip, under the 307,200-byte budget. HEAD sources built with the same toolchain (rustc 1.100.1) give 390,675 bytes, so the increase over the committed 381,644-byte build comes from the compiler. `wasm-opt` is not installed, so the Rust release artifact was used.
+
+Removing the 486 triangles under 1 mm altitude from the plan removed 0.50 m² of a 107,459 m² plan, but it opened seams in the road. The longest road centerline then lies on an exterior boundary, and two candidate clearance checks fail. The 10 and 18 mismatches need a seam-aware fix, such as merging nearly coincident vertices before triangulation.
+
+Python bytecode caches are ignored and no longer tracked.

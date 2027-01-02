@@ -1,0 +1,105 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API via overpass-rust v.0.5.0",
+  "osm3s": {
+    "timestamp_osm_base": "2027-01-02T14:15:33Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+    {
+      "type": "way",
+      "id": 173664276,
+      "center": {
+        "lat": 1.2516155,
+        "lon": 101.2031564
+      },
+      "tags": {
+        "addr:city": "Bengkalis",
+        "addr:postcode": "28783",
+        "air_conditioning": "yes",
+        "amenity": "cafe",
+        "building": "commercial",
+        "cuisine": "burger;indonesian;sandwich;coffee_shop;asian",
+        "name": "Rock'an Cafe",
+        "operator": "Hotel Pangeran"
+      }
+    },
+    {
+      "type": "way",
+      "id": 207170753,
+      "center": {
+        "lat": 1.2568079,
+        "lon": 101.2035575
+      },
+      "tags": {
+        "landuse": "residential",
+        "name": "Kompleks Kerinci",
+        "residential": "single_family"
+      }
+    },
+    {
+      "type": "way",
+      "id": 814870022,
+      "center": {
+        "lat": 1.2624039,
+        "lon": 101.1936601
+      },
+      "tags": {
+        "access": "yes",
+        "highway": "tertiary",
+        "maxspeed": "10",
+        "name": "Gate 3 PT CPI",
+        "oneway": "yes",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 814905571,
+      "center": {
+        "lat": 1.2623258,
+        "lon": 101.1936447
+      },
+      "tags": {
+        "access": "yes",
+        "highway": "tertiary",
+        "maxspeed": "10",
+        "name": "Gate 3 PT CPI",
+        "oneway": "yes",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 881640721,
+      "center": {
+        "lat": 1.2469324,
+        "lon": 101.1974623
+      },
+      "tags": {
+        "access": "permit",
+        "bicycle": "permit",
+        "foot": "permit",
+        "highway": "footway",
+        "horse": "no",
+        "motor_vehicle": "no",
+        "name": "Gate 4 PT CPI",
+        "wheelchair": "no"
+      }
+    },
+    {
+      "type": "way",
+      "id": 881891845,
+      "center": {
+        "lat": 1.2485132,
+        "lon": 101.2019353
+      },
+      "tags": {
+        "leisure": "park",
+        "name": "Taman Kolaborasi",
+        "name:en": "Collaboration Park",
+        "surface": "grass"
+      }
+    }
+  ]
+}

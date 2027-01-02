@@ -1115,6 +1115,7 @@ impl Boss {
 use crate::{
     cafe::Context,
     helper_positions,
+    itinerary::Itinerary,
     player::Shot,
     world::{self, BOSS_BELL},
     Sim, SAVE_DIRTY,
@@ -1156,7 +1157,7 @@ impl Sim {
                 bell_interact: ring,
                 coins_total_banked: self.economy.total,
                 bounties_cleared: self.economy.bounties,
-                route_complete: self.route_progress.court_approach_reached(),
+                route_complete: Itinerary::from_progress(self.route_progress).complete(),
                 player_attack: attack,
             },
         );

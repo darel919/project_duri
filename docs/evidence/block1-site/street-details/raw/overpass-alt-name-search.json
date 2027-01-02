@@ -1,0 +1,264 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API via overpass-rust v.0.5.0",
+  "osm3s": {
+    "timestamp_osm_base": "2027-01-02T14:16:36Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+    {
+      "type": "node",
+      "id": 2105116003,
+      "lat": 1.2834813,
+      "lon": 101.1795752,
+      "tags": {
+        "addr:city": "Bengkalis",
+        "addr:neighbourhood": "Mandau",
+        "addr:postcode": "28784",
+        "addr:state": "Riau",
+        "addr:street": "Jalan Hang Tuah",
+        "amenity": "fuel",
+        "brand": "Pertamina",
+        "brand:wikidata": "Q1641044",
+        "brand:wikipedia": "en:Pertamina",
+        "fuel:biodiesel": "yes",
+        "fuel:diesel": "yes",
+        "fuel:octane_80": "yes",
+        "name": "SPBU Pertamina",
+        "opening_hours": "24/7",
+        "payment:cash": "yes",
+        "payment:credit_cards": "yes",
+        "payment:debit_cards": "yes",
+        "self_service": "no"
+      }
+    },
+    {
+      "type": "node",
+      "id": 2108523159,
+      "lat": 1.2868527,
+      "lon": 101.1928347,
+      "tags": {
+        "amenity": "fuel",
+        "branch": "14.288.619",
+        "brand": "Pertamina",
+        "brand:wikidata": "Q1641044",
+        "fuel:GTL_diesel": "no",
+        "fuel:biodiesel": "yes",
+        "fuel:diesel": "yes",
+        "fuel:e85": "yes",
+        "name": "SPBU Pertamina",
+        "self_service": "no"
+      }
+    },
+    {
+      "type": "way",
+      "id": 207170753,
+      "center": {
+        "lat": 1.2568079,
+        "lon": 101.2035575
+      },
+      "tags": {
+        "landuse": "residential",
+        "name": "Kompleks Kerinci",
+        "residential": "single_family"
+      }
+    },
+    {
+      "type": "way",
+      "id": 661388669,
+      "center": {
+        "lat": 1.2648784,
+        "lon": 101.1723736
+      },
+      "tags": {
+        "bridge": "yes",
+        "highway": "primary",
+        "layer": "1",
+        "maxspeed": "70",
+        "name": "Jalan Rangau",
+        "ref": "003.06",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 661388670,
+      "center": {
+        "lat": 1.2640246,
+        "lon": 101.1801345
+      },
+      "tags": {
+        "highway": "primary",
+        "maxspeed": "70",
+        "name": "Jalan Rangau",
+        "ref": "003.06",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 667499767,
+      "center": {
+        "lat": 1.2685052,
+        "lon": 101.1499118
+      },
+      "tags": {
+        "highway": "primary",
+        "maxspeed": "70",
+        "name": "Jalan Rangau",
+        "ref": "003.06",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 814870022,
+      "center": {
+        "lat": 1.2624039,
+        "lon": 101.1936601
+      },
+      "tags": {
+        "access": "yes",
+        "highway": "tertiary",
+        "maxspeed": "10",
+        "name": "Gate 3 PT CPI",
+        "oneway": "yes",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 814870026,
+      "center": {
+        "lat": 1.2624619,
+        "lon": 101.1933248
+      },
+      "tags": {
+        "access": "yes",
+        "highway": "tertiary",
+        "maxspeed": "70",
+        "name": "Jalan Rangau",
+        "oneway": "yes",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 814870027,
+      "center": {
+        "lat": 1.2625029,
+        "lon": 101.1933329
+      },
+      "tags": {
+        "access": "yes",
+        "highway": "tertiary",
+        "maxspeed": "10",
+        "name": "Jalan Rangau",
+        "oneway": "yes",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 814905571,
+      "center": {
+        "lat": 1.2623258,
+        "lon": 101.1936447
+      },
+      "tags": {
+        "access": "yes",
+        "highway": "tertiary",
+        "maxspeed": "10",
+        "name": "Gate 3 PT CPI",
+        "oneway": "yes",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 881640721,
+      "center": {
+        "lat": 1.2469324,
+        "lon": 101.1974623
+      },
+      "tags": {
+        "access": "permit",
+        "bicycle": "permit",
+        "foot": "permit",
+        "highway": "footway",
+        "horse": "no",
+        "motor_vehicle": "no",
+        "name": "Gate 4 PT CPI",
+        "wheelchair": "no"
+      }
+    },
+    {
+      "type": "way",
+      "id": 881891845,
+      "center": {
+        "lat": 1.2485132,
+        "lon": 101.2019353
+      },
+      "tags": {
+        "leisure": "park",
+        "name": "Taman Kolaborasi",
+        "name:en": "Collaboration Park",
+        "surface": "grass"
+      }
+    },
+    {
+      "type": "way",
+      "id": 1328727478,
+      "center": {
+        "lat": 1.2628791,
+        "lon": 101.190615
+      },
+      "tags": {
+        "highway": "tertiary",
+        "maxspeed": "70",
+        "name": "Jalan Rangau",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "way",
+      "id": 1362146526,
+      "center": {
+        "lat": 1.2428783,
+        "lon": 101.2073582
+      },
+      "tags": {
+        "landuse": "residential",
+        "name": "Perumahan Pertamina Hulu Rokan",
+        "operator": "Pertamina Hulu Rokan"
+      }
+    },
+    {
+      "type": "way",
+      "id": 1552770303,
+      "center": {
+        "lat": 1.2631743,
+        "lon": 101.1880019
+      },
+      "tags": {
+        "highway": "primary",
+        "maxspeed": "70",
+        "name": "Jalan Rangau",
+        "ref": "003.06",
+        "surface": "asphalt"
+      }
+    },
+    {
+      "type": "relation",
+      "id": 4763426,
+      "center": {
+        "lat": 1.2548455,
+        "lon": 101.2138149
+      },
+      "tags": {
+        "name": "CPI Filling Station Duri Camp",
+        "type": "multipolygon"
+      }
+    }
+  ]
+}
